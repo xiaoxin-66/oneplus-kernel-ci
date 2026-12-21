@@ -59,22 +59,29 @@ rank_branches() {
 }
 
 # pick_branch <机型关键字> <换行分隔的分支列表>
-# 先选后缀精确匹配(机型名在分支末尾)，再选包含匹配，最后按版本排序兜底
+# 分四轮：关键字精确后缀 → 去 oneplus 前缀后缀 → 关键字包含 → 去前缀包含，每轮内按版本排序
 pick_branch() {
   _kw=$(norm_name "$1")
-  _exact=""; _loose=""
-  while IFS= read -r _b; do
-    [ -n "$_b" ] || continue
-    _nb=$(norm_name "$_b")
-    case "$_nb" in
-      *"$_kw")  _exact="$_exact$_b"$'\n';;
-      *"$_kw"*) _loose="$_loose$_b"$'\n';;
-    esac
-  done <<__EOF__
+  _kw2=$(printf '%s' "$_kw" | sed 's/oneplus//g')
+  [ -n "$_kw2" ] || _kw2="$_kw"
+  _r=""
+  for _mode in exact loose; do
+    for _k in "$_kw" "$_kw2"; do
+      [ -n "$_k" ] || continue
+      _r=""
+      while IFS= read -r _b; do
+        [ -n "$_b" ] || continue
+        _nb=$(norm_name "$_b")
+        case "$_mode:$_nb" in
+          exact:*"$_k") _r="$_r$_b"$'\n';;
+          loose:*"$_k"*) _r="$_r$_b"$'\n';;
+        esac
+      done <<__EOF__
 $2
 __EOF__
-  if [ -n "$_exact" ]; then printf '%s' "$_exact" | sed '/^$/d' | rank_branches | head -n1; return; fi
-  if [ -n "$_loose" ]; then printf '%s' "$_loose" | sed '/^$/d' | rank_branches | head -n1; return; fi
+      if [ -n "$_r" ]; then printf '%s' "$_r" | sed '/^$/d' | rank_branches | head -n1; return; fi
+    done
+  done
   printf '%s\n' "$2" | sed '/^$/d' | rank_branches | head -n1
 }
 
@@ -117,20 +124,82 @@ ksu_manual_integrate() {
   return 0
 }
 
+# 把管理器版本串写进内核配置片段（BaKaSU 用 CONFIG_KSU_FULL_NAME_FORMAT）
+ksu_name_format() {
+  local fmt="$1"
+  [ -n "${CONFIG_FRAGMENT:-}" ] && [ -f "$CONFIG_FRAGMENT" ] || return 0
+  grep -q '^CONFIG_KSU_FULL_NAME_FORMAT=' "$CONFIG_FRAGMENT" 2>/dev/null && return 0
+  printf 'CONFIG_KSU_FULL_NAME_FORMAT="%s"\n' "$fmt" >> "$CONFIG_FRAGMENT"
+  return 0
+}
+
+# ---------------- KernelSU 版本品牌化 ----------------
+# 目标：刷入后管理器「内核完整版本」里能看到 HuiMiao，其余格式完全沿用上游
+# 做法：只在版本标签后面插一段 "-HuiMiao"，不动 sha / 分支 / 方括号等原有结构
+ksu_brand_version() {
+  local root="$1" id="${2:-HuiMiao}" kbuild hdr
+  [ -n "$id" ] || id="HuiMiao"
+  for kbuild in "$root/KernelSU/kernel/Kbuild" "$root/KernelSU/Kbuild" \
+                "$root/drivers/kernelsu/kernel/Kbuild" "$root/drivers/kernelsu/Kbuild"; do
+    [ -f "$kbuild" ] || continue
+    # BaKaSU：版本串由 CONFIG_KSU_FULL_NAME_FORMAT 决定，只在其默认模板里加 HuiMiao
+    if grep -q 'CONFIG_KSU_FULL_NAME_FORMAT' "$kbuild" 2>/dev/null; then
+      ksu_name_format "%TAG_NAME%-$id-%COMMIT_SHA%"
+      info "管理器版本串(BaKaSU 配置项): 模板 %TAG_NAME%-$id-%COMMIT_SHA%"
+      return 0
+    fi
+    if grep -q '^KSU_VERSION_FULL' "$kbuild" 2>/dev/null; then
+      python3 - "$kbuild" "$id" <<'__KSU__'
+import re, sys
+path, ident = sys.argv[1], sys.argv[2]
+src = open(path, encoding='utf-8', errors='ignore').read()
+line = next((l for l in src.splitlines() if l.startswith('KSU_VERSION_FULL')), '')
+if ident in line:
+    print('已有 ' + ident + '，跳过')
+    sys.exit(0)
+# 在版本标签表达式的第一个 '-' 之后插入 "-<ident>"，其余原样保留
+m = re.match(r'^(KSU_VERSION_FULL\s*:=.*?v[^-]*)-', line)
+if not m:
+    print('无法识别版本串格式，跳过')
+    sys.exit(1)
+newline = m.group(1) + '-' + ident + '-' + line[m.end():]
+src = src.replace(line, newline, 1)
+open(path, 'w', encoding='utf-8').write(src)
+print(newline)
+__KSU__
+      [ $? -eq 0 ] && { info "管理器版本串已加入 $id"; return 0; }
+      warn "版本串格式无法识别，保持上游原样"
+      return 1
+    fi
+  done
+  # 少数分支把版本串写死在头文件里
+  for hdr in "$root/KernelSU/kernel/include/ksu.h" "$root/drivers/kernelsu/include/ksu.h"; do
+    [ -f "$hdr" ] || continue
+    if grep -q '#define KSU_VERSION_FULL' "$hdr" 2>/dev/null; then
+      grep -q "$id" "$hdr" && return 0
+      sed -i "0,/#define KSU_VERSION_FULL/s|\(#define KSU_VERSION_FULL \"v[^-]*\)-|\1-$id-|" "$hdr"
+      info "管理器版本串(头文件)已加入 $id"
+      return 0
+    fi
+  done
+  info "该管理器未定义 KSU_VERSION_FULL（如官方 KernelSU/KernelSU-Next），保持上游原样"
+  return 0
+}
+
 # ---------------- 机型表驱动（全设备） ----------------
 DEVICE_TABLE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/configs/devices.tsv"
 
-# 读取表行：key 	 中文名 	 soc 	 branch_key 	 auto
+# 读取表行：key 	 中文名 	 soc 	 manifest分支 	 机型xml 	 分支关键字 	 auto
 device_rows() {
   [ -f "$DEVICE_TABLE" ] || return 0
-  awk -F'\t' '!/^#/ && NF>=5 {print $1"\t"$2"\t"$3"\t"$4"\t"$5}' "$DEVICE_TABLE"
+  awk -F'\t' '!/^#/ && NF>=7 {print $1"\t"$2"\t"$3"\t"$4"\t"$5"\t"$6"\t"$7}' "$DEVICE_TABLE"
 }
 
 device_all_keys() { device_rows | cut -f1; }
 device_all_labels() { device_rows | cut -f2; }
-device_auto_keys() { device_rows | awk -F'\t' '$5=="1"{print $1}'; }
+device_auto_keys() { device_rows | awk -F'\t' '$7=="1"{print $1}'; }
 
-# 按内部标识或中文名查某一列(1=key 2=中文 3=soc 4=分支关键字)
+# 按内部标识或中文名查某一列(1=key 2=中文 3=soc 4=manifest分支 5=机型xml 6=分支关键字 7=自动)
 device_field() {
   local q="$1" col="$2" rows
   rows="$(device_rows)"
@@ -165,9 +234,9 @@ try:
             if not line.strip() or line.startswith('#'):
                 continue
             f = line.rstrip('\n').split('\t')
-            if len(f) < 5:
+            if len(f) < 7:
                 continue
-            for cand in (f[1], f[3]):
+            for cand in (f[1], f[5]):
                 c = norm(cand)
                 if c and c in s and len(c) > blen:
                     best, blen = f[0], len(c)
@@ -181,12 +250,14 @@ __PY__
   # 无 python 时退回分支关键字匹配（纯 ASCII，足够覆盖英文输入）
   local s2
   s2="$(printf '%s' "$raw" | tr 'A-Z' 'a-z' | tr -d ' _-')"
-  device_rows | awk -F'\t' -v s="$s2" 'index(s,tolower($4))>0{print $1; exit}'
+  device_rows | awk -F'\t' -v s="$s2" 'index(s,tolower($6))>0{print $1; exit}'
 }
 
 device_cn() { local v; v="$(device_field "$1" 2)" && { echo "$v"; return; }; echo "$1"; }
 device_soc() { device_field "$1" 3; }
-device_branch_key() { device_field "$1" 4; }
+device_branch_key() { device_field "$1" 6; }
+device_manifest_branch() { device_field "$1" 4; }
+device_manifest_xml() { device_field "$1" 5; }
 device_repo() { local s; s="$(device_soc "$1")"; [ -n "$s" ] && echo "https://github.com/OnePlusOSS/android_kernel_oneplus_$s"; }
 
 # 选项文本清洗：去掉括注与空格，便于中文选项精确匹配
@@ -218,10 +289,13 @@ norm_su() {
   local s; s="$(printf '%s' "$1" | tr 'A-Z' 'a-z' | tr -d ' ()' | sed 's/[（）。]//g')"
   case "$s" in
     *不集成*|*纯净*|*无root*|none|无|不|"") echo "None";;
-    *suksu*|*suki*)                        echo "SukiSU";;
+    *nova*)                                echo "SukiSU-Nova";;
+    *fina*)                                echo "FinaSU";;
+    *baka*)                                echo "BaKaSU";;
+    *suksu*|*suki*|*ultra*)                echo "SukiSU-Nova";;
     *next*)                                echo "KernelSU-Next";;
     *kernelsu*)                            echo "KernelSU";;
-    *)                                     echo "SukiSU";;
+    *)                                     echo "SukiSU-Nova";;
   esac
 }
 
