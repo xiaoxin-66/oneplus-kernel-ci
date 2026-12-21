@@ -16,31 +16,124 @@ scripts/pack_ak3.sh            AnyKernel3 打包(含刷入界面文本)
 configs/                       可选的机型配置片段
 ```
 
-## 支持机型（37 台，全自动）
+## 支持机型（51 台，全自动）
 
-机型清单在 `configs/devices.tsv`，一行一台：内部标识、中文名、平台、分支关键字、是否参与全自动。
+机型清单在 `configs/devices.tsv`，一行一台：内部标识、中文名、平台、manifest 分支、机型 xml、分支关键字、是否参与全自动。
 
 | 平台 | 机型 |
 | :--- | :--- |
-| SM8750 | 一加 13 / 13S / 13T、Ace5 Pro、Ace6、平板 2 Pro、平板 3 |
-| SM8650 | 一加 12 / 13R、Ace5、Ace3 Pro、平板 2、平板 Pro |
-| SM8550 | 一加 11 / 12R / Open、Ace3、Ace2 Pro |
-| SM8475 | 一加 11R / 10T、Ace2、Ace Pro |
-| SM8450 | 一加 10 Pro |
-| SM8350 | 一加 9 / 9 Pro / 9RT |
-| SM8850 | 一加 15 / 15T、平板 3 Pro、平板 4 |
-| MT6991 | 一加 Ace5 至尊版 |
-| MT6897 | 一加 Nord CE5 |
-| MT6878 | 一加平板 Go2、Nord CE6 Lite、Turbo 6X |
-| SM6375 | 一加 Nord CE4 Lite、Nord CE3 Lite |
+| SM8850 | 15、15T、平板 3 Pro、平板 4 |
+| SM8845 | 15R、Ace6T |
+| SM8750 | 13、13S、13T、Ace5 Pro、Ace6、平板 2 Pro、平板  3 |
+| SM8735 | Nord 6、Turbo 6 |
+| SM8650 | 12、13R、Ace3 Pro、Ace5、平板 2、平板 Pro |
+| SM8635 | Nord 5 |
+| SM8550 | 11、12R、Ace2 Pro、Ace3、Open |
+| SM8475 | 10T、11R、Ace2、Ace Pro |
+| SM8450 | 10 Pro |
+| SM8350 | 9、9 Pro、9RT |
+| MT6991 | Ace5 至尊版、平板 2（天玑） |
+| MT6897 | Nord CE5、平板（天玑） |
+| MT6878 | 平板 Go2、Turbo 6X、Nord CE6 Lite |
+| MT6835 | N6、N6X |
+| SM7675 | Ace3V、Nord 4 |
+| SM7635 | Nord CE6、Turbo 6V |
+| SM7550 | Nord CE4 |
+| SM6375 | Nord CE4 Lite 5G、Nord CE3 Lite 5G |
 
-37 台机型的分支全部逐一核对过 OnePlusOSS 真实分支，0 个错配。
+51 台机型全部对齐 OnePlusOSS 官方仓库：38 台直接使用官方 `kernel_manifest` 机型 xml（完整内核树，无需猜分支），13 台（9/9 Pro/9RT、Nord CE5、Ace5 至尊版、N6/N6X、平板 Go2、Nord CE6 Lite、Turbo 6X、平板（天玑）、平板 2（天玑）、Nord CE3 Lite）无 manifest 入口，走单仓库克隆 + 第三方补缺。分支关键字已逐条比对真实分支，0 个错配。
 
-**全自动模式**：`device` 默认就是「自动构建全部机型」，点 Run workflow 什么都不用改，会展开成 37 个并行任务（按 `max_parallel` 控制并发，默认 4），每台单独出一份刷入包。
+**全自动模式**：`device` 默认就是「自动构建全部机型」，点 Run workflow 什么都不用改，会展开成 51 个并行任务（按 `max_parallel` 控制并发，默认 4），每台单独出一份刷入包。
 
-**中文选项**：Actions 里所有下拉项都是中文，脚本内部用 `lib/common.sh` 的中文归一化层转成内部参数，例如「极速（浅克隆）」→ true、「跳过」→ false、「不集成（纯净内核）」→ None、「伪官方随机（推荐）」→ fake。
+**中文选项**：Actions 里 37 个输入项全部是中文，脚本内部用 `lib/common.sh` 的中文归一化层转成内部参数，例如「极速（浅克隆）」→ true、「跳过」→ false、「不集成（纯净内核）」→ None、「伪官方随机（推荐）」→ fake。
 
-**官方 manifest 优先**：OnePlusOSS 的单仓库其实是薄树（内核本体在 `android_kernel_common_oneplus_*`），所以流水线会先尝试用 `OnePlusOSS/kernel_manifest` + 机型 xml（如 `oneplus_ace5_pro_b.xml`）通过 `repo` 拉完整官方树，失败才回退单仓库克隆 + 第三方补缺。
+## 选项一览（37 项，全中文）
+
+| 分组 | 选项 | 说明 |
+| :--- | :--- | :--- |
+| 机型 | 机型 | 默认「自动构建全部机型」，也可单选一台或自定义 manifest |
+| 机型 | 自定义 manifest 地址 / 分支 | 只有选「自定义 manifest」时生效 |
+| 机型 | 动态清单仓库所有者 | 默认 OnePlusOSS，换镜像源时改这里 |
+| 机型 | 指定内核分支 | 留空自动匹配；填了就按填的克隆 |
+| 源码 | 官方源码补缺 / 自定义补缺源码 | 官方树不全时按候选顺序只补缺失文件 |
+| Root | Root 管理器 / 管理器分支 | SukiSU Nova、FinaSU、BaKaSU、KernelSU、KernelSU-Next 或纯净内核 |
+| Root | 内核模块实现方式 | KPM 走官方 setup.sh 注入，KPN 走手动集成（drivers/kernelsu + Makefile/Kconfig） |
+| Root | 管理器版本标识 / 内置分支名 | 版本标识默认 `HuiMiao`（仅往版本串里加这一段）；内置分支名传给 setup.sh |
+| SUSFS | 集成 SUSFS / 下载方向 / 回退 / SUSFS-DEV | 补丁按内核主次版本匹配，匹配不上整段跳过；回退支持提交哈希、次数、-1 关闭 |
+| 源码 | 克隆方式 | 极速（浅克隆）/ 完整（全量） |
+| 内核 | 内核版本后缀 / 后缀模式 | 自定义优先，留空按伪官方随机 / 纯随机 / 不加后缀 |
+| 内核 | SUBLEVEL 覆写 | 改 `Makefile` 的 SUBLEVEL 并同步显示版本 |
+| 内核 | 构建时间串 | 填 `F` 用当前 UTC，`-1` 关闭，也可手写整串 |
+| 内核 | defconfig | 留空自动选 `gki_defconfig` |
+| 存储 | ZRAM 总开关 / 压缩算法 / 大小 | 算法支持 lz4kd、lz4、lzo、zstd；5.10 自动跳过 |
+| 打包 | dtbo 替换 | 默认跳过，替换属风险项 |
+| 增强 | BBG 关键分区写入保护 | 从上游补丁库取补丁，`git apply --check` 通过才打 |
+| 增强 | NETFILTER 网络功能拓展 | 追加 iptables/nftables/conntrack 等配置项 |
+| 增强 | CCM 拥塞控制 | 追加 BBR、FQ、ECN 等配置项 |
+| 增强 | 升级 LZ4 上游 | 跑上游 `apply_lz4_oplus.sh`，失败保持原样 |
+| 增强 | NoMount 元模块 | 跑上游内核侧 setup 脚本，失败跳过 |
+| 增强 | Unicode 不可见字码点修复 | 按内核版本取 6.1+ / 6.1- 补丁，检查通过才打 |
+| 增强 | 风驰驱动 HMBIRD | 按平台分支取 `fengchi_<机型>.patch`，检查通过才打 |
+| 增强 | DroidSpaces 容器支持 | 追加 namespace/cgroup/overlay 配置项 |
+| 增强 | Re-Kernel | 上游对 5.10+ 是 LKM 模块方案，不进内核，如实跳过 |
+| 运行 | 空间清扫 / 本次缓存 | 可关掉磁盘清理和 ccache，便于排查 |
+| 运行 | 并行数 | 全自动模式的 `max-parallel`，默认 4，上限压到 20 |
+
+**增强项一律"能做就做、做不了就跳过"**：每个补丁都先 `git apply --check`（失败再 `patch --dry-run`），两份检查都不过就整段跳过并打警告，绝不写半截补丁——这是保证刷入能开机的底线。
+
+**官方 manifest 优先**：OnePlusOSS 的单仓库其实是薄树（内核本体在 `android_kernel_common_oneplus_*`），所以流水线直接按机型表里的 manifest 分支 + 机型 xml（如 `oneplus/sm8750` + `oneplus_ace5_pro_b.xml`）用 `repo` 拉完整官方树，失败才回退单仓库克隆 + 第三方补缺。
+
+**暂未覆盖**：Nord N30 SE 5G、10R、Nord 3、Ace、Ace 竞速版、Ace5 竞速版、Ace6 至尊版、平板 Lite、平板（MT6983）、Ace2V 在 OnePlusOSS 没有可用的内核分支或 manifest xml，硬塞会直接编译失败，故未列入；后续官方放源再加一行即可。
+
+
+## 支持的 Root 管理器（可自选）
+
+| 选项 | 上游仓库 | 版本串风格 | 品牌化后的显示 |
+| :--- | :--- | :--- | :--- |
+| SukiSU Nova（推荐） | `SukiSU-Nova/SukiSU-Nova` | `v$(VERSION_TAG)-<sha>@<branch>` | `v3.0.0-HuiMiao@builtin-new[cde5ddcb]` |
+| FinaSU | `LyraVoid/FinaSU` | `v<tag>-<sha>@<branch>` | `v2.1.1-HuiMiao@builtin-new` |
+| BaKaSU | `Baka-SU/BakaSU` | `CONFIG_KSU_FULL_NAME_FORMAT` 模板 | 配置片段写入 `v%TAG_NAME%-HuiMiao@builtin-new[%COMMIT_SHA%]` |
+| KernelSU | `tiann/KernelSU` | 同 SukiSU | 同上 |
+| KernelSU-Next | `KernelSU-Next/KernelSU-Next` | 同 SukiSU | 同上 |
+| 不集成（纯净内核） | — | — | 刷入界面对应项如实显示未集成 |
+
+原 `SukiSU-Ultra` 上游已整体并入并改名为 `SukiSU-Nova`（旧地址会 301 到新仓库），所以选项里只保留「SukiSU Nova」；填 `SukiSU`、`SukiSU Ultra` 之类的旧叫法也会自动归到 Nova。
+
+集成方式：优先跑各仓库自带的 `kernel/setup.sh`（传内置分支名；BaKaSU 无参数即取最新 tag），失败则走源码兜底——普通管理器克隆到 `KernelSU/` 再软链 `drivers/kernelsu`；BaKaSU 因为 Kbuild 强制要求 submodule，会改用 `git submodule add` 方式接入，否则它会直接 abort。
+
+## 刷入后版本显示（只加 HuiMiao，其余不动）
+
+管理器「内核完整版本」读的是内核侧编译进去的版本串。流水线只在**版本标签后面插入一段 `-HuiMiao`**，sha、分支、方括号、`if` 判断等上游原有结构一律不碰：
+
+| 管理器 | 上游原串 | 改后 |
+| :--- | :--- | :--- |
+| SukiSU Nova | `v$(VERSION_TAG)-$(sha)@$(branch)` | `v3.0.0-HuiMiao-cde5ddcb@builtin-new` |
+| FinaSU | `v$(tag)-$(sha)@$(branch)` | `v2.1.1-HuiMiao-<sha>@main` |
+| BaKaSU | `%TAG_NAME%-%COMMIT_SHA%` | 配置片段写 `%TAG_NAME%-HuiMiao-%COMMIT_SHA%` |
+| KernelSU / KernelSU-Next | 未定义 `KSU_VERSION_FULL` | 保持上游原样，只打一条提示 |
+
+配套表现（以 Ace5 Pro / 6.6.118 为例）：
+
+| 位置 | 显示 |
+| :--- | :--- |
+| 内核版本 | `6.6.118-android15-8-gxxxxxxxxxxx-4k`（`uname -r`，跟「内核版本后缀」有关） |
+| 内核完整版本 | `v3.0.0-HuiMiao-cde5ddcb@builtin-new` |
+
+想换品牌名就改「管理器版本标识」，脚本已存在 `HuiMiao` 时会自动跳过，重复跑不会插两遍。
+
+## 编译失败时怎么看原因
+
+`make` 失败时上层只会抛出 `kernel/Makefile:242: __sub-make Error 2`，真因被包在递归调用里。现在流水线会自动做三件事：
+
+1. 编译阶段用 `--output-sync=target`，日志不再互相穿插；
+2. 失败时在步骤日志里打印「关键报错行 + 触发点前 30 行上下文 + 日志尾部 60 行」；
+3. 同一份摘要写进 Job Summary（Actions 运行页那一段），并上传 `out/build.log`。
+
+## 官方构建入口优先
+
+manifest 拉下来的完整树（`kernel_platform/`）自带一加入口：`kernel_platform/oplus/build/oplus_build_kernel.sh sun perf`。它内部已经把 KMI/GKI 的 defconfig 组合、dtbo、签名串起来了，直接 `make Image` 反而容易失败。
+
+现在 `build.sh` 会先找这个脚本，找到就走官方入口（`LOCALVERSION` 用环境变量注入后缀），产物从 `kernel_platform/out` 里回收、版本从 `kernel.release` 读取；官方入口跑不起来才回落到通用 `make Image`。
 
 ## 源码不完整时自动补缺拼接
 
