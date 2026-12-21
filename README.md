@@ -60,6 +60,7 @@ configs/                       可选的机型配置片段
 | Root | 内核模块实现方式 | KPM 走官方 setup.sh 注入，KPN 走手动集成（drivers/kernelsu + Makefile/Kconfig） |
 | Root | 管理器版本标识 / 内置分支名 | 版本标识默认 `HuiMiao`（仅往版本串里加这一段）；内置分支名传给 setup.sh |
 | SUSFS | 集成 SUSFS / 下载方向 / 回退 / SUSFS-DEV | 补丁按内核主次版本匹配，匹配不上整段跳过；回退支持提交哈希、次数、-1 关闭 |
+| 编译 | 极速编译 | 用树内预置 clang 直接 make，跳过官方脚本整套检查（默认开启） |
 | 源码 | 克隆方式 | 极速（浅克隆）/ 完整（全量） |
 | 内核 | 内核版本后缀 / 后缀模式 | 自定义优先，留空按伪官方随机 / 纯随机 / 不加后缀 |
 | 内核 | SUBLEVEL 覆写 | 改 `Makefile` 的 SUBLEVEL 并同步显示版本 |
@@ -128,6 +129,19 @@ configs/                       可选的机型配置片段
 1. 编译阶段用 `--output-sync=target`，日志不再互相穿插；
 2. 失败时在步骤日志里打印「关键报错行 + 触发点前 30 行上下文 + 日志尾部 60 行」；
 3. 同一份摘要写进 Job Summary（Actions 运行页那一段），并上传 `out/build.log`。
+
+## 极速编译（复刻参考仓库 FAST_BUILD）
+
+默认开启，编译顺序变成：**极速编译 → 官方脚本 → 通用 make**，前一步失败自动回落下一步，不会卡死。
+
+极速编译具体做了什么：
+
+1. **用树内预置 clang**：从 `kernel_platform/prebuilts*/clang/host/linux-x86/clang-*` 里挑，不用每次下载 toolchain；找不到才用 `CLANG_DIR` / 系统 clang。
+2. **ccache 包在编译器外层**：生成 `cc-wrapper`，`CC` / `HOSTCC` 都指向它，命中缓存时单文件编译近乎零成本。
+3. **thin LTO 缓存**：生成 `ld-wrapper`，给 `ld.lld` 加 `--thinlto-cache-dir` 和 3G 缓存策略，重复链接大幅提速。
+4. **去掉拖慢编译的开关**：`-no-canonical-prefixes`、`-fno-stack-protector`、`-fdebug-prefix-map` / `-ffile-prefix-map`（路径重映射，ccache 命中率更高）、`-O2 -pipe`、`-Wno-error`。
+5. **pahole 自适应**：树内有就用预置的，没有就自动关 `CONFIG_DEBUG_INFO_BTF`，避免 BTF 生成阶段报错。
+6. **Build 日志按目标分段**：`--output-sync=target`，失败时能直接看到真正的 `error:` 行，不会再被 `__sub-make Error 2` 挡住。
 
 ## 官方构建入口优先
 
