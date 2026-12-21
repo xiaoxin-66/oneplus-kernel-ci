@@ -4,49 +4,64 @@ on:
   workflow_dispatch:
     inputs:
       device:
-        description: '机型（默认全自动：所有一加设备）'
+      device:
+        description: '机型'
         required: true
         default: '自动构建全部机型'
         type: choice
         options:
           - 自动构建全部机型
-          - 一加 Ace5 Pro
-          - 一加 Ace6
-          - 一加 13
-          - 一加 13S
-          - 一加 13T
-          - 一加平板 2 Pro
-          - 一加平板 3
-          - 一加 Ace5
-          - 一加 Ace3 Pro
-          - 一加 12
-          - 一加 13R
-          - 一加平板 2
-          - 一加平板 Pro
-          - 一加 Ace3
-          - 一加 Ace2 Pro
-          - 一加 11
-          - 一加 12R
-          - 一加 Open
-          - 一加 11R
-          - 一加 Ace2
-          - 一加 Ace Pro
-          - 一加 10T
-          - 一加 10 Pro
-          - 一加 9
-          - 一加 9RT
-          - 一加 9 Pro
           - 一加 15
           - 一加 15T
           - 一加平板 3 Pro
           - 一加平板 4
+          - 一加 15R
+          - 一加 Ace6T
+          - 一加 13
+          - 一加 13S
+          - 一加 13T
+          - 一加 Ace5 Pro
+          - 一加 Ace6
+          - 一加平板 2 Pro
+          - 一加平板 3
+          - 一加 Nord 6
+          - 一加 Turbo 6
+          - 一加 12
+          - 一加 13R
+          - 一加 Ace3 Pro
+          - 一加 Ace5
+          - 一加平板 2
+          - 一加平板 Pro
+          - 一加 Nord 5
+          - 一加 11
+          - 一加 12R
+          - 一加 Ace2 Pro
+          - 一加 Ace3
+          - 一加 Open
+          - 一加 10T
+          - 一加 11R
+          - 一加 Ace2
+          - 一加 Ace Pro
+          - 一加 10 Pro
+          - 一加 9
+          - 一加 9 Pro
+          - 一加 9RT
           - 一加 Ace5 至尊版
+          - 一加平板 2（天玑）
           - 一加 Nord CE5
+          - 一加平板（天玑）
           - 一加平板 Go2
-          - 一加 Nord CE6 Lite
           - 一加 Turbo 6X
-          - 一加 Nord CE4 Lite
-          - 一加 Nord CE3 Lite
+          - 一加 Nord CE6 Lite
+          - 一加 N6
+          - 一加 N6X
+          - 一加 Ace3V
+          - 一加 Nord 4
+          - 一加 Nord CE6
+          - 一加 Turbo 6V
+          - 一加 Nord CE4
+          - 一加 Nord CE4 Lite 5G
+          - 一加 Nord CE3 Lite 5G
           - 自定义 manifest
       custom_manifest_url:
         description: '自定义 manifest 地址（仅“自定义 manifest”需要）'
@@ -56,13 +71,17 @@ on:
         description: '自定义 manifest 分支'
         required: false
         default: 'main'
+      manifest_owner:
+        description: '动态清单仓库所有者（默认 OnePlusOSS，换源时改这里）'
+        required: false
+        default: 'OnePlusOSS'
       branch_override:
         description: '指定内核分支（留空自动匹配，如 oneplus/sm8750_b_16.0.0_oneplus_ace5_pro）'
         required: false
         default: ''
       enable_thirdparty_fill:
         description: '官方源码不全时用第三方源码拼接补齐'
-        required: false
+        required: true
         default: '开启（推荐）'
         type: choice
         options:
@@ -73,12 +92,14 @@ on:
         required: false
         default: ''
       su_manager:
-        description: 'Root 管理器'
+        description: 'Root 管理器（四款主流分支可自选）'
         required: true
-        default: 'SukiSU（推荐）'
+        default: 'SukiSU Nova（推荐）'
         type: choice
         options:
-          - SukiSU（推荐）
+          - SukiSU Nova（推荐）
+          - FinaSU
+          - BaKaSU
           - KernelSU
           - KernelSU-Next
           - 不集成（纯净内核）
@@ -86,13 +107,50 @@ on:
         description: '管理器分支'
         required: false
         default: 'main'
+      kpm_mode:
+        description: '内核模块实现方式（KPM 官方注入 / KPN 手动集成）'
+        required: true
+        default: 'KPM（推荐）'
+        type: choice
+        options:
+          - KPM（推荐）
+          - KPN（手动集成）
+      ksu_ver_tag:
+        description: '管理器版本标识（显示在“内核完整版本”里，默认 HuiMiao）'
+        required: false
+        default: 'HuiMiao'
+      ksu_builtin_branch:
+        description: '内置分支名（显示在版本串 @ 之后，默认 builtin-new）'
+        required: false
+        default: 'builtin-new'
       enable_susfs:
-        description: '集成 SUSFS（自动匹配内核版本，失败自动跳过）'
+        description: '集成 SUSFS（自动匹配内核版本，匹配不上自动跳过）'
         required: true
         default: '自动（推荐）'
         type: choice
         options:
           - 自动（推荐）
+          - 关闭
+      susfs_ci:
+        description: 'SUSFS 下载方向'
+        required: true
+        default: 'N/A（默认主线）'
+        type: choice
+        options:
+          - N/A（默认主线）
+          - CI
+          - Release
+      susfs_meta:
+        description: 'SUSFS 回退（填提交哈希或回退次数，-1 关闭）'
+        required: false
+        default: '-1'
+      susfs_dev:
+        description: '拉取 SUSFS-DEV 分支（不稳定，取不到会自动回落）'
+        required: true
+        default: '关闭'
+        type: choice
+        options:
+          - 开启
           - 关闭
       fast_build:
         description: '克隆方式'
@@ -103,13 +161,27 @@ on:
           - 极速（浅克隆）
           - 完整（全量克隆）
       enable_zram:
-        description: '追加 ZRAM 配置'
+        description: 'ZRAM 总开关'
         required: true
         default: '关闭'
         type: choice
         options:
-          - 关闭
           - 开启
+          - 关闭
+      zram_algo:
+        description: 'ZRAM 压缩算法'
+        required: true
+        default: 'lz4kd'
+        type: choice
+        options:
+          - lz4kd
+          - lz4
+          - lzo
+          - zstd
+      zram_size:
+        description: 'ZRAM 大小（字节，8589934592 = 8GB）'
+        required: false
+        default: '8589934592'
       patch_dtbo:
         description: '打包时替换 dtbo（风险项）'
         required: true
@@ -119,11 +191,11 @@ on:
           - 跳过
           - 替换
       custom_suffix:
-        description: '内核版本后缀（如 HuiMiao；留空则用 configs/kernel.env 或伪官方随机）'
+        description: '内核版本后缀（如 HuiMiao；留空按“后缀模式”自动生成）'
         required: false
         default: ''
       suffix_mode:
-        description: '后缀模式（custom_suffix 留空时生效）'
+        description: '后缀模式（自定义后缀留空时生效）'
         required: true
         default: '伪官方随机（推荐）'
         type: choice
@@ -132,17 +204,105 @@ on:
           - 纯随机
           - 不加后缀
       custom_sublevel:
-        description: 'SUBLEVEL 覆写（留空不改）'
+        description: 'SUBLEVEL 内核等级覆写（留空不改）'
         required: false
         default: ''
       custom_build_time:
-        description: '构建时间串覆写（留空不改）'
+        description: '构建时间串（填 F 用当前 UTC，-1 关闭）'
         required: false
-        default: ''
+        default: 'F'
       defconfig:
         description: '指定 defconfig 名称（留空自动选 gki_defconfig）'
         required: false
         default: ''
+      ci_bbg:
+        description: '关键分区写入保护（BBG）'
+        required: true
+        default: '开启'
+        type: choice
+        options:
+          - 开启
+          - 关闭
+      ci_netfilter:
+        description: '网络功能拓展（NETFILTER）'
+        required: true
+        default: '开启'
+        type: choice
+        options:
+          - 开启
+          - 关闭
+      ci_ccm:
+        description: '网络拥塞控制 BBRv1+BBRv3+ECN（CCM）'
+        required: true
+        default: '开启'
+        type: choice
+        options:
+          - 开启
+          - 关闭
+      ci_lz4:
+        description: '升级 LZ4 到上游最新'
+        required: true
+        default: '关闭'
+        type: choice
+        options:
+          - 开启
+          - 关闭
+      ci_nomount:
+        description: 'NoMount 挂载元模块（NoMount）'
+        required: true
+        default: '关闭'
+        type: choice
+        options:
+          - 开启
+          - 关闭
+      ci_unicode:
+        description: 'Unicode 不可见字码点绕过修复'
+        required: true
+        default: '关闭'
+        type: choice
+        options:
+          - 开启
+          - 关闭
+      ci_hmbird:
+        description: '风驰驱动 1.0（HMBIRD）'
+        required: true
+        default: '关闭'
+        type: choice
+        options:
+          - 开启
+          - 关闭
+      ci_droidspaces:
+        description: '轻量级 Linux 容器支持（DroidSpaces）'
+        required: true
+        default: '关闭'
+        type: choice
+        options:
+          - 开启
+          - 关闭
+      ci_rekernel:
+        description: 'Re-Kernel'
+        required: true
+        default: '关闭'
+        type: choice
+        options:
+          - 开启
+          - 关闭
+      space_clean:
+        description: '构建前空间清扫'
+        required: true
+        default: '清扫（推荐）'
+        type: choice
+        options:
+          - 清扫（推荐）
+          - 不清理
+      build_cache:
+        description: '本次构建缓存'
+        required: true
+        default: '启用（推荐）'
+        type: choice
+        options:
+          - 启用（推荐）
+          - 停用
       max_parallel:
         description: '全自动模式并行数（按仓库额度调，默认 4）'
         required: false
@@ -183,6 +343,7 @@ jobs:
         uses: actions/checkout@v5
 
       - name: 磁盘清理
+        if: inputs.space_clean == '清扫（推荐）'
         run: bash scripts/disk_clean.sh
 
       - name: 安装依赖
@@ -196,6 +357,7 @@ jobs:
           git config --global color.ui false
 
       - name: ccache
+        if: inputs.build_cache == '启用（推荐）'
         uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: ${{ matrix.device }}-${{ inputs.su_manager }}
@@ -210,9 +372,28 @@ jobs:
             "${{ inputs.custom_manifest_branch }}" \
             "${{ inputs.branch_override }}" \
             "${{ inputs.enable_thirdparty_fill }}" \
-            "${{ inputs.thirdparty_repo }}"
+            "${{ inputs.thirdparty_repo }}" \
+            "${{ inputs.manifest_owner }}"
 
-      - name: 集成 Root 管理器与 SUSFS
+      - name: 集成 Root 管理器与增强模块
+        env:
+          ZRAM_ALGO: ${{ inputs.zram_algo }}
+          ZRAM_SIZE: ${{ inputs.zram_size }}
+          SUSFS_CI: ${{ inputs.susfs_ci }}
+          SUSFS_META: ${{ inputs.susfs_meta }}
+          SUSFS_DEV: ${{ inputs.susfs_dev }}
+          KPM_MODE: ${{ inputs.kpm_mode }}
+          KSU_VER_TAG: ${{ inputs.ksu_ver_tag }}
+          KSU_BUILTIN_BRANCH: ${{ inputs.ksu_builtin_branch }}
+          CI_BBG: ${{ inputs.ci_bbg }}
+          CI_NETFILTER: ${{ inputs.ci_netfilter }}
+          CI_CCM: ${{ inputs.ci_ccm }}
+          CI_LZ4: ${{ inputs.ci_lz4 }}
+          CI_NOMOUNT: ${{ inputs.ci_nomount }}
+          CI_UNICODE: ${{ inputs.ci_unicode }}
+          CI_HMBIRD: ${{ inputs.ci_hmbird }}
+          CI_DROIDSPACES: ${{ inputs.ci_droidspaces }}
+          CI_REKERNEL: ${{ inputs.ci_rekernel }}
         run: |
           bash scripts/apply_patches.sh \
             "${{ matrix.label }}" \
@@ -229,6 +410,27 @@ jobs:
             "${{ inputs.custom_build_time }}" \
             "${{ inputs.suffix_mode }}" \
             "${{ inputs.defconfig }}"
+
+      - name: 失败诊断摘要
+        if: failure()
+        run: |
+          LOG="out/build.log"
+          {
+            echo "## 失败原因摘要"
+            echo ''
+            if [ -f "$LOG" ]; then
+              echo '```'
+              grep -nE "error:|fatal error:|No rule to make target|undefined reference|Error [0-9]+$" "$LOG" | grep -v "warning:" | head -n 12 || echo "未匹配到 error 行"
+              echo '```'
+              echo ''
+              echo "### 日志尾部"
+              echo '```'
+              tail -n 25 "$LOG"
+              echo '```'
+            else
+              echo "未生成 out/build.log，失败发生在上游步骤（源码同步/补丁集成等）"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: 打包 AnyKernel3
         run: |
