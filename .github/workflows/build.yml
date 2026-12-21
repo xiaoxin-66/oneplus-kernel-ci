@@ -159,12 +159,15 @@ jobs:
     outputs:
       matrix: ${{ steps.gen.outputs.matrix }}
       count: ${{ steps.gen.outputs.count }}
+      parallel: ${{ steps.gen.outputs.parallel }}
     steps:
       - name: 检出仓库
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
       - name: 展开机型清单
         id: gen
         run: bash scripts/list_matrix.sh "${{ inputs.device }}"
+        env:
+          MAX_PARALLEL: ${{ inputs.max_parallel }}
 
   build:
     name: 构建 ${{ matrix.label }}
@@ -173,11 +176,11 @@ jobs:
     timeout-minutes: 300
     strategy:
       fail-fast: false
-      max-parallel: ${{ inputs.max_parallel }}
+      max-parallel: ${{ fromJSON(needs.plan.outputs.parallel) }}
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
       - name: 检出仓库
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: 磁盘清理
         run: bash scripts/disk_clean.sh
