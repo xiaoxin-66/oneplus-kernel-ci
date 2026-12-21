@@ -40,13 +40,21 @@ fi
 
 [ "$count" -gt 0 ] || { echo "构建清单为空"; exit 1; }
 
+# 并发数必须是数字，非法值一律回落到 4
+P="${MAX_PARALLEL:-4}"
+case "$P" in ''|*[!0-9]*) P=4;; esac
+[ "$P" -ge 1 ] 2>/dev/null || P=4
+[ "$P" -gt 20 ] && P=20
+
 MATRIX="{\"include\":[$json]}"
 echo "共 $count 台设备"
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
   {
     echo "matrix=$MATRIX"
     echo "count=$count"
+    echo "parallel=$P"
   } >> "$GITHUB_OUTPUT"
 else
   echo "$MATRIX"
+  echo "parallel=$P"
 fi
