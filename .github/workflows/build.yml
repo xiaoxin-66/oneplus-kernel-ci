@@ -4,7 +4,6 @@ on:
   workflow_dispatch:
     inputs:
       device:
-      device:
         description: '机型'
         required: true
         default: '自动构建全部机型'
@@ -151,6 +150,14 @@ on:
         type: choice
         options:
           - 开启
+          - 关闭
+      ci_fast_build:
+        description: '极速编译（用树内预置 clang 直接 make，跳过官方脚本整套检查）'
+        required: true
+        default: '开启（推荐）'
+        type: choice
+        options:
+          - 开启（推荐）
           - 关闭
       fast_build:
         description: '克隆方式'
@@ -333,7 +340,7 @@ jobs:
     name: 构建 ${{ matrix.label }}
     needs: plan
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    timeout-minutes: 360
     strategy:
       fail-fast: false
       max-parallel: ${{ fromJSON(needs.plan.outputs.parallel) }}
@@ -350,8 +357,8 @@ jobs:
         run: |
           sudo apt-get update -y
           sudo apt-get install -y --no-install-recommends \
-            build-essential bc bison flex libssl-dev libelf-dev \
-            curl wget git repo ccache python3 cpio unzip zip lz4 xz-utils rsync
+            build-essential bc bison flex libssl-dev libelf-dev dwarves device-tree-compiler \
+            curl wget git repo ccache cpio unzip zip lz4 xz-utils rsync
           git config --global user.name "kernel-ci"
           git config --global user.email "kernel-ci@local"
           git config --global color.ui false
@@ -403,6 +410,8 @@ jobs:
             "${{ inputs.enable_zram }}"
 
       - name: 编译内核
+        env:
+          CI_FAST_BUILD: ${{ inputs.ci_fast_build == '开启（推荐）' && 'true' || '关闭' }}
         run: |
           bash scripts/build.sh \
             "${{ inputs.custom_suffix }}" \
@@ -415,6 +424,9 @@ jobs:
         if: failure()
         run: |
           LOG="out/build.log"
+          for f in out/build.log out/build.fast.log out/build.oplus.log; do
+            [ -f "$f" ] && LOG="$f" && break
+          done
           {
             echo "## 失败原因摘要"
             echo ''
@@ -465,5 +477,7 @@ jobs:
           name: build-log-${{ matrix.device }}
           path: |
             out/build.log
+            out/build.fast.log
+            out/build.oplus.log
             out/.config
           retention-days: 7
