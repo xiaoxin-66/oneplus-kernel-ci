@@ -16,50 +16,31 @@ scripts/pack_ak3.sh            AnyKernel3 打包(含刷入界面文本)
 configs/                       可选的机型配置片段
 ```
 
-## 支持机型与内核版本
+## 支持机型（37 台，全自动）
 
-分支不再硬编码：脚本运行时用 `git ls-remote` 拉取 OnePlusOSS 仓库真实分支，按机型关键字匹配，并按 Android 字母（b > v > u > t > s）与版本号择优。也可在 `branch_override` 手动指定任意分支覆盖。
+机型清单在 `configs/devices.tsv`，一行一台：内部标识、中文名、平台、分支关键字、是否参与全自动。
 
-| 输入值 | 平台 | 自动选中分支（实测） | 内核版本 |
-| :--- | :--- | :--- | :--- |
-| OnePlusAce5Pro | SM8750 | `oneplus/sm8750_b_16.0.0_oneplus_ace5_pro` | 6.6.118 |
-| OnePlus13 | SM8750 | `oneplus/sm8750_b_16.0.0_oneplus_13` | 6.6.118 |
-| OnePlusAce5 | SM8650 | `oneplus/sm8650_b_16.0.0_ace_5` | 6.1.141 |
-| OnePlusAce3Pro | SM8650 | `oneplus/sm8650_b_16.0.0_ace_3_pro` | 6.1.141 |
-| OnePlus12 | SM8650 | `oneplus/sm8650_b_16.0.0_oneplus12` | 6.1.141 |
-| OnePlusAce3 | SM8550 | `oneplus/sm8550_b_16.0.0_ace_3` | 5.15.180 |
-| OnePlusAce2Pro | SM8550 | `oneplus/sm8550_b_16.0.0_ace_2_pro` | 5.15.180 |
-| OnePlus11 | SM8550 | `oneplus/sm8550_b_16.0.0_oneplus_11` | 5.15.197 |
-| OnePlus12R | SM8550 | `oneplus/sm8550_b_16.0.0_oneplus_12r` | 5.15.197 |
-| OnePlus15 | SM8850 | `oneplus/sm8850_b_16.0.0_oneplus_15` | 6.11.0 |
-| Custom_Manifest | 自定 | 需填 `custom_manifest_url` + `custom_manifest_branch` | 以源码为准 |
+| 平台 | 机型 |
+| :--- | :--- |
+| SM8750 | 一加 13 / 13S / 13T、Ace5 Pro、Ace6、平板 2 Pro、平板 3 |
+| SM8650 | 一加 12 / 13R、Ace5、Ace3 Pro、平板 2、平板 Pro |
+| SM8550 | 一加 11 / 12R / Open、Ace3、Ace2 Pro |
+| SM8475 | 一加 11R / 10T、Ace2、Ace Pro |
+| SM8450 | 一加 10 Pro |
+| SM8350 | 一加 9 / 9 Pro / 9RT |
+| SM8850 | 一加 15 / 15T、平板 3 Pro、平板 4 |
+| MT6991 | 一加 Ace5 至尊版 |
+| MT6897 | 一加 Nord CE5 |
+| MT6878 | 一加平板 Go2、Nord CE6 Lite、Turbo 6X |
+| SM6375 | 一加 Nord CE4 Lite、Nord CE3 Lite |
 
-> 版本列为 OnePlusOSS 官方分支 Makefile 的 VERSION.PATCHLEVEL.SUBLEVEL，属基线版本；构建时若填了 `custom_sublevel` 或 `custom_suffix`，成品版本号会在此基础上改写（详见下文）。
+37 台机型的分支全部逐一核对过 OnePlusOSS 真实分支，0 个错配。
 
-## 自定义内核后缀
+**全自动模式**：`device` 默认就是「自动构建全部机型」，点 Run workflow 什么都不用改，会展开成 37 个并行任务（按 `max_parallel` 控制并发，默认 4），每台单独出一份刷入包。
 
-三种设后缀的方式，按优先级从高到低：
+**中文选项**：Actions 里所有下拉项都是中文，脚本内部用 `lib/common.sh` 的中文归一化层转成内部参数，例如「极速（浅克隆）」→ true、「跳过」→ false、「不集成（纯净内核）」→ None、「伪官方随机（推荐）」→ fake。
 
-1. **Actions 输入 `custom_suffix`**：填 `HuiMiao`，内核版本变成 `6.6.118-HuiMiao`
-2. **仓库默认值** `configs/kernel.env` 里的 `DEFAULT_SUFFIX="HuiMiao"`，填一次以后每次构建都生效，不用在 Actions 里手填
-3. **都不填**：完全保持官方版本号（如 `6.6.118`），不加任何后缀
-
-后缀最终写入 `CONFIG_LOCALVERSION`，也就是设备「关于手机」和 `uname -r` 里看到的那段。脚本会自动规范化：去掉空格、中文和特殊符号，只保留 `A-Za-z0-9._-`，超过 48 字符截断，非法输入会告警并忽略而不是让构建失败。
-
-成品版本串会一路带到文件名、刷入界面和 Release 标题，三处一致：
-
-```
-AK3_OnePlusAce5Pro_SukiSU-SUSFS_6_6_118-HuiMiao_202612212230.zip
-```
-
-需要伪装随机版本时把 `random_suffix` 设为 `true`，会生成 `6.6.118-tavp4g` 这种随机尾缀；`custom_suffix` 与 `random_suffix` 同时给值时以 `custom_suffix` 为准。
-
-## 版本号与 Root 状态的真实性
-
-- **内核版本**：默认不改动官方版本号（`6.6.118` 就是 `6.6.118`）。只有你显式填 `custom_sublevel` 才会覆写，且覆写后会**同步更新** `KERNEL_VERSION`，文件名、刷入界面、Release 名称三处保持一致，不会再出现「界面写 6.6.118、实际 6.6.99」的错位。
-- **随机后缀**：需要伪装版本时再开 `random_suffix=true`，默认关闭。
-- **Root 状态**：刷入界面与包名都以**实际集成结果**为准。请求了 SukiSU 但集成失败，界面显示「Root 方案: 无(纯净内核)」、包名为 `_Pure_`，不会假装成功。
-- **Root 兜底**：SukiSU 的 `setup.sh` 依赖上游私有源，拉不到时会自动改用 GitHub 官方仓库手工完成同等集成（克隆到 `KernelSU/`、软链 `drivers/kernelsu`、写入 `obj-$(CONFIG_KSU) += kernelsu/`、在 `drivers/Kconfig` 末尾插入 `source "drivers/kernelsu/Kconfig"`）。
+**官方 manifest 优先**：OnePlusOSS 的单仓库其实是薄树（内核本体在 `android_kernel_common_oneplus_*`），所以流水线会先尝试用 `OnePlusOSS/kernel_manifest` + 机型 xml（如 `oneplus_ace5_pro_b.xml`）通过 `repo` 拉完整官方树，失败才回退单仓库克隆 + 第三方补缺。
 
 ## 源码不完整时自动补缺拼接
 
