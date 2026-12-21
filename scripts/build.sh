@@ -24,6 +24,71 @@ VER="$(kernel_version .)"
 OUTDIR="$KROOT/../out"
 mkdir -p "$OUTDIR"
 
+# ---------- 官方构建脚本优先（manifest 完整树） ----------
+# 一加官方 kernel_platform 树自带构建入口，KMI/GKI 的 defconfig 组合、dtbo、签名都写在里面，
+# 直接用 make Image 往往会失败；只要发现官方脚本就走它，失败再回落通用流程。
+WORK="$(cd "$KROOT/.." && pwd)"
+# 先备好后缀，官方脚本与通用流程共用
+case "$SUFFIX_MODE" in
+  fake)   RANDOM_SUFFIX_FAKE="${RANDOM_SUFFIX_FAKE:-$(gen_fake_suffix "${ANDROID_VER:-16}")}";;
+  random) RANDOM_SUFFIX="${RANDOM_SUFFIX:-$(gen_suffix)}";;
+esac
+OPLUS_SH=""
+for c in \
+  "$WORK/kernel/kernel_platform/oplus/build/oplus_build_kernel.sh" \
+  "$KROOT/oplus/build/oplus_build_kernel.sh" \
+  "$KROOT/../oplus/build/oplus_build_kernel.sh"; do
+  [ -x "$c" ] || [ -f "$c" ] && { OPLUS_SH="$c"; break; }
+done
+
+if [ -n "$OPLUS_SH" ] && [ "${FORCE_GENERIC_MAKE:-0}" != "1" ]; then
+  info "检测到官方构建脚本: $OPLUS_SH"
+  PLATFORM_DIR="$(cd "$(dirname "$OPLUS_SH")/../../.." && pwd)"
+  export ARCH=arm64 SUBARCH=arm64
+  [ -n "${CLANG_DIR:-}" ] && [ -d "$CLANG_DIR/bin" ] && export PATH="$CLANG_DIR/bin:$PATH"
+  export LLVM=1 LLVM_IAS=1 CC=clang \
+         CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu-
+  # 后缀交给 Kbuild 的 LOCALVERSION 环境变量，脚本生成的 .config 也会吃到
+  if [ -n "$CUSTOM_SUFFIX" ]; then
+    export LOCALVERSION="-$CUSTOM_SUFFIX"
+  elif [ "$SUFFIX_MODE" = "fake" ] && [ -n "$RANDOM_SUFFIX_FAKE" ]; then
+    export LOCALVERSION="-$RANDOM_SUFFIX_FAKE"
+  elif [ "$SUFFIX_MODE" = "random" ] && [ -n "$RANDOM_SUFFIX" ]; then
+    export LOCALVERSION="-$RANDOM_SUFFIX"
+  fi
+  info "调用官方入口: bash $OPLUS_SH sun perf"
+  set -o pipefail
+  if ( cd "$PLATFORM_DIR" && bash "$OPLUS_SH" sun perf 2>&1 | tee "$OUTDIR/build.log" ); then
+    ART="$OUTDIR/artifact"; mkdir -p "$ART"
+    IMG="$(find "$PLATFORM_DIR/out" -maxdepth 12 \( -name 'Image.gz' -o -name 'Image.lz4' -o -name 'Image' \) -type f 2>/dev/null | head -n1)"
+    if [ -n "$IMG" ]; then
+      case "$IMG" in
+        *.gz) cp "$IMG" "$ART/Image.gz";;
+        *)    gzip -c "$IMG" > "$ART/Image.gz";;
+      esac
+      DBO="$(find "$PLATFORM_DIR/out" -maxdepth 12 -name 'dtbo.img' -type f 2>/dev/null | head -n1)"
+      [ -n "$DBO" ] && cp "$DBO" "$ART/"
+      # 版本串优先读构建产物里的 kernel.release，读不到再从镜像里捞
+      REL="$(find "$PLATFORM_DIR/out" -maxdepth 12 -name 'kernel.release' -type f 2>/dev/null | head -n1)"
+      DVER=""
+      [ -n "$REL" ] && DVER="$(tr -d '\n' < "$REL")"
+      [ -n "$DVER" ] || DVER="$(strings "$IMG" 2>/dev/null | grep -m1 -E '^[0-9]+\.[0-9]+\.[0-9]+' || true)"
+      if [ -n "$DVER" ]; then
+        put_env KERNEL_VERSION "$DVER"
+        info "成品内核版本串: $DVER"
+      fi
+      put_env ARTIFACT_DIR "$ART"
+      info "官方脚本构建完成: $(ls -lh "$ART/Image.gz" | awk '{print $5}')"
+      exit 0
+    fi
+    warn "官方脚本已执行但未找到内核镜像，回落到通用 make 流程"
+  else
+    warn "官方脚本执行失败，回落到通用 make 流程"
+    cp "$OUTDIR/build.log" "$OUTDIR/build.oplus.log" 2>/dev/null || true
+  fi
+  set +o pipefail
+fi
+
 # ---------- 工具链 ----------
 export ARCH=arm64
 export SUBARCH=arm64
@@ -55,8 +120,13 @@ if [ -n "$CUSTOM_SUBLEVEL" ]; then
        [ "$VER" = "unknown" ] || { KERNEL_VERSION="$VER"; put_env KERNEL_VERSION "$VER"; put_env KERNEL_MM "$(kernel_mm "$VER")"; info "版本同步为 $VER"; };;
   esac
 fi
-if [ -n "$CUSTOM_BUILD_TIME" ] && [ -f init/version.c ]; then
-  info "覆写构建时间字符串"
+# 构建时间串：F=当前 UTC；-1 或留空=不改
+case "$CUSTOM_BUILD_TIME" in
+  -1|"") : ;;
+  [Ff])  CUSTOM_BUILD_TIME="$(date -u '+%a %b %e %H:%M:%S UTC %Y')";;
+esac
+if [ -n "$CUSTOM_BUILD_TIME" ] && [ "$CUSTOM_BUILD_TIME" != "-1" ] && [ -f init/version.c ]; then
+  info "覆写构建时间字符串: $CUSTOM_BUILD_TIME"
   sed -i "s/UTS_VERSION \".*\"/UTS_VERSION \"$CUSTOM_BUILD_TIME\"/" init/version.c || warn "构建时间覆写失败"
 fi
 
@@ -81,7 +151,7 @@ if [ -z "$DEFCONFIG" ]; then
 fi
 info "使用 defconfig: $DEFCONFIG"
 
-make -s O="$OUTDIR" ARCH=arm64 "$DEFCONFIG"
+make O="$OUTDIR" ARCH=arm64 "$DEFCONFIG" >"$OUTDIR/defconfig.log" 2>&1 || { tail -n 40 "$OUTDIR/defconfig.log"; fail "defconfig 执行失败: $DEFCONFIG"; }
 [ -f "$OUTDIR/.config" ] || fail "defconfig 执行后未生成 .config，源码树或配置名可能不匹配: $DEFCONFIG"
 
 # ---------- 合并碎片配置 ----------
@@ -112,11 +182,11 @@ if [ -n "$CUSTOM_SUFFIX" ]; then
   ./scripts/config --file "$OUTDIR/.config" --set-str LOCALVERSION "-$CUSTOM_SUFFIX" 2>/dev/null || \
     sed -i "s|^CONFIG_LOCALVERSION=.*|CONFIG_LOCALVERSION=\"-$CUSTOM_SUFFIX\"|" "$OUTDIR/.config"
 elif [ "$SUFFIX_MODE" = "fake" ]; then
-  R=$(gen_fake_suffix "${ANDROID_VER:-16}")
+  R="${RANDOM_SUFFIX_FAKE:-$(gen_fake_suffix "${ANDROID_VER:-16}")}"
   info "伪官方 LOCALVERSION: -$R"
   sed -i "s|^CONFIG_LOCALVERSION=.*|CONFIG_LOCALVERSION=\"-$R\"|" "$OUTDIR/.config"
 elif [ "$SUFFIX_MODE" = "random" ]; then
-  R=$(gen_suffix)
+  R="${RANDOM_SUFFIX:-$(gen_suffix)}"
   info "随机 LOCALVERSION: -$R"
   sed -i "s|^CONFIG_LOCALVERSION=.*|CONFIG_LOCALVERSION=\"-$R\"|" "$OUTDIR/.config"
 else
@@ -138,12 +208,38 @@ info "成品内核版本串: $DISPLAY_VER"
 
 # ---------- 编译 ----------
 JOBS=$(nproc)
+LOG="$OUTDIR/build.log"
+: > "$LOG"
+
+# make 失败时，把日志里真正的报错挑出来，避免只看到 __sub-make Error 2 这种上游包装错误
+report_make_error() {
+  local log="${1:-$LOG}"
+  [ -f "$log" ] || return 0
+  echo "==================== 编译失败诊断 ===================="
+  echo "--- 关键报错行 ---"
+  grep -nE "error:|fatal error:|No rule to make target|undefined reference|not found|Error [0-9]+$" "$log" \
+    | grep -v "warning:" | head -n 25 || echo "(未匹配到 error 行，见下方日志尾部)"
+  echo "--- 触发点的前 30 行上下文 ---"
+  local hit
+  hit=$(grep -nE "error:|fatal error:|No rule to make target|undefined reference" "$log" | head -n1 | cut -d: -f1)
+  if [ -n "$hit" ]; then
+    local st=$((hit-30)); [ "$st" -lt 1 ] && st=1
+    sed -n "${st},${hit}p" "$log"
+  fi
+  echo "--- 日志尾部 60 行 ---"
+  tail -n 60 "$log"
+  echo "====================================================="
+}
+
 info "开始编译，-j$JOBS"
 set -o pipefail
-make -j"$JOBS" O="$OUTDIR" ARCH=arm64 Image 2>&1 | tee "$OUTDIR/build.log"
+if ! make -j"$JOBS" O="$OUTDIR" ARCH=arm64 --output-sync=target Image 2>&1 | tee "$LOG"; then
+  report_make_error "$LOG"
+  fail "内核编译失败，完整日志已作为 artifact 上传(build-log)"
+fi
 # dtb 与 dtbo 尽力而为，失败不影响主产物
-make -j"$JOBS" O="$OUTDIR" ARCH=arm64 dtbs >>"$OUTDIR/build.log" 2>&1 || warn "dtbs 目标未生成(部分源码树不支持，忽略)"
-make -j"$JOBS" O="$OUTDIR" ARCH=arm64 dtbo.img >>"$OUTDIR/build.log" 2>&1 || warn "dtbo.img 未生成(部分源码树不支持，忽略)"
+make -j"$JOBS" O="$OUTDIR" ARCH=arm64 dtbs >>"$LOG" 2>&1 || warn "dtbs 目标未生成(部分源码树不支持，忽略)"
+make -j"$JOBS" O="$OUTDIR" ARCH=arm64 dtbo.img >>"$LOG" 2>&1 || warn "dtbo.img 未生成(部分源码树不支持，忽略)"
 
 # ---------- 产物归一化 ----------
 ART="$KROOT/../out/artifact"

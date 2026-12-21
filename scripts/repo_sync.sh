@@ -11,6 +11,8 @@ MANIFEST_BRANCH="${4:-main}"
 BRANCH_OVERRIDE="${5:-}"
 TP_FILL="$(norm_bool "${6:-开启}")"
 TP_REPOS="${7:-}"
+MANIFEST_OWNER="${8:-OnePlusOSS}"
+[ -n "$MANIFEST_OWNER" ] || MANIFEST_OWNER="OnePlusOSS"
 
 WORK="$(pwd)"
 KERNEL_DIR="$WORK/kernel"
@@ -23,7 +25,7 @@ keyword_for() { device_branch_key "$(norm_device "$1")"; }
 soc_of() { printf '%s' "$1" | sed -n 's/.*_\(sm[0-9]\{4\}\).*/\1/p' | head -n1; }
 
 # 内核主树必备标记：缺任一即视为源码不完整
-REQUIRED_MARKS="Makefile Kbuild init/Makefile kernel/Makefile mm/Makefile fs/Makefile drivers/Makefile net/Makefile arch/arm64/Makefile arch/arm64/configs scripts/Makefile.build include/linux/kernel.h"
+REQUIRED_MARKS="Makefile Kbuild init/Makefile kernel/Makefile kernel/sched/core.c mm/Makefile mm/page_alloc.c fs/Makefile drivers/Makefile net/Makefile arch/arm64/Makefile arch/arm64/configs scripts/Makefile.build include/linux/kernel.h include/linux/mm.h"
 
 missing_marks() {
   local root="$1" m
@@ -115,21 +117,24 @@ else
       info "自动匹配分支: $KBRANCH"
     fi
 
-    # 优先走官方 manifest：OnePlusOSS/kernel_manifest + 机型清单，能拼出完整内核树
+    # 优先走官方 manifest：机型表里直接写好 manifest 分支与 xml，无需猜测
+    MB="$(device_manifest_branch "$DEVICE")"
+    XML="$(device_manifest_xml "$DEVICE")"
     if command -v repo >/dev/null 2>&1; then
-      KM="$WORK/.km"
-      rm -rf "$KM"
-      if git clone --depth 1 --single-branch --branch "oneplus/$SOC" \
-           https://github.com/OnePlusOSS/kernel_manifest "$KM" >/dev/null 2>&1; then
-        XML="$(choose_manifest_xml "$KM" "$(keyword_for "$DEVICE")" "$KBRANCH")"
-      else
-        XML=""
+      if [ -z "$XML" ]; then
+        KM="$WORK/.km"
+        rm -rf "$KM"
+        if git clone --depth 1 --single-branch --branch "oneplus/$SOC" \
+             "https://github.com/$MANIFEST_OWNER/kernel_manifest" "$KM" >/dev/null 2>&1; then
+          XML="$(choose_manifest_xml "$KM" "$(keyword_for "$DEVICE")" "$KBRANCH")"
+        fi
       fi
+      [ -n "$MB" ] || MB="oneplus/$SOC"
       if [ -n "$XML" ]; then
-        info "官方 manifest: $XML"
+        info "官方 manifest: $MB / $XML"
         cd "$KERNEL_DIR"
-        if timeout 900 repo init -u https://github.com/OnePlusOSS/kernel_manifest \
-             -b "oneplus/$SOC" -m "$XML" --depth=1 >/dev/null 2>&1 \
+        if timeout 900 repo init -u "https://github.com/$MANIFEST_OWNER/kernel_manifest" \
+             -b "$MB" -m "$XML" --depth=1 >/dev/null 2>&1 \
            && timeout 2700 repo sync -j"$(nproc)" -c --no-tags --force-sync >/dev/null 2>&1 \
            && [ -f "$KERNEL_DIR/kernel_platform/common/Makefile" ]; then
           OFFICIAL_OK=1
@@ -192,9 +197,9 @@ if [ -n "$miss" ] && [ "$TP_FILL" = "true" ] && [ -n "$SOC" ]; then
     [ -z "$(missing_marks "$KROOT")" ] && break
   done
   for u in \
-    "https://github.com/LineageOS/android_kernel_oneplus_$SOC" \
     "https://github.com/OnePlusOSS/android_kernel_common_oneplus_$SOC" \
-    "https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_$SOC"; do
+    "https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_$SOC" \
+    "https://github.com/LineageOS/android_kernel_oneplus_$SOC"; do
     [ -z "$(missing_marks "$KROOT")" ] && break
     fill_from_repo "$u" "$(keyword_for "$DEVICE")" || true
   done
