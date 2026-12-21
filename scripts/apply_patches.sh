@@ -2,11 +2,11 @@
 set -e
 source "$(dirname "$0")/../lib/common.sh"
 
-ARG_DEVICE="${1:-}"
-SU="${2:-SukiSU}"
+ARG_DEVICE="$(norm_device "${1:-}")"
+SU="$(norm_su "${2:-SukiSU}")"
 SU_BRANCH="${3:-main}"
-ENABLE_SUSFS="${4:-true}"
-ENABLE_ZRAM="${5:-false}"
+ENABLE_SUSFS="$(norm_bool "${4:-自动}")"
+ENABLE_ZRAM="$(norm_bool "${5:-关闭}")"
 [ -n "$ARG_DEVICE" ] || warn "未传入机型参数，机型配置片段将被跳过"
 
 KROOT="${KROOT:?KROOT 未设置，请先运行 repo_sync.sh}"

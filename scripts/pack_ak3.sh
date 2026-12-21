@@ -2,10 +2,12 @@
 set -e
 source "$(dirname "$0")/../lib/common.sh"
 
-DEVICE_LABEL="${1:-Unknown}"
+DEVICE_KEY="$(norm_device "${1:-}")"
+[ -n "$DEVICE_KEY" ] || DEVICE_KEY="${1:-Unknown}"
+DEVICE_LABEL="$(device_cn "$DEVICE_KEY")"
 CODENAME="${2:-unknown}"
-SU="${3:-None}"
-PATCH_DTBO="${4:-false}"
+SU="$(norm_su "${3:-None}")"
+PATCH_DTBO="$(norm_bool "${4:-跳过}")"
 
 ART="${ARTIFACT_DIR:?ARTIFACT_DIR 未设置，请先运行 build.sh}"
 KROOT="${KROOT:?KROOT 未设置}"
@@ -212,7 +214,7 @@ elif [ "${SUSFS_OK:-0}" = "1" ]; then
 else
   SU_TAG="$SU"
 fi
-ZIP="$OUT/AK3_${DEVICE_LABEL}_${SU_TAG}_$(echo "$VER" | tr '.' '_')_$(date +%Y%m%d%H%M).zip"
+ZIP="$OUT/AK3_${DEVICE_KEY}_${SU_TAG}_$(echo "$VER" | tr '.' '_')_$(date +%Y%m%d%H%M).zip"
 info "生成刷入包"
 (cd "$WORK/ak3" && zip -q -r "$ZIP" . -x '*.git*')
 

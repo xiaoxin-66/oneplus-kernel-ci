@@ -2,49 +2,23 @@
 set -e
 source "$(dirname "$0")/../lib/common.sh"
 
-DEVICE="${1:?device 必填}"
-FAST="${2:-true}"
+DEVICE_RAW="${1:?device 必填}"
+DEVICE="$(norm_device "$DEVICE_RAW")"
+[ -n "$DEVICE" ] || fail "无法识别机型: $DEVICE_RAW (支持中文名，如 一加 Ace5 Pro)"
+FAST="$(norm_bool "${2:-极速}")"
 MANIFEST_URL="${3:-}"
 MANIFEST_BRANCH="${4:-main}"
 BRANCH_OVERRIDE="${5:-}"
-TP_FILL="${6:-true}"
+TP_FILL="$(norm_bool "${6:-开启}")"
 TP_REPOS="${7:-}"
 
 WORK="$(pwd)"
 KERNEL_DIR="$WORK/kernel"
 TC_DIR="$WORK/toolchain"
 
-repo_for() {
-  case "$1" in
-    OnePlusAce5Pro)  echo "https://github.com/OnePlusOSS/android_kernel_oneplus_sm8750";;
-    OnePlusAce5)     echo "https://github.com/OnePlusOSS/android_kernel_oneplus_sm8650";;
-    OnePlusAce3)     echo "https://github.com/OnePlusOSS/android_kernel_oneplus_sm8550";;
-    OnePlusAce3Pro)  echo "https://github.com/OnePlusOSS/android_kernel_oneplus_sm8650";;
-    OnePlusAce2Pro)  echo "https://github.com/OnePlusOSS/android_kernel_oneplus_sm8550";;
-    OnePlus11)       echo "https://github.com/OnePlusOSS/android_kernel_oneplus_sm8550";;
-    OnePlus12)       echo "https://github.com/OnePlusOSS/android_kernel_oneplus_sm8650";;
-    OnePlus12R)      echo "https://github.com/OnePlusOSS/android_kernel_oneplus_sm8550";;
-    OnePlus13)       echo "https://github.com/OnePlusOSS/android_kernel_oneplus_sm8750";;
-    OnePlus15)       echo "https://github.com/OnePlusOSS/android_kernel_oneplus_sm8850";;
-    *)               echo "";;
-  esac
-}
-
-keyword_for() {
-  case "$1" in
-    OnePlusAce5Pro) echo "ace5pro";;
-    OnePlusAce5)    echo "ace5";;
-    OnePlusAce3)    echo "ace3";;
-    OnePlusAce3Pro) echo "ace3pro";;
-    OnePlusAce2Pro) echo "ace2pro";;
-    OnePlus11)      echo "oneplus11";;
-    OnePlus12)      echo "oneplus12";;
-    OnePlus12R)     echo "oneplus12r";;
-    OnePlus13)      echo "oneplus13";;
-    OnePlus15)      echo "oneplus15";;
-    *)              echo "";;
-  esac
-}
+# 机型 → 平台仓库 / 分支关键字，全部来自 configs/devices.tsv
+repo_for() { device_repo "$(norm_device "$1")"; }
+keyword_for() { device_branch_key "$(norm_device "$1")"; }
 
 soc_of() { printf '%s' "$1" | sed -n 's/.*_\(sm[0-9]\{4\}\).*/\1/p' | head -n1; }
 
@@ -141,19 +115,51 @@ else
       info "自动匹配分支: $KBRANCH"
     fi
 
-    cd "$KERNEL_DIR"
-    if [ "$FAST" = "true" ]; then
-      git clone --depth 1 --single-branch --branch "$KBRANCH" "$REPO" . && OFFICIAL_OK=1 || warn "官方源码克隆失败"
-    else
-      git clone --single-branch --branch "$KBRANCH" "$REPO" . && OFFICIAL_OK=1 || warn "官方源码克隆失败"
+    # 优先走官方 manifest：OnePlusOSS/kernel_manifest + 机型清单，能拼出完整内核树
+    if command -v repo >/dev/null 2>&1; then
+      KM="$WORK/.km"
+      rm -rf "$KM"
+      if git clone --depth 1 --single-branch --branch "oneplus/$SOC" \
+           https://github.com/OnePlusOSS/kernel_manifest "$KM" >/dev/null 2>&1; then
+        XML="$(choose_manifest_xml "$KM" "$(keyword_for "$DEVICE")" "$KBRANCH")"
+      else
+        XML=""
+      fi
+      if [ -n "$XML" ]; then
+        info "官方 manifest: $XML"
+        cd "$KERNEL_DIR"
+        if timeout 900 repo init -u https://github.com/OnePlusOSS/kernel_manifest \
+             -b "oneplus/$SOC" -m "$XML" --depth=1 >/dev/null 2>&1 \
+           && timeout 2700 repo sync -j"$(nproc)" -c --no-tags --force-sync >/dev/null 2>&1 \
+           && [ -f "$KERNEL_DIR/kernel_platform/common/Makefile" ]; then
+          OFFICIAL_OK=1
+          info "manifest 同步完成: kernel_platform/common"
+        else
+          warn "manifest 同步失败，回退单仓库克隆"
+          rm -rf "$KERNEL_DIR"; mkdir -p "$KERNEL_DIR"
+        fi
+        cd "$WORK"
+      fi
     fi
-    cd "$WORK"
+
+    if [ "$OFFICIAL_OK" != "1" ]; then
+      cd "$KERNEL_DIR"
+      if [ "$FAST" = "true" ]; then
+        git clone --depth 1 --single-branch --branch "$KBRANCH" "$REPO" . && OFFICIAL_OK=1 || warn "官方源码克隆失败"
+      else
+        git clone --single-branch --branch "$KBRANCH" "$REPO" . && OFFICIAL_OK=1 || warn "官方源码克隆失败"
+      fi
+      cd "$WORK"
+    fi
   fi
 fi
 
 # ---------- 2. 定位内核根目录 ----------
 KROOT="$KERNEL_DIR"
-if [ ! -f "$KROOT/Makefile" ]; then
+if [ -f "$KERNEL_DIR/kernel_platform/common/Makefile" ]; then
+  KROOT="$KERNEL_DIR/kernel_platform/common"
+  info "使用 official kernel_platform/common 作为内核根目录"
+elif [ ! -f "$KROOT/Makefile" ]; then
   found=""
   while IFS= read -r m; do
     if grep -q '^VERSION *=' "$m" 2>/dev/null; then

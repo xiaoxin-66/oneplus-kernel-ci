@@ -13,7 +13,7 @@ if [ -z "$CUSTOM_SUFFIX" ] && [ -f "$DEFAULT_ENV" ]; then
 fi
 CUSTOM_SUBLEVEL="${2:-}"
 CUSTOM_BUILD_TIME="${3:-}"
-RANDOM_SUFFIX="${4:-false}"
+SUFFIX_MODE="$(norm_suffix_mode "${4:-伪官方}")"
 DEFCONFIG_OVERRIDE="${5:-}"
 
 KROOT="${KROOT:?KROOT 未设置}"
@@ -82,6 +82,7 @@ fi
 info "使用 defconfig: $DEFCONFIG"
 
 make -s O="$OUTDIR" ARCH=arm64 "$DEFCONFIG"
+[ -f "$OUTDIR/.config" ] || fail "defconfig 执行后未生成 .config，源码树或配置名可能不匹配: $DEFCONFIG"
 
 # ---------- 合并碎片配置 ----------
 if [ -n "${CONFIG_FRAGMENT:-}" ] && [ -f "$CONFIG_FRAGMENT" ]; then
@@ -102,7 +103,7 @@ if [ -n "$CUSTOM_SUFFIX" ]; then
   CUSTOM_SUFFIX="$(printf '%s' "$CUSTOM_SUFFIX" | tr -cd 'A-Za-z0-9._-')"
   CUSTOM_SUFFIX="${CUSTOM_SUFFIX#-}"
   CUSTOM_SUFFIX="${CUSTOM_SUFFIX:0:48}"
-  [ -n "$CUSTOM_SUFFIX" ] || { warn "后缀 \"$RAW_SUFFIX\" 无合法字符，已忽略"; RANDOM_SUFFIX="false"; }
+  [ -n "$CUSTOM_SUFFIX" ] || { warn "后缀 \"$RAW_SUFFIX\" 无合法字符，改为伪官方后缀"; SUFFIX_MODE="fake"; }
   [ "$CUSTOM_SUFFIX" != "$RAW_SUFFIX" ] && warn "后缀已规范化: \"$RAW_SUFFIX\" -> \"$CUSTOM_SUFFIX\""
 fi
 
@@ -110,7 +111,11 @@ if [ -n "$CUSTOM_SUFFIX" ]; then
   info "设置 LOCALVERSION: -$CUSTOM_SUFFIX"
   ./scripts/config --file "$OUTDIR/.config" --set-str LOCALVERSION "-$CUSTOM_SUFFIX" 2>/dev/null || \
     sed -i "s|^CONFIG_LOCALVERSION=.*|CONFIG_LOCALVERSION=\"-$CUSTOM_SUFFIX\"|" "$OUTDIR/.config"
-elif [ "$RANDOM_SUFFIX" = "true" ]; then
+elif [ "$SUFFIX_MODE" = "fake" ]; then
+  R=$(gen_fake_suffix "${ANDROID_VER:-16}")
+  info "伪官方 LOCALVERSION: -$R"
+  sed -i "s|^CONFIG_LOCALVERSION=.*|CONFIG_LOCALVERSION=\"-$R\"|" "$OUTDIR/.config"
+elif [ "$SUFFIX_MODE" = "random" ]; then
   R=$(gen_suffix)
   info "随机 LOCALVERSION: -$R"
   sed -i "s|^CONFIG_LOCALVERSION=.*|CONFIG_LOCALVERSION=\"-$R\"|" "$OUTDIR/.config"
@@ -122,7 +127,7 @@ make -s O="$OUTDIR" ARCH=arm64 olddefconfig
 # 展示用版本号带上后缀，文件名/刷入界面/Release 与真实内核串一致
 if [ -n "$CUSTOM_SUFFIX" ]; then
   DISPLAY_VER="$VER-$CUSTOM_SUFFIX"
-elif [ "$RANDOM_SUFFIX" = "true" ] && [ -n "${R:-}" ]; then
+elif [ -n "${R:-}" ]; then
   DISPLAY_VER="$VER-$R"
 else
   DISPLAY_VER="$VER"
