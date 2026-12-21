@@ -14,7 +14,7 @@ docker volume prune -f >/dev/null 2>&1 || true
 
 sudo rm -rf /usr/share/swift /usr/share/miniconda /usr/share/az* \
   /opt/ghc /opt/hostedtoolcache/CodeQL /opt/hostedtoolcache/Python \
-  /usr/local/lib/node_modules /usr/local/share/chromium \
+  /usr/local/share/chromium \
   /usr/local/share/powershell /usr/local/lib/ruby \
   2>/dev/null || true
 

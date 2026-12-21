@@ -135,7 +135,7 @@ else
         cd "$KERNEL_DIR"
         if timeout 900 repo init -u "https://github.com/$MANIFEST_OWNER/kernel_manifest" \
              -b "$MB" -m "$XML" --depth=1 >/dev/null 2>&1 \
-           && timeout 2700 repo sync -j"$(nproc)" -c --no-tags --force-sync >/dev/null 2>&1 \
+           && timeout 3600 repo sync -j"$(nproc)" -c --no-tags --force-sync >/dev/null 2>&1 \
            && [ -f "$KERNEL_DIR/kernel_platform/common/Makefile" ]; then
           OFFICIAL_OK=1
           info "manifest 同步完成: kernel_platform/common"
@@ -233,28 +233,55 @@ info "内核根目录: $KROOT"
 info "内核版本: $VER"
 [ "$OFFICIAL_OK" = "1" ] || warn "当前源码并非纯官方树，已由第三方源码拼接，开机风险高于纯官方"
 
-# ---------- 4. 工具链 ----------
+# ---------- 3.5 Android 版本号（SUSFS 分支 / 伪官方后缀都要用） ----------
+ANDROID_VER=""
+for src in "${KBRANCH:-}" "${XML:-}" "${MB:-}"; do
+  [ -n "$src" ] || continue
+  v="$(printf '%s' "$src" | sed -n 's/.*_[bvtus]_\(1[0-9]\)\.[0-9].*/\1/p' | head -n1)"
+  [ -z "$v" ] && v="$(printf '%s' "$src" | sed -n 's/.*android\(1[0-9]\).*/\1/p' | head -n1)"
+  [ -n "$v" ] && { ANDROID_VER="$v"; break; }
+done
+[ -n "$ANDROID_VER" ] || ANDROID_VER="16"
+put_env ANDROID_VER "$ANDROID_VER"
+info "Android 版本(用于 SUSFS 分支/后缀): $ANDROID_VER"
+
+# ---------- 4. 工具链（优先树内预置 clang，没有才下载） ----------
 mkdir -p "$TC_DIR"
 CLANG_OK=0
-for CV in clang-r510928 clang-r547379 clang-r487747c clang-r522817; do
-  info "下载 AOSP clang: $CV"
-  URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/$CV.tar.gz"
-  if wget -q --timeout=180 --tries=2 "$URL" -O "$TC_DIR/clang.tar.gz" 2>/dev/null; then
-    if tar -xzf "$TC_DIR/clang.tar.gz" -C "$TC_DIR" 2>/dev/null && [ -x "$TC_DIR/bin/clang" ]; then
+CLANG_DIR=""
+for d in "$KERNEL_DIR"/kernel_platform/prebuilts/clang/host/linux-x86/clang-*/bin \
+         "$KROOT"/prebuilts/clang/host/linux-x86/clang-*/bin \
+         "$KERNEL_DIR"/prebuilts/clang/host/linux-x86/clang-*/bin; do
+  [ -x "$d/clang" ] || continue
+  CLANG_DIR="$(cd "$(dirname "$d")" && pwd)"
+  CLANG_OK=1
+  info "复用源码树内预置 clang: $(basename "$CLANG_DIR")（跳过下载）"
+  break
+done
+
+if [ "$CLANG_OK" != "1" ]; then
+  for CV in clang-r510928 clang-r547379 clang-r487747c clang-r522817; do
+    info "下载 AOSP clang: $CV"
+    URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/$CV.tar.gz"
+    if wget -q --timeout=180 --tries=2 "$URL" -O "$TC_DIR/clang.tar.gz" 2>/dev/null \
+       && tar -xzf "$TC_DIR/clang.tar.gz" -C "$TC_DIR" 2>/dev/null \
+       && [ -x "$TC_DIR/bin/clang" ]; then
       echo "$CV" > "$TC_DIR/VERSION"
       CLANG_OK=1
+      CLANG_DIR="$TC_DIR"
       info "工具链就绪: $CV"
       break
     fi
-  fi
-  rm -rf "${TC_DIR:?}"/* 2>/dev/null || true
-done
-[ "$CLANG_OK" = "1" ] || warn "AOSP clang 下载失败，将回退系统 gcc(编译 GKI 失败风险高)"
+    rm -rf "${TC_DIR:?}"/* 2>/dev/null || true
+  done
+fi
+[ "$CLANG_OK" = "1" ] || { warn "未找到可用 clang，回退系统 gcc(编译 GKI 失败风险高)"; CLANG_DIR="$TC_DIR"; }
 
 put_env KROOT "$KROOT"
 put_env KERNEL_VERSION "$VER"
 put_env KERNEL_MM "$(kernel_mm "$VER")"
-put_env CLANG_DIR "$TC_DIR"
+put_env CLANG_DIR "${CLANG_DIR:-$TC_DIR}"
+put_env ANDROID_VER "$ANDROID_VER"
 put_env DEVICE "$DEVICE"
 put_env TP_FILLED "${copied_total:-0}"
 put_env TP_FROM "${filled_from:-官方}"
