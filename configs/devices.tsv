@@ -1,0 +1,40 @@
+# 机型清单：内部标识 <TAB> 中文名 <TAB> 平台 <TAB> 分支关键字 <TAB> 是否参与全自动(1/0)
+# 内部标识用于脚本与文件名；中文名用于 Actions 下拉与刷入界面显示
+# 分支关键字会与 OnePlusOSS 真实分支名做归一化后缀匹配，越具体越靠前
+OnePlusAce5Pro	一加 Ace5 Pro	sm8750	ace5pro	1
+OnePlusAce6	一加 Ace6	sm8750	ace6	1
+OnePlus13	一加 13	sm8750	oneplus13	1
+OnePlus13S	一加 13S	sm8750	oneplus13s	1
+OnePlus13T	一加 13T	sm8750	oneplus13t	1
+OnePlusPad2Pro	一加平板 2 Pro	sm8750	pad2pro	1
+OnePlusPad3	一加平板 3	sm8750	pad3	1
+OnePlusAce5	一加 Ace5	sm8650	ace5	1
+OnePlusAce3Pro	一加 Ace3 Pro	sm8650	ace3pro	1
+OnePlus12	一加 12	sm8650	oneplus12	1
+OnePlus13R	一加 13R	sm8650	oneplus13r	1
+OnePlusPad2	一加平板 2	sm8650	pad2	1
+OnePlusPadPro	一加平板 Pro	sm8650	padpro	1
+OnePlusAce3	一加 Ace3	sm8550	ace3	1
+OnePlusAce2Pro	一加 Ace2 Pro	sm8550	ace2pro	1
+OnePlus11	一加 11	sm8550	oneplus11	1
+OnePlus12R	一加 12R	sm8550	oneplus12r	1
+OnePlusOpen	一加 Open	sm8550	oneplusopen	1
+OnePlus11R	一加 11R	sm8475	oneplus11r	1
+OnePlusAce2	一加 Ace2	sm8475	ace2	1
+OnePlusAcePro	一加 Ace Pro	sm8475	acepro	1
+OnePlus10T	一加 10T	sm8475	oneplus10t	1
+OnePlus10Pro	一加 10 Pro	sm8450	oneplus10pro	1
+OnePlus9	一加 9	sm8350	oneplus9	1
+OnePlus9RT	一加 9RT	sm8350	oneplus9rt	1
+OnePlus9Pro	一加 9 Pro	sm8350	9pro	1
+OnePlus15	一加 15	sm8850	oneplus15	1
+OnePlus15T	一加 15T	sm8850	oneplus15t	1
+OnePlusPad3Pro	一加平板 3 Pro	sm8850	pad3pro	1
+OnePlusPad4	一加平板 4	sm8850	pad4	1
+OnePlusAce5Ultra	一加 Ace5 至尊版	mt6991	ace5ultra	1
+OnePlusNordCE5	一加 Nord CE5	mt6897	nordce5	1
+OnePlusPadGo2	一加平板 Go2	mt6878	padgo2	1
+OnePlusNordCE6Lite	一加 Nord CE6 Lite	mt6878	nordce6lite	1
+OnePlusTurbo6X	一加 Turbo 6X	mt6878	turbo6x	1
+OnePlusNordCE4Lite	一加 Nord CE4 Lite	sm6375	nordce4lite	1
+OnePlusNordCE3Lite	一加 Nord CE3 Lite	sm6375	nordce3lite	1
