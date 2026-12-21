@@ -1,1 +1,212 @@
+name: Kernel Build Action
 
+on:
+  workflow_dispatch:
+    inputs:
+      device:
+        description: '机型'
+        required: true
+        default: 'OnePlusAce5Pro'
+        type: choice
+        options:
+          - OnePlusAce5Pro
+          - OnePlusAce5
+          - OnePlusAce3
+          - OnePlusAce3Pro
+          - OnePlusAce2Pro
+          - OnePlus11
+          - OnePlus12
+          - OnePlus12R
+          - OnePlus13
+          - OnePlus15
+          - Custom_Manifest
+      custom_manifest_url:
+        description: '自定义 manifest 地址(仅 Custom_Manifest 时需要)'
+        required: false
+        default: ''
+      custom_manifest_branch:
+        description: '自定义 manifest 分支'
+        required: false
+        default: 'main'
+      branch_override:
+        description: '指定内核分支(留空自动匹配，如 oneplus/sm8750_b_16.0.0_oneplus_ace5_pro)'
+        required: false
+        default: ''
+      enable_thirdparty_fill:
+        description: '官方源码不全时用第三方源码拼接补齐'
+        required: false
+        default: 'true'
+        type: choice
+        options:
+          - 'true'
+          - 'false'
+      thirdparty_repo:
+        description: '自定义补缺源码(逗号分隔，支持 url@分支)，优先于内置候选'
+        required: false
+        default: ''
+      su_manager:
+        description: 'Root 管理器'
+        required: true
+        default: 'SukiSU'
+        type: choice
+        options:
+          - SukiSU
+          - KernelSU
+          - KernelSU-Next
+          - None
+      su_branch:
+        description: '管理器分支'
+        required: false
+        default: 'main'
+      enable_susfs:
+        description: '集成 SUSFS(自动匹配内核版本,失败会自动跳过)'
+        required: true
+        default: 'true'
+        type: choice
+        options:
+          - 'true'
+          - 'false'
+      fast_build:
+        description: '极速构建(浅克隆)'
+        required: true
+        default: 'true'
+        type: choice
+        options:
+          - 'true'
+          - 'false'
+      enable_zram:
+        description: '追加 ZRAM 配置片段'
+        required: true
+        default: 'false'
+        type: choice
+        options:
+          - 'true'
+          - 'false'
+      patch_dtbo:
+        description: '打包时替换 dtbo(风险项,默认关闭)'
+        required: true
+        default: 'false'
+        type: choice
+        options:
+          - 'false'
+          - 'true'
+      custom_suffix:
+        description: '内核版本后缀(例 HuiMiao；留空则用 configs/kernel.env 默认值)'
+        required: false
+        default: ''
+      custom_sublevel:
+        description: 'SUBLEVEL 覆写(留空不改)'
+        required: false
+        default: ''
+      custom_build_time:
+        description: '构建时间串覆写(留空不改)'
+        required: false
+        default: ''
+      random_suffix:
+        description: '内核版本追加随机后缀(默认不加，保持官方版本号)'
+        required: true
+        default: 'false'
+        type: choice
+        options:
+          - 'false'
+          - 'true'
+      defconfig:
+        description: '指定 defconfig 名称(留空自动选 gki_defconfig)'
+        required: false
+        default: ''
+
+env:
+  TZ: Asia/Shanghai
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 磁盘清理
+        run: bash scripts/disk_clean.sh
+
+      - name: 安装依赖
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends \
+            build-essential bc bison flex libssl-dev libelf-dev \
+            curl wget git repo ccache python3 cpio unzip zip lz4 xz-utils rsync
+          git config --global user.name "kernel-ci"
+          git config --global user.email "kernel-ci@local"
+          git config --global color.ui false
+
+      - name: ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ${{ inputs.device }}-${{ inputs.su_manager }}
+          max-size: 2G
+
+      - name: 同步内核源码与工具链
+        run: |
+          bash scripts/repo_sync.sh \
+            "${{ inputs.device }}" \
+            "${{ inputs.fast_build }}" \
+            "${{ inputs.custom_manifest_url }}" \
+            "${{ inputs.custom_manifest_branch }}" \
+            "${{ inputs.branch_override }}" \
+            "${{ inputs.enable_thirdparty_fill }}" \
+            "${{ inputs.thirdparty_repo }}"
+
+      - name: 集成 Root 管理器与 SUSFS
+        run: |
+          bash scripts/apply_patches.sh \
+            "${{ inputs.device }}" \
+            "${{ inputs.su_manager }}" \
+            "${{ inputs.su_branch }}" \
+            "${{ inputs.enable_susfs }}" \
+            "${{ inputs.enable_zram }}"
+
+      - name: 编译内核
+        run: |
+          bash scripts/build.sh \
+            "${{ inputs.custom_suffix }}" \
+            "${{ inputs.custom_sublevel }}" \
+            "${{ inputs.custom_build_time }}" \
+            "${{ inputs.random_suffix }}" \
+            "${{ inputs.defconfig }}"
+
+      - name: 打包 AnyKernel3
+        run: |
+          bash scripts/pack_ak3.sh \
+            "${{ inputs.device }}" \
+            "" \
+            "${{ inputs.su_manager }}" \
+            "${{ inputs.patch_dtbo }}"
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: AK3-${{ inputs.device }}-${{ inputs.su_manager }}
+          path: output/*.zip
+          retention-days: 30
+
+      - name: 发布 Release
+        if: success()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.device }}-${{ github.run_number }}
+          name: ${{ inputs.device }} build #${{ github.run_number }}
+          files: output/*.zip
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 失败留日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ inputs.device }}
+          path: |
+            out/build.log
+            out/.config
+          retention-days: 7

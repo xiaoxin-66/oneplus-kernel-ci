@@ -1,0 +1,34 @@
+name: Cleanup
+
+on:
+  workflow_dispatch:
+    inputs:
+      drop_caches:
+        description: '同时清空 ccache 缓存'
+        required: true
+        default: 'false'
+        type: choice
+        options:
+          - 'false'
+          - 'true'
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 删除 7 天前的运行记录
+        uses: Mattraks/delete-workflow-runs@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          retain_days: 7
+          keep_minimum_runs: 3
+
+      - name: 清空缓存
+        if: inputs.drop_caches == 'true'
+        run: |
+          gh cache list --limit 100 --json key -q '.[].key' | while read -r key; do
+            [ -n "$key" ] && gh cache delete "$key" --confirm || true
+          done
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
