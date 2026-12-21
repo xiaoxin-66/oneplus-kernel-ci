@@ -4,24 +4,52 @@ on:
   workflow_dispatch:
     inputs:
       device:
-        description: '机型'
+        description: '机型（默认全自动：所有一加设备）'
         required: true
-        default: 'OnePlusAce5Pro'
+        default: '自动构建全部机型'
         type: choice
         options:
-          - OnePlusAce5Pro
-          - OnePlusAce5
-          - OnePlusAce3
-          - OnePlusAce3Pro
-          - OnePlusAce2Pro
-          - OnePlus11
-          - OnePlus12
-          - OnePlus12R
-          - OnePlus13
-          - OnePlus15
-          - Custom_Manifest
+          - 自动构建全部机型
+          - 一加 Ace5 Pro
+          - 一加 Ace6
+          - 一加 13
+          - 一加 13S
+          - 一加 13T
+          - 一加平板 2 Pro
+          - 一加平板 3
+          - 一加 Ace5
+          - 一加 Ace3 Pro
+          - 一加 12
+          - 一加 13R
+          - 一加平板 2
+          - 一加平板 Pro
+          - 一加 Ace3
+          - 一加 Ace2 Pro
+          - 一加 11
+          - 一加 12R
+          - 一加 Open
+          - 一加 11R
+          - 一加 Ace2
+          - 一加 Ace Pro
+          - 一加 10T
+          - 一加 10 Pro
+          - 一加 9
+          - 一加 9RT
+          - 一加 9 Pro
+          - 一加 15
+          - 一加 15T
+          - 一加平板 3 Pro
+          - 一加平板 4
+          - 一加 Ace5 至尊版
+          - 一加 Nord CE5
+          - 一加平板 Go2
+          - 一加 Nord CE6 Lite
+          - 一加 Turbo 6X
+          - 一加 Nord CE4 Lite
+          - 一加 Nord CE3 Lite
+          - 自定义 manifest
       custom_manifest_url:
-        description: '自定义 manifest 地址(仅 Custom_Manifest 时需要)'
+        description: '自定义 manifest 地址（仅“自定义 manifest”需要）'
         required: false
         default: ''
       custom_manifest_branch:
@@ -29,100 +57,124 @@ on:
         required: false
         default: 'main'
       branch_override:
-        description: '指定内核分支(留空自动匹配，如 oneplus/sm8750_b_16.0.0_oneplus_ace5_pro)'
+        description: '指定内核分支（留空自动匹配，如 oneplus/sm8750_b_16.0.0_oneplus_ace5_pro）'
         required: false
         default: ''
       enable_thirdparty_fill:
         description: '官方源码不全时用第三方源码拼接补齐'
         required: false
-        default: 'true'
+        default: '开启（推荐）'
         type: choice
         options:
-          - 'true'
-          - 'false'
+          - 开启（推荐）
+          - 关闭
       thirdparty_repo:
-        description: '自定义补缺源码(逗号分隔，支持 url@分支)，优先于内置候选'
+        description: '自定义补缺源码（逗号分隔，支持 url@分支），优先于内置候选'
         required: false
         default: ''
       su_manager:
         description: 'Root 管理器'
         required: true
-        default: 'SukiSU'
+        default: 'SukiSU（推荐）'
         type: choice
         options:
-          - SukiSU
+          - SukiSU（推荐）
           - KernelSU
           - KernelSU-Next
-          - None
+          - 不集成（纯净内核）
       su_branch:
         description: '管理器分支'
         required: false
         default: 'main'
       enable_susfs:
-        description: '集成 SUSFS(自动匹配内核版本,失败会自动跳过)'
+        description: '集成 SUSFS（自动匹配内核版本，失败自动跳过）'
         required: true
-        default: 'true'
+        default: '自动（推荐）'
         type: choice
         options:
-          - 'true'
-          - 'false'
+          - 自动（推荐）
+          - 关闭
       fast_build:
-        description: '极速构建(浅克隆)'
+        description: '克隆方式'
         required: true
-        default: 'true'
+        default: '极速（浅克隆）'
         type: choice
         options:
-          - 'true'
-          - 'false'
+          - 极速（浅克隆）
+          - 完整（全量克隆）
       enable_zram:
-        description: '追加 ZRAM 配置片段'
+        description: '追加 ZRAM 配置'
         required: true
-        default: 'false'
+        default: '关闭'
         type: choice
         options:
-          - 'true'
-          - 'false'
+          - 关闭
+          - 开启
       patch_dtbo:
-        description: '打包时替换 dtbo(风险项,默认关闭)'
+        description: '打包时替换 dtbo（风险项）'
         required: true
-        default: 'false'
+        default: '跳过'
         type: choice
         options:
-          - 'false'
-          - 'true'
+          - 跳过
+          - 替换
       custom_suffix:
-        description: '内核版本后缀(例 HuiMiao；留空则用 configs/kernel.env 默认值)'
+        description: '内核版本后缀（如 HuiMiao；留空则用 configs/kernel.env 或伪官方随机）'
         required: false
         default: ''
+      suffix_mode:
+        description: '后缀模式（custom_suffix 留空时生效）'
+        required: true
+        default: '伪官方随机（推荐）'
+        type: choice
+        options:
+          - 伪官方随机（推荐）
+          - 纯随机
+          - 不加后缀
       custom_sublevel:
-        description: 'SUBLEVEL 覆写(留空不改)'
+        description: 'SUBLEVEL 覆写（留空不改）'
         required: false
         default: ''
       custom_build_time:
-        description: '构建时间串覆写(留空不改)'
+        description: '构建时间串覆写（留空不改）'
         required: false
         default: ''
-      random_suffix:
-        description: '内核版本追加随机后缀(默认不加，保持官方版本号)'
-        required: true
-        default: 'false'
-        type: choice
-        options:
-          - 'false'
-          - 'true'
       defconfig:
-        description: '指定 defconfig 名称(留空自动选 gki_defconfig)'
+        description: '指定 defconfig 名称（留空自动选 gki_defconfig）'
         required: false
         default: ''
+      max_parallel:
+        description: '全自动模式并行数（按仓库额度调，默认 4）'
+        required: false
+        default: '4'
 
 env:
   TZ: Asia/Shanghai
   CCACHE_DIR: ${{ github.workspace }}/.ccache
 
 jobs:
+  plan:
+    name: 生成构建清单
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.gen.outputs.matrix }}
+      count: ${{ steps.gen.outputs.count }}
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+      - name: 展开机型清单
+        id: gen
+        run: bash scripts/list_matrix.sh "${{ inputs.device }}"
+
   build:
+    name: 构建 ${{ matrix.label }}
+    needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ inputs.max_parallel }}
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
       - name: 检出仓库
         uses: actions/checkout@v4
@@ -143,13 +195,13 @@ jobs:
       - name: ccache
         uses: hendrikmuhs/ccache-action@v1.2
         with:
-          key: ${{ inputs.device }}-${{ inputs.su_manager }}
+          key: ${{ matrix.device }}-${{ inputs.su_manager }}
           max-size: 2G
 
       - name: 同步内核源码与工具链
         run: |
           bash scripts/repo_sync.sh \
-            "${{ inputs.device }}" \
+            "${{ matrix.label }}" \
             "${{ inputs.fast_build }}" \
             "${{ inputs.custom_manifest_url }}" \
             "${{ inputs.custom_manifest_branch }}" \
@@ -160,7 +212,7 @@ jobs:
       - name: 集成 Root 管理器与 SUSFS
         run: |
           bash scripts/apply_patches.sh \
-            "${{ inputs.device }}" \
+            "${{ matrix.label }}" \
             "${{ inputs.su_manager }}" \
             "${{ inputs.su_branch }}" \
             "${{ inputs.enable_susfs }}" \
@@ -172,13 +224,13 @@ jobs:
             "${{ inputs.custom_suffix }}" \
             "${{ inputs.custom_sublevel }}" \
             "${{ inputs.custom_build_time }}" \
-            "${{ inputs.random_suffix }}" \
+            "${{ inputs.suffix_mode }}" \
             "${{ inputs.defconfig }}"
 
       - name: 打包 AnyKernel3
         run: |
           bash scripts/pack_ak3.sh \
-            "${{ inputs.device }}" \
+            "${{ matrix.label }}" \
             "" \
             "${{ inputs.su_manager }}" \
             "${{ inputs.patch_dtbo }}"
@@ -186,16 +238,16 @@ jobs:
       - name: 上传产物
         uses: actions/upload-artifact@v4
         with:
-          name: AK3-${{ inputs.device }}-${{ inputs.su_manager }}
+          name: AK3-${{ matrix.device }}
           path: output/*.zip
           retention-days: 30
 
       - name: 发布 Release
-        if: success()
+        if: success() && inputs.device != '自动构建全部机型'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.device }}-${{ github.run_number }}
-          name: ${{ inputs.device }} build #${{ github.run_number }}
+          tag_name: ${{ matrix.device }}-${{ github.run_number }}
+          name: ${{ matrix.label }} 构建 #${{ github.run_number }}
           files: output/*.zip
           generate_release_notes: true
         env:
@@ -205,7 +257,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: build-log-${{ inputs.device }}
+          name: build-log-${{ matrix.device }}
           path: |
             out/build.log
             out/.config
