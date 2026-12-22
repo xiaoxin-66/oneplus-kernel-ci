@@ -1,8 +1,8 @@
 # 全机型 / 全功能验证报告
 
-生成时间：2026-12-22 17:43:31
+生成时间：2026-12-22 19:43:28
 
-- 通过：23 项
+- 通过：34 项
 - 失败：0 项
 
 ## 覆盖范围
@@ -11,7 +11,7 @@
 |---|---|
 | 工作流结构 | 输入数量与默认值、步骤完整性、cleanup 名字档 |
 | 脚本语法 | 每段 run 脚本 bash -n |
-| 机型决策 | 57 机型 × 5 种 KMI = 285 次兼容守卫 |
+| 机型决策 | 57 机型 × 6 种 KMI 兼容守卫（含 Android 17 / 6.17） |
 | 功能开关 | 10 个功能的 SUP_* 输出 |
 | 风驰模式 | Ace 5：有 sched_ext 走 scx 直通（不打补丁），否则回落移植 / Ace 5 Pro 原版 / 无补丁机型不显示 |
 | Root 管理器 | SukiSU Nova / FinaSU / BaKaSU 集成参数 + 兜底路径 |
@@ -31,11 +31,11 @@
 | oneplus_nord_3_b | mt6983 | 16 | — |
 | oneplus_ace_v | mt6895 | 15 | — |
 | oneplus_ace_race_v | mt6895 | 15 | — |
-| oneplus_10_pro_b | sm8450 | ? | — |
+| oneplus_10_pro_b | sm8450 | 16 | — |
 | oneplus_10t_v | sm8475 | 15 | — |
 | oneplus_11r_b | sm8475 | 16 | — |
 | oneplus_ace2_b | sm8475 | 16 | — |
-| oneplus_pad_lite_b | mt6789 | ? | — |
+| oneplus_pad_lite_b | mt6789 | 16 | — |
 | oneplus_pad_mt6983_b | mt6983 | 16 | — |
 | oneplus_ace_2v_b | mt6983 | 16 | — |
 | oneplus_ace_pro_v | sm8475 | 15 | — |
@@ -45,14 +45,14 @@
 | oneplus_ace3_b | sm8550 | 16 | — |
 | oneplus_open_b | sm8550 | 16 | — |
 | oneplus_nord_ce4_b | sm7550 | 16 | — |
-| oneplus_n6_b | mt6835 | ? | — |
-| oneplus_n6x_b | mt6835 | ? | — |
+| oneplus_n6_b | mt6835 | 16 | — |
+| oneplus_n6x_b | mt6835 | 16 | — |
 | oneplus_12_b | sm8650 | 16 | — |
 | oneplus_pad_go_2_b | mt6878 | 16 | — |
-| oneplus_turbo_6x_b | mt6878 | ? | — |
+| oneplus_turbo_6x_b | mt6878 | 16 | — |
 | oneplus_nord_ce4_lite_5g_b | sm6375 | 16 | — |
 | oneplus_nord_ce6 | sm7635 | 16 | — |
-| oneplus_nord_ce6_lite_b | mt6878 | ? | — |
+| oneplus_nord_ce6_lite_b | mt6878 | 16 | — |
 | oneplus_turbo_6v | sm7635 | 16 | — |
 | oneplus_nord_4_b | sm7675 | 16 | — |
 | oneplus_ace_3v_b | sm7675 | 16 | — |
@@ -79,9 +79,9 @@
 | oneplus_ace_6t | sm8845 | 16 | — |
 | oneplus_15r | sm8845 | 16 | — |
 | oneplus_15 | sm8850 | 16 | — |
-| oneplus_15t | sm8850 | ? | — |
-| oneplus_pad_3_pro | sm8850 | ? | — |
-| oneplus_pad_4 | sm8850 | ? | — |
-| oneplus_ace6_ultra | mt6993 | ? | — |
+| oneplus_15t | sm8850 | 16 | — |
+| oneplus_pad_3_pro | sm8850 | 16 | — |
+| oneplus_pad_4 | sm8850 | 16 | — |
+| oneplus_ace6_ultra | mt6993 | 16 | — |
 
 > 说明：本报告是流程逻辑层与脚本层的验证，不包含内核真实编译（每台机型需 40–90 分钟、数十 GB 源码与上游仓库访问）。

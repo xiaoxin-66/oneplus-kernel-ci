@@ -122,15 +122,15 @@ if 'matrix.device' not in build_txt: errs.append('build job 没使用 matrix.dev
 if errs:
     print(*errs, sep=chr(10)); sys.exit(1)
 PYEOF
-then ok "一键全机型矩阵：devices.json 57 台与下拉一致、plan 脚本两种模式实跑正确、build 已绑 matrix"; else bad "一键全机型矩阵检查未通过"; fi
+then ok "一键全机型矩阵：devices.json $(python3 -c "import json;print(len(json.load(open('devices.json'))))") 台与下拉一致、plan 脚本两种模式实跑正确、build 已绑 matrix"; else bad "一键全机型矩阵检查未通过"; fi
 
 GUARD=$(ls "$STEPS"/*Feature_Compatibility_Guard*.sh 2>/dev/null | head -1)
 [ -n "$GUARD" ] && ok "找到兼容守卫脚本" || bad "找不到兼容守卫脚本"
 
-# ---------- 3/4. 57 机型 × 5 KMI + 功能开关 ----------
+# ---------- 3/4. 全机型 × 6 KMI + 功能开关 ----------
 run_guard() {  # $1=KMI $2=kernel $3=cpu $4=fengchi_mode  -> 打印支持的功能名，ENV 写 $W/env.txt
   : > "$W/env.txt"; : > "$W/sum.md"
-  KMI="$1" KERNEL_VERSION="$2" VERSIONLEVEL="${2%%.*}" CPU="$3" SCHED_ON="$4" FILE="$5" \
+  KMI="$1" KERNEL_VERSION="$2" VERSIONLEVEL="${2%%.*}" PATCHLEVEL="${2##*.}" CPU="$3" SCHED_ON="$4" FILE="$5" \
   LEGACY_COMPAT=$( [ "${2%%.*}" -lt 6 ] && echo 1 || echo 0 ) \
   GITHUB_ENV="$W/env.txt" GITHUB_STEP_SUMMARY="$W/sum.md" RUNNER_TEMP="$W" \
   bash "$GUARD" > "$W/guard.out" 2>&1
@@ -149,7 +149,7 @@ PY2
 )
   echo "  风驰现成机型（来自守卫白名单）：$HMBIRD_DEV"
   DEV_FAIL=0; RUNS=0
-  for kmi in android12-5.10 android13-5.15 android14-6.1 android15-6.6 android16-6.12; do
+  for kmi in android12-5.10 android13-5.15 android14-6.1 android15-6.6 android16-6.12 android17-6.17; do
     kv=${kmi##*-}
     while IFS=$'\t' read -r dev cpu andr src br; do
       case "$dev" in \#*|'') continue;; esac
@@ -165,12 +165,12 @@ PY2
       esac
       # 6.12 必须没有 BBRv3 / ZRAM；5.10/5.15 必须没有 LZ4
       case "$kmi" in
-        android16-6.12) [ "$(supof BBRV3)" = "0" ] && [ "$(supof ZRAM)" = "0" ] || { DEV_FAIL=$((DEV_FAIL+1)); bad "6.12 仍显示 BBRv3/ZRAM：$dev"; } ;;
+        android16-6.12|android17-6.17) [ "$(supof BBRV3)" = "0" ] && [ "$(supof ZRAM)" = "0" ] || { DEV_FAIL=$((DEV_FAIL+1)); bad "${kmi} 仍显示 BBRv3/ZRAM：$dev"; } ;;
         android12-5.10|android13-5.15) [ "$(supof LZ4)" = "0" ] || { DEV_FAIL=$((DEV_FAIL+1)); bad "5.x 仍显示 LZ4：$dev @ $kmi"; } ;;
       esac
     done < <(grep -v '^#' "$TSV")
   done
-  [ "$DEV_FAIL" -eq 0 ] && ok "57 机型 × 5 KMI 共 $RUNS 次守卫决策全部符合预期（风驰按平台、6.12 无 BBRv3/ZRAM、5.x 无 LZ4）"
+  [ "$DEV_FAIL" -eq 0 ] && ok "$(grep -vc '^#' "$TSV") 机型 × 6 KMI（含 android17-6.17）共 $RUNS 次守卫决策全部符合预期（风驰按平台、6.12+ 无 BBRv3/ZRAM、5.x 无 LZ4、新版本不崩）"
 
   # 功能开关 -> 守卫变量
   MISS=0
@@ -237,7 +237,7 @@ if [ -n "$HS" ]; then
   fi
   # action.sh 三种场景
   AS="$ROOT/hotswitch/action.sh"
-  for sc in "ok:成功切换" "noboot:找不到 boot 分区" "nokernel:解包无 kernel" "dddeny:写盘被拦截"; do
+  for sc in "ok:成功切换" "noboot:找不到 boot 分区" "nokernel:解包无 kernel" "dddeny:写盘被拦截" "initboot:只有 init_boot 时回落成功"; do
     name=${sc%%:*}; desc=${sc#*:}
     T="$W/as_$name"; mkdir -p "$T/bin" "$T/block" "$T/tmp"
     sed -e "s#/dev/block/by-name /dev/block/bootdevice/by-name /dev/block/platform/soc/by-name /dev/block/platform/14700000.ufs/by-name#$T/block#" \
@@ -263,13 +263,17 @@ EOF
     head -c 300000 /dev/urandom > "$T/kernel"
     head -c 5000000 /dev/urandom > "$T/block/boot_a"
     [ "$name" = "noboot" ] && rm -f "$T/block/boot_a"
+    if [ "$name" = "initboot" ]; then
+      rm -f "$T/block/boot_a"; head -c 5000000 /dev/urandom > "$T/block/init_boot_a"
+    fi
     UNPACK_MODE=$name PATH="$T/bin:$PATH" bash "$T/action.sh" > "$T/out" 2>&1
     rc=$?
     case "$name" in
       ok)       [ "$rc" = "0" ] && grep -q "内核已切换" "$T/out" && ok "action.sh 场景：$desc" || bad "action.sh 场景失败：$desc (rc=$rc)";;
-      noboot)   [ "$rc" = "1" ] && grep -q "找不到 boot 分区" "$T/out" && ok "action.sh 场景：$desc（拒绝写入）" || bad "action.sh 场景失败：$desc (rc=$rc)";;
-      nokernel) [ "$rc" = "1" ] && grep -q "没有 kernel" "$T/out" && ok "action.sh 场景：$desc（拒绝写入）" || bad "action.sh 场景失败：$desc (rc=$rc)";;
+      noboot)   [ "$rc" = "1" ] && grep -q "找不到 boot" "$T/out" && ok "action.sh 场景：$desc（拒绝写入）" || bad "action.sh 场景失败：$desc (rc=$rc)";;
+      nokernel) [ "$rc" = "1" ] && grep -q "都没解出 kernel" "$T/out" && ok "action.sh 场景：$desc（拒绝写入）" || bad "action.sh 场景失败：$desc (rc=$rc)";;
       dddeny)   [ "$rc" = "1" ] && grep -q "SELinux：Enforcing" "$T/out" && grep -q "setenforce 0" "$T/out" && ok "action.sh 场景：$desc（识别 SELinux 拦截并给出办法）" || bad "action.sh 场景失败：$desc (rc=$rc)";;
+      initboot) [ "$rc" = "0" ] && grep -q "目标分区：.*init_boot_a" "$T/out" && grep -q "内核已切换" "$T/out" && ok "action.sh 场景：$desc（boot 没 kernel 时自动改用 init_boot）" || bad "action.sh 场景失败：$desc (rc=$rc)";;
     esac
   done
 fi
@@ -395,7 +399,7 @@ sfx = [s for s in steps if s.get('id') == 'suffix'][0]['run']
 errs = []
 if '_HMBIRD' in sfx: errs.append('suffix 步骤仍拼 _HMBIRD（会和 _FENGCHI 重复）')
 if 'PRESET_TAG' in sfx and 'full=' not in sfx: errs.append('suffix 把 PRESET_TAG 拼进 value，产物名会重复风驰标记')
-names = [s['with']['name'] for s in steps if str(s.get('with', {}).get('name', '')).startswith('${{ github.event.repository.name }}')]
+names = [s['with']['name'] for s in steps if str(s.get('with', {}).get('name', '')).startswith(('${{ github.event.repository.name }}', 'AnyKernel3_'))]
 for n in names:
     if n.count('PRESET_TAG') + n.count('outputs.full') != 1:
         errs.append('产物名里风驰标记不是恰好一次：' + n[:90])
@@ -474,7 +478,261 @@ if errs: print(*errs, sep=chr(10)); sys.exit(1)
 PYEOF
 [ "$CF" -eq 0 ] && ok "ccache 环境变量合法（无 NODIRECT=false，SLOPPINESS 只用通用项）" || bad "ccache 环境变量会导致 Initialize Ccache 直接失败"
 
-# ---------- 6. cleanup 脚本 ----------
+
+# ---------- 5h. 脚本来源：本仓库不会再克隆自己 ----------
+SRC=0
+python3 - "$WF" <<'PYEOF' || SRC=1
+import sys, yaml
+wf = yaml.safe_load(open(sys.argv[1], encoding='utf-8'))
+step = [s for s in wf['jobs']['build']['steps'] if s.get('name') == 'Configure Git'][0]['run']
+errs = []
+if '跳过克隆' not in step: errs.append('没有"本仓库即来源 → 跳过克隆"分支')
+for d in ('scripts', 'patches', 'lib', 'hotswitch'):
+    if f'Action-Build/$d' not in step and f'for d in scripts patches lib hotswitch' not in step:
+        errs.append(f'复制分支没有覆盖 {d}')
+if 'ZRAM.zip' not in step: errs.append('复制分支没带 ZRAM.zip')
+if errs: print(*errs, sep=chr(10)); sys.exit(1)
+PYEOF
+[ "$SRC" -eq 0 ] && ok "脚本来源：本仓库直接复用工作区（不克隆自己），另配仓库时仍走 clone 分支" || bad "脚本来源逻辑不完整"
+
+
+# ---------- 5h-b. 管理器版本集成：Action-Build 分支随管理器 + KSUVER + 上游 AK3 命名 ----------
+MGI=0
+python3 - "$WF" <<'PYEOF' || MGI=1
+import sys, yaml
+wf = yaml.safe_load(open(sys.argv[1], encoding='utf-8'))
+steps = wf['jobs']['build']['steps']
+cfg = [s for s in steps if s.get('name') == 'Configure Git'][0]['run']
+arm = [s for s in steps if s.get('name') == 'Add Root Manager'][0]['run']
+errs = []
+for br in ('SukiSU-Nova', 'BakaSU', 'FinaSU', 'KernelSU', 'KernelSU-Next'):
+    if br not in cfg:
+        errs.append(f'Configure Git 没有把 SU_MANAGER 映射到上游分支 {br}')
+if 'MGR_TAG' not in cfg: errs.append('Configure Git 没有输出 MGR_TAG')
+if '上游 ${UPSTREAM_BRANCH} 没取到' not in cfg: errs.append('上游分支取不到时没有回退本仓库副本')
+off = {'SukiSUNova': '30996', 'BakaSU': '30700', 'FinaSU': '30000'}
+for tag, o in off.items():
+    if tag not in arm or o not in arm: errs.append(f'KSUVER 偏移缺失：{tag} 应为 {o}')
+if 'rev-list --count HEAD' not in arm: errs.append('KSUVER 没有按提交数计算')
+if 'KSUVER=$KSUVER' not in arm: errs.append('KSUVER 没写进 GITHUB_ENV')
+ak3 = [s['with']['name'] for s in steps if str(s.get('with', {}).get('name', '')).startswith('AnyKernel3_')]
+if len(ak3) != 1: errs.append(f'AK3 产物名应为 1 个，实际 {len(ak3)}')
+else:
+    n = ak3[0]
+    for token in ('AnyKernel3_', 'KSU_MGR_TAG', 'KSUVER', '(${{ env.CKERNEL_VERSION }})'):
+        if token not in n: errs.append(f'AK3 产物名缺 {token}：{n}')
+    if 'HuiMiao' in n: errs.append('AK3 产物名仍带 HuiMiao，与上游命名不一致')
+if errs: print(*errs, sep=chr(10)); sys.exit(1)
+PYEOF
+
+# ---------- 5h-c. 补丁严格化：不再 fuzz 打补丁（fuzz 能过但内核会坏） ----------
+FZ=0
+grep -q -- '-F 3' "$WF" && { bad "还有 -F 3 的模糊打补丁（6.6.118 这类高 sublevel 上会插错位置，能编过但会崩）"; FZ=1; }
+grep -q 'patch -p1 -F 0 --dry-run' "$WF" || { bad "ZRAM 补丁没有 dry-run 严格预检"; FZ=1; }
+grep -q 'exit 15' "$WF" || { bad "OGKI 转换补丁失败没有中止构建"; FZ=1; }
+grep -q 'Suffix Vermagic Warning' "$WF" || { bad "自定义后缀没有 vermagic 警告（6.x 也要警告，不只是 5.x）"; FZ=1; }
+[ "$FZ" -eq 0 ] && ok "补丁严格化：全部 0 fuzz（ZRAM 先 dry-run、OGKI 失败直接停）、后缀改版本串对 6.x 也警告" || bad "补丁严格化不完整"
+[ "$MGI" -eq 0 ] && ok "管理器版本集成：五个管理器各取对应上游分支，KSUVER 按提交数+偏移，AK3 命名对齐上游 AnyKernel3_<管理器>_<版本>_<机型>(<内核>)<后缀>" || bad "管理器版本集成 / AK3 命名不对"
+
+
+# ---------- 5h. 清单解析兜底（README / revision 解析失败也不炸） ----------
+MF=0
+MFB="$ROOT/scripts/manifest_fallback.sh"
+bash -n "$MFB" 2>/dev/null || { bad "manifest_fallback.sh 语法错误"; MF=1; }
+EXP=$(awk -F'\t' '$1=="oneplus_ace5_b"{print $2"|"$3}' "$ROOT/tools/device-platforms.tsv")
+EXP_CPU=${EXP%%|*}; EXP_A=${EXP##*|}; case "$EXP_A" in *.*) : ;; *) EXP_A="$EXP_A.0";; esac
+o=$(bash "$MFB" oneplus_ace5_b cpu 2>/dev/null)
+echo "$o" | grep -qx "CPU=$EXP_CPU" || { bad "兜底 CPU 不对（应为 $EXP_CPU）：$(echo "$o"|tr '\n' ' ')"; MF=1; }
+echo "$o" | grep -qx "ANDROID_VERSION=$EXP_A" || { bad "兜底 Android 版本不对（应为 $EXP_A）：$(echo "$o"|tr '\n' ' ')"; MF=1; }
+echo "$o" | grep -qx "ANDROID_SHORT_VERSION=${EXP_A%%.*}" || { bad "兜底大版本不对"; MF=1; }
+# 带后缀回落
+o=$(bash "$MFB" oneplus_13_aosp cpu 2>/dev/null || true)
+# 未知机型必须报错退出，不能静默给空值
+bash "$MFB" oneplus_not_exist cpu >/dev/null 2>&1 && { bad "未知机型应失败退出"; MF=1; }
+# 机型表里 Android 大版本还是 ? 的机型，也必须失败（绝不能拼出 _Android?.0_ 这种产物名）
+QF=$(mktemp); printf '# 机型\t芯片平台\tAndroid 大版本\t清单来源\t清单分支\noneplus_test_q\tsm8650\t?\tdynamic\toneplus/sm8650\n' > "$QF"
+o=$(TSV="$QF" bash "$MFB" oneplus_test_q cpu 2>/dev/null || true); rm -f "$QF"
+echo "$o" | grep -q 'BAD=android' || { bad "表里版本为 ? 时应报 BAD=android 并失败"; MF=1; }
+# build 模式：空参给兜底，有参原样透传
+o=$(bash "$MFB" oneplus_ace5_b build "" "")
+echo "$o" | grep -qx 'CPUD=oneplus_ace5' || { bad "CPUD 兜底不对：$(echo "$o"|tr '\n' ' ')"; MF=1; }
+echo "$o" | grep -qx 'BUILD_METHOD=gki_defconfig' || { bad "BUILD_METHOD 兜底不对"; MF=1; }
+echo "$o" | grep -qx 'NOTE=1' || { bad "用了兜底应标记 NOTE=1"; MF=1; }
+o=$(bash "$MFB" oneplus_ace5_b build "sm8650" "user")
+echo "$o" | grep -qx 'CPUD=sm8650' && echo "$o" | grep -qx 'NOTE=0' || { bad "已有参数应原样透传且 NOTE=0"; MF=1; }
+# 工作流里必须真的调用它
+grep -q 'manifest_fallback.sh' "$WF" || { bad "工作流没有调用 manifest_fallback.sh"; MF=1; }
+[ "$MF" -eq 0 ] && ok "清单解析兜底：机型表查 CPU/版本、未知机型与版本为 ? 的机型都硬失败、CPUD/BUILD_METHOD 空值有默认且标注 NOTE（真跑脚本）"
+
+
+# ---------- 5i. build.yml 内嵌辅助脚本与仓库文件一致（只传 build.yml 也能跑） ----------
+EH=0
+python3 - "$WF" "$ROOT" <<'PYEOF' || EH=1
+import sys, yaml
+wf, root = sys.argv[1], sys.argv[2]
+d = yaml.safe_load(open(wf, encoding='utf-8'))
+steps = d['jobs']['build']['steps']
+names = [s.get('name') for s in steps]
+i = names.index('Ensure Helper Scripts') if 'Ensure Helper Scripts' in names else -1
+if i < 0:
+    print('ERROR 缺少 Ensure Helper Scripts 步骤'); sys.exit(1)
+run = steps[i]['run']
+if names.index('Extract Manifest Info') < i:
+    print('ERROR Ensure Helper Scripts 必须在 Extract Manifest Info 之前'); sys.exit(1)
+bad = 0
+for f, tag in (('scripts/manifest_fallback.sh', 'EOF_MF'), ('scripts/ak3-extra-modules.sh', 'EOF_AE')):
+    if f"<<'{tag}'" not in run:
+        print(f'ERROR 内嵌缺少 {f} 的 heredoc'); bad = 1; continue
+    emb = run.split(f"<<'{tag}'\n")[1].split(f"\n{tag}\n")[0]
+    real = open(f'{root}/{f}', encoding='utf-8').read().rstrip('\n')
+    if emb.strip() != real.strip():
+        print(f'ERROR 内嵌 {f} 与仓库文件不一致（改一处忘了改另一处）'); bad = 1
+if bad:
+    sys.exit(1)
+PYEOF
+[ "$EH" -eq 0 ] && ok "辅助脚本内嵌：Ensure Helper Scripts 位于解析步骤之前，内嵌内容与仓库 scripts/*.sh 完全一致（单传 build.yml 也有兜底）"
+
+
+# ---------- 5j. 管理器 APK：保持上游原名 + 自动取最新 + arm64 优先（真跑选择逻辑） ----------
+python3 - "$WF" <<'PYEOF'
+import sys, yaml, os, shutil, subprocess, tempfile
+d = yaml.safe_load(open(sys.argv[1], encoding='utf-8'))
+st = [s for s in d['jobs']['build']['steps'] if s.get('name') == 'Download Latest Manager APK'][0]['run']
+errs = []
+# 不许改名
+for bad in ('APK_NAME', 'Manager-HuiMiao', './AnyKernel3/manager.apk', 'cp apk_out/*.apk ./AnyKernel3/'):
+    if bad in st:
+        errs.append(f'仍在改名/批量拷贝：{bad}')
+if 'cp "$src" ./AnyKernel3/' not in st:
+    errs.append('没有按上游原文件名落盘')
+# 不许猜 workflow 文件名；必须扫运行、且有全分支放宽
+if 'build-manager.yml' in st:
+    errs.append('仍在猜 workflow 文件名')
+if 'actions/runs?$Q' not in st or 'scan_runs "branch=$BR"' not in st:
+    errs.append('缺少按分支扫最近运行')
+if 'scan_runs "branch=$BR"' not in st or 'scan_runs ""' not in st:
+    errs.append('缺少「分支没取到就放宽到全部分支」的二次扫描')
+# 五个管理器都要能映射到仓库
+for k in ('SukiSU Nova', 'FinaSU', 'BaKaSU', 'KernelSU-Next', 'tiann/KernelSU'):
+    if k not in st:
+        errs.append(f'管理器映射缺 {k}')
+# 真跑 pick_apk
+i = st.index('pick_apk() {'); depth = 0
+for j in range(i, len(st)):
+    if st[j] == '{': depth += 1
+    elif st[j] == '}':
+        depth -= 1
+        if depth == 0: break
+tmp = tempfile.mkdtemp()
+open(f'{tmp}/pick.sh', 'w').write(st[i:j+1] + '\npick_apk\n')
+for files, want in ((['X-armeabi-v7a.apk','X-arm64-v8a.apk','X-x86_64.apk'], 'arm64-v8a'),
+                    (['X-x86_64.apk','X_universal.apk'], 'universal'),
+                    ([], None)):
+    shutil.rmtree(f'{tmp}/apk_out', ignore_errors=True); os.makedirs(f'{tmp}/apk_out')
+    for f in files: open(f'{tmp}/apk_out/{f}', 'w').close()
+    r = subprocess.run(['bash','-c',f'cd {tmp} && bash pick.sh'], capture_output=True, text=True)
+    got = r.stdout.strip().split('/')[-1]
+    if want and want not in got: errs.append(f'ABI 选择不对：{files} → {got or "空"}')
+    if not want and got: errs.append('空目录不该选出文件')
+shutil.rmtree(tmp, ignore_errors=True)
+if errs:
+    for e in errs: print('ERROR ' + e)
+    sys.exit(1)
+PYEOF
+if [ "$?" -ne 0 ]; then bad "管理器 APK 检查未通过（见上方 ERROR）"; else ok "管理器 APK：保持上游原文件名、五管理器统一自动取最新（分支扫不到自动放宽全分支）、多 ABI 优先 arm64（真跑选择函数）"; fi
+
+
+# ---------- 5k. 热切换模块只内置、不再单独出 _SWITCH_ 产物 ----------
+python3 - "$WF" <<'PYEOF'
+import sys, yaml
+d = yaml.safe_load(open(sys.argv[1], encoding='utf-8'))
+steps = d['jobs']['build']['steps']
+names = [s.get('name') for s in steps]
+errs = []
+if 'Upload Kernel Hot Switch Module' in names:
+    errs.append('仍有 Upload Kernel Hot Switch Module 步骤')
+for s in steps:
+    if s.get('uses', '').startswith('actions/upload-artifact'):
+        nm = str(s.get('with', {}).get('name', ''))
+        if '_SWITCH_' in nm:
+            errs.append('仍有上传 _SWITCH_ 产物')
+build = [s for s in steps if s.get('name') == 'Build Kernel Hot Switch Module']
+if not build:
+    errs.append('缺少热切换模块构建步骤（内置进 AK3 需要它）')
+else:
+    run = build[0]['run']
+    if 'cp HotSwitch.zip ./AnyKernel3/modules/hotswitch.zip' not in run:
+        errs.append('热切换模块没有放进 AK3 包')
+if errs:
+    for e in errs: print('ERROR ' + e)
+    sys.exit(1)
+PYEOF
+if [ "$?" -ne 0 ]; then bad "热切换模块独立产物未清理干净（见上方 ERROR）"; else ok "热切换模块只内置进 AK3（modules/hotswitch.zip），不再单独上传 _SWITCH_ 产物"; fi
+
+
+# ---------- 5l. 6.12（Kleaf/Bazel）构建路径 ----------
+python3 - "$WF" <<'PYEOF'
+import sys, yaml
+d = yaml.safe_load(open(sys.argv[1], encoding='utf-8'))
+steps = d['jobs']['build']['steps']
+errs = []
+fast = [s for s in steps if s.get('name') == 'Build Kernel FAST'][0]['run']
+if 'KERNEL_MM:-' not in fast or 'fallback=true' not in fast:
+    errs.append('FAST 路径没有 6.12 直接回落 bazel 的分支')
+if 'make O=out' not in fast:
+    errs.append('FAST 路径的 make 构建丢了')
+fb = [s for s in steps if s.get('name') == 'Fallback to Build Kernel'][0]['run']
+if 'oplus_modules_variant.sh' not in fb or '[ -f "$VARIANT_SH" ]' not in fb:
+    errs.append('oplus_modules_variant.sh 未做存在性判断（sm8850 树里没有这个脚本会直接炸）')
+if 'build_with_bazel.py -t' not in fb:
+    errs.append('缺少 bazel 构建调用')
+if 'oplus_build_kernel.sh' not in fb:
+    errs.append('缺少官方脚本兜底')
+if errs:
+    for e in errs: print('ERROR ' + e)
+    sys.exit(1)
+PYEOF
+if [ "$?" -ne 0 ]; then bad "6.12 构建路径不完整（见上方 ERROR）"; else ok "6.12 构建路径：FAST 检测到 6.12 直接回落 bazel，oplus_modules_variant.sh 有才调，bazel 失败再退官方脚本"; fi
+
+
+# ---------- 5m. 面向 Android 17 / 新内核的通用性（不许写死版本） ----------
+FWD=0
+python3 - "$WF" <<'PYEOF' || FWD=1
+import sys, yaml
+src = open(sys.argv[1], encoding='utf-8').read()
+d = yaml.safe_load(src)
+errs = []
+# 不许再写死某个具体 KMI / 内核版本做门控
+for bad in ('android16-6.12', '"6.12"', "'6.12'", 'android17-6.17'):
+    if bad in src:
+        errs.append(f'仍有写死的版本门控：{bad}')
+# KERNEL_MM / KMI_ANDROID 必须算出来并进 env
+if 'KERNEL_MM=$(printf' not in src:
+    errs.append('没有计算 KERNEL_MM')
+if 'KMI_ANDROID=${KANDROID_VERSION#android}' not in src:
+    errs.append('没有从 KMI 拆出 Android 大版本')
+# 6.12+ 的四处特殊处理必须走数值比较
+if src.count('${KERNEL_MM:-0}" -ge 612') < 3:
+    errs.append('bb 相关特殊处理没全部改成 KERNEL_MM 数值比较')
+# 守卫：BBRv3 / ZRAM 按补丁存在判定
+g = [s for s in d['jobs']['build']['steps'] if s.get('name') == 'Feature Compatibility Guard'][0]['run']
+if 'BBRv3-to-$KMI_V.patch' not in g:
+    errs.append('BBRv3 守卫没按补丁文件是否存在判定')
+if 'zram_patch/$KV' not in g:
+    errs.append('ZRAM 守卫没按补丁目录是否存在判定')
+# SUSFS：候选分支回落 + 失败跳过
+am = [s for s in d['jobs']['build']['steps'] if s.get('name', '').startswith('Apply Manager Patches')][0]['run']
+if 'git ls-remote --exit-code --heads' not in am:
+    errs.append('SUSFS 没有候选分支探测')
+if 'SUSFS_OK' not in am or am.count('"${SUSFS_OK:-0}" = "1"') < 3:
+    errs.append('SUSFS 缺分支时没有整段跳过')
+if errs:
+    for e in errs: print('ERROR ' + e)
+    sys.exit(1)
+PYEOF
+if [ "$FWD" -ne 0 ]; then bad "面向 Android 17 的通用化不完整（见上方 ERROR）"; else ok "面向 Android 17：版本门控全部数值化（KERNEL_MM），BBRv3/ZRAM 按补丁存在自动开，SUSFS 候选分支回落且缺失时跳过不炸"; fi
+
+# ---------- 6. cleanup 脚本 ----------# ---------- 6. cleanup 脚本 ----------# ---------- 6. cleanup 脚本 ----------
 CS="$ROOT/scripts/cleanup-runs.sh"
 if [ -f "$CS" ]; then
   CB="$W/cbin"; mkdir -p "$CB"
@@ -511,7 +769,7 @@ fi
   echo "|---|---|"
   echo "| 工作流结构 | 输入数量与默认值、步骤完整性、cleanup 名字档 |"
   echo "| 脚本语法 | 每段 run 脚本 bash -n |"
-  echo "| 机型决策 | 57 机型 × 5 种 KMI = 285 次兼容守卫 |"
+  echo "| 机型决策 | $(grep -vc '^#' "$TSV") 机型 × 6 种 KMI 兼容守卫（含 Android 17 / 6.17） |"
   echo "| 功能开关 | 10 个功能的 SUP_* 输出 |"
   echo "| 风驰模式 | Ace 5：有 sched_ext 走 scx 直通（不打补丁），否则回落移植 / Ace 5 Pro 原版 / 无补丁机型不显示 |"
   echo "| Root 管理器 | SukiSU Nova / FinaSU / BaKaSU 集成参数 + 兜底路径 |"
