@@ -1040,6 +1040,15 @@ if awk 'p ~ /^ \*$/ && $0 == "+#ifdef CONFIG_HMBIRD_SCHED" {bad=1} {p=$0} END{ex
 else
   bad "sched.h 的 hmbird inline 被插进了 task_nice 注释块，会导致 undeclared function"
 fi
+# hmbird.c 那段：6.6 的调度类 set_cpus_allowed 是 (p, affinity_context *)，6.1 是 (p, cpumask *, u32)
+if grep -q 'struct affinity_context' "$PORT"; then
+  bad "风驰移植：hmbird 仍引用 6.6 的 struct affinity_context（6.1 会报 too few arguments / incompatible function pointer types）"
+elif grep -q 'set_cpus_allowed_hmbird(struct task_struct \*p, const struct cpumask \*new_mask, u32 flags)' "$PORT" \
+  && grep -q 'set_cpus_allowed_common(p, new_mask, flags);' "$PORT"; then
+  ok "风驰移植：hmbird 的 set_cpus_allowed 已按 6.1 改为 (p, new_mask, flags) 三参签名"
+else
+  bad "hmbird 的 set_cpus_allowed_hmbird 不是 6.1 三参签名/未转发 set_cpus_allowed_common"
+fi
 if grep -q '用 Ace 5 Pro 原版补丁做移植' "$WF"; then
   bad "打补丁步骤仍保留「上游 Ace 5 Pro 补丁 fuzz」必败回落"
 else
