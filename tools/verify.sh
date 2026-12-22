@@ -1055,6 +1055,13 @@ if grep -A3 -F '+	android_vh_tick_nohz_idle_stop_tick_handler(NULL, NULL);' "$PO
 else
   bad "tick-sched.c 的 android_vh_tick_nohz_idle_stop_tick_handler 调用不在函数体内（会导致 tick-sched.c 编译失败）"
 fi
+# cpufreq.c：cpufreq.h 声明为非 static，6.1 定义若仍带 static 会报 static declaration follows non-static
+if grep -q '^+ssize_t show_scaling_governor(struct cpufreq_policy \*policy, char \*buf)' "$PORT" \
+  && grep -q '^+ssize_t store_scaling_governor(struct cpufreq_policy \*policy,' "$PORT"; then
+  ok "风驰移植：cpufreq.c 的 show/store_scaling_governor 已去掉 static，与 cpufreq.h 声明一致"
+else
+  bad "cpufreq.c 的 show/store_scaling_governor 仍是 static，会和 cpufreq.h 的非 static 声明冲突"
+fi
 if grep -q '用 Ace 5 Pro 原版补丁做移植' "$WF"; then
   bad "打补丁步骤仍保留「上游 Ace 5 Pro 补丁 fuzz」必败回落"
 else
