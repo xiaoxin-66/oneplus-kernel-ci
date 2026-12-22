@@ -70,10 +70,6 @@ on:
         description: '自定义 manifest 分支'
         required: false
         default: 'main'
-      manifest_owner:
-        description: '动态清单仓库所有者（默认 OnePlusOSS，换源时改这里）'
-        required: false
-        default: 'OnePlusOSS'
       branch_override:
         description: '指定内核分支（留空自动匹配，如 oneplus/sm8750_b_16.0.0_oneplus_ace5_pro）'
         required: false
@@ -91,7 +87,7 @@ on:
         required: false
         default: ''
       su_manager:
-        description: 'Root 管理器（四款主流分支可自选）'
+        description: 'Root 管理器'
         required: true
         default: 'SukiSU Nova（推荐）'
         type: choice
@@ -107,13 +103,14 @@ on:
         required: false
         default: 'main'
       kpm_mode:
-        description: '内核模块实现方式（KPM 官方注入 / KPN 手动集成）'
+        description: 'KPM 修补（编译完成后对镜像做 KPM/KPN 二进制修补）'
         required: true
         default: 'KPM（推荐）'
         type: choice
         options:
           - KPM（推荐）
           - KPN（手动集成）
+          - 关闭（不打补丁）
       ksu_ver_tag:
         description: '管理器版本标识（显示在“内核完整版本”里，默认 HuiMiao）'
         required: false
@@ -131,7 +128,7 @@ on:
           - 自动（推荐）
           - 关闭
       susfs_ci:
-        description: 'SUSFS 下载方向'
+        description: 'SUSFS 补丁来源'
         required: true
         default: 'N/A（默认主线）'
         type: choice
@@ -139,20 +136,13 @@ on:
           - N/A（默认主线）
           - CI
           - Release
+          - DEV（不稳定）
       susfs_meta:
         description: 'SUSFS 回退（填提交哈希或回退次数，-1 关闭）'
         required: false
         default: '-1'
-      susfs_dev:
-        description: '拉取 SUSFS-DEV 分支（不稳定，取不到会自动回落）'
-        required: true
-        default: '关闭'
-        type: choice
-        options:
-          - 开启
-          - 关闭
       ci_fast_build:
-        description: '极速编译（用树内预置 clang 直接 make，跳过官方脚本整套检查）'
+        description: '极速编译（用树内预置 clang 直接 make）'
         required: true
         default: '开启（推荐）'
         type: choice
@@ -167,20 +157,13 @@ on:
         options:
           - 极速（浅克隆）
           - 完整（全量克隆）
-      enable_zram:
-        description: 'ZRAM 总开关'
+      zram:
+        description: 'ZRAM 压缩算法（关闭 = 不集成 ZRAM）'
         required: true
         default: '关闭'
         type: choice
         options:
-          - 开启
           - 关闭
-      zram_algo:
-        description: 'ZRAM 压缩算法'
-        required: true
-        default: 'lz4kd'
-        type: choice
-        options:
           - lz4kd
           - lz4
           - lzo
@@ -198,7 +181,7 @@ on:
           - 跳过
           - 替换
       custom_suffix:
-        description: '内核版本后缀（如 HuiMiao；留空按“后缀模式”自动生成）'
+        description: '内核版本后缀（留空按“后缀模式”自动生成）'
         required: false
         default: ''
       suffix_mode:
@@ -214,110 +197,29 @@ on:
         description: 'SUBLEVEL 内核等级覆写（留空不改）'
         required: false
         default: ''
-      custom_build_time:
-        description: '构建时间串（填 F 用当前 UTC，-1 关闭）'
-        required: false
-        default: 'F'
       defconfig:
         description: '指定 defconfig 名称（留空自动选 gki_defconfig）'
         required: false
         default: ''
-      ci_bbg:
-        description: '关键分区写入保护（BBG）'
-        required: true
-        default: '开启'
-        type: choice
-        options:
-          - 开启
-          - 关闭
-      ci_netfilter:
-        description: '网络功能拓展（NETFILTER）'
-        required: true
-        default: '开启'
-        type: choice
-        options:
-          - 开启
-          - 关闭
-      ci_ccm:
-        description: '网络拥塞控制 BBRv1+BBRv3+ECN（CCM）'
-        required: true
-        default: '开启'
-        type: choice
-        options:
-          - 开启
-          - 关闭
-      ci_lz4:
-        description: '升级 LZ4 到上游最新'
-        required: true
-        default: '关闭'
-        type: choice
-        options:
-          - 开启
-          - 关闭
-      ci_nomount:
-        description: 'NoMount 挂载元模块（NoMount）'
-        required: true
-        default: '关闭'
-        type: choice
-        options:
-          - 开启
-          - 关闭
-      ci_unicode:
-        description: 'Unicode 不可见字码点绕过修复'
-        required: true
-        default: '关闭'
-        type: choice
-        options:
-          - 开启
-          - 关闭
-      ci_hmbird:
-        description: '风驰驱动 1.0（HMBIRD）'
-        required: true
-        default: '关闭'
-        type: choice
-        options:
-          - 开启
-          - 关闭
-      ci_droidspaces:
-        description: '轻量级 Linux 容器支持（DroidSpaces）'
-        required: true
-        default: '关闭'
-        type: choice
-        options:
-          - 开启
-          - 关闭
-      ci_rekernel:
-        description: 'Re-Kernel'
-        required: true
-        default: '关闭'
-        type: choice
-        options:
-          - 开启
-          - 关闭
-      space_clean:
-        description: '构建前空间清扫'
-        required: true
-        default: '清扫（推荐）'
-        type: choice
-        options:
-          - 清扫（推荐）
-          - 不清理
-      build_cache:
-        description: '本次构建缓存'
-        required: true
-        default: '启用（推荐）'
-        type: choice
-        options:
-          - 启用（推荐）
-          - 停用
-      max_parallel:
-        description: '全自动模式并行数（按仓库额度调，默认 4）'
+      extra_patches:
+        description: '增强补丁（逗号分隔，可选：bbg, netfilter, ccm, lz4, nomount, unicode, hmbird, droidspaces, rekernel；留空=全关）'
         required: false
-        default: '4'
+        default: 'bbg,netfilter,ccm'
+      runner_opt:
+        description: 'Runner 优化（清扫释放空间 / 缓存加速）'
+        required: true
+        default: '清扫+缓存（推荐）'
+        type: choice
+        options:
+          - 清扫+缓存（推荐）
+          - 只清扫
+          - 只缓存
+          - 都不
 
 env:
   TZ: Asia/Shanghai
   CCACHE_DIR: ${{ github.workspace }}/.ccache
+  MANIFEST_OWNER: ${{ vars.MANIFEST_OWNER }}
 
 jobs:
   plan:
@@ -334,7 +236,7 @@ jobs:
         id: gen
         run: bash scripts/list_matrix.sh "${{ inputs.device }}"
         env:
-          MAX_PARALLEL: ${{ inputs.max_parallel }}
+          MAX_PARALLEL: ${{ vars.MAX_PARALLEL }}
 
   build:
     name: 构建 ${{ matrix.label }}
@@ -350,7 +252,7 @@ jobs:
         uses: actions/checkout@v5
 
       - name: 磁盘清理
-        if: inputs.space_clean == '清扫（推荐）'
+        if: inputs.runner_opt == '清扫+缓存（推荐）' || inputs.runner_opt == '只清扫'
         run: bash scripts/disk_clean.sh
 
       - name: 安装依赖
@@ -364,7 +266,7 @@ jobs:
           git config --global color.ui false
 
       - name: ccache
-        if: inputs.build_cache == '启用（推荐）'
+        if: inputs.runner_opt == '清扫+缓存（推荐）' || inputs.runner_opt == '只缓存'
         uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: ${{ matrix.device }}-${{ inputs.su_manager }}
@@ -380,43 +282,35 @@ jobs:
             "${{ inputs.branch_override }}" \
             "${{ inputs.enable_thirdparty_fill }}" \
             "${{ inputs.thirdparty_repo }}" \
-            "${{ inputs.manifest_owner }}"
+            "${{ env.MANIFEST_OWNER }}"
 
       - name: 集成 Root 管理器与增强模块
         env:
-          ZRAM_ALGO: ${{ inputs.zram_algo }}
+          ZRAM_ALGO: ${{ inputs.zram }}
           ZRAM_SIZE: ${{ inputs.zram_size }}
           SUSFS_CI: ${{ inputs.susfs_ci }}
           SUSFS_META: ${{ inputs.susfs_meta }}
-          SUSFS_DEV: ${{ inputs.susfs_dev }}
           KPM_MODE: ${{ inputs.kpm_mode }}
           KSU_VER_TAG: ${{ inputs.ksu_ver_tag }}
           KSU_BUILTIN_BRANCH: ${{ inputs.ksu_builtin_branch }}
-          CI_BBG: ${{ inputs.ci_bbg }}
-          CI_NETFILTER: ${{ inputs.ci_netfilter }}
-          CI_CCM: ${{ inputs.ci_ccm }}
-          CI_LZ4: ${{ inputs.ci_lz4 }}
-          CI_NOMOUNT: ${{ inputs.ci_nomount }}
-          CI_UNICODE: ${{ inputs.ci_unicode }}
-          CI_HMBIRD: ${{ inputs.ci_hmbird }}
-          CI_DROIDSPACES: ${{ inputs.ci_droidspaces }}
-          CI_REKERNEL: ${{ inputs.ci_rekernel }}
+          EXTRA_PATCHES: ${{ inputs.extra_patches }}
         run: |
           bash scripts/apply_patches.sh \
             "${{ matrix.label }}" \
             "${{ inputs.su_manager }}" \
             "${{ inputs.su_branch }}" \
             "${{ inputs.enable_susfs }}" \
-            "${{ inputs.enable_zram }}"
+            "${{ inputs.zram != '关闭' && '开启' || '关闭' }}"
 
       - name: 编译内核
         env:
           CI_FAST_BUILD: ${{ inputs.ci_fast_build == '开启（推荐）' && 'true' || '关闭' }}
+          KPM_MODE: ${{ inputs.kpm_mode }}
         run: |
           bash scripts/build.sh \
             "${{ inputs.custom_suffix }}" \
             "${{ inputs.custom_sublevel }}" \
-            "${{ inputs.custom_build_time }}" \
+            "" \
             "${{ inputs.suffix_mode }}" \
             "${{ inputs.defconfig }}"
 
