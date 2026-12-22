@@ -1033,6 +1033,13 @@ fi
 grep -q 'hmbird_set_sched_prop(priv->event_thread\[i\].worker->task, SCHED_PROP_DEADLINE_LEVEL3);' "$PORT" \
   && ok "风驰移植：msm_drv 的调度属性设置在 worker 创建成功之后（不是 IS_ERR 分支里，避免解引用 NULL）" \
   || bad "msm_drv 的 hmbird_set_sched_prop 位置/参数不对"
+# sched.h 那段：inline 若被插进 task_nice 的 kernel-doc 注释（`*` 行后面紧跟 #ifdef），
+# 整块等于被注释掉，core.c 里就会报 call to undeclared function 'hmbird_set_sched_prop'
+if awk 'p ~ /^ \*$/ && $0 == "+#ifdef CONFIG_HMBIRD_SCHED" {bad=1} {p=$0} END{exit bad}' "$PORT"; then
+  ok "风驰移植：sched.h 的 hmbird inline 不在 task_nice 注释块内（不会整段被注释掉）"
+else
+  bad "sched.h 的 hmbird inline 被插进了 task_nice 注释块，会导致 undeclared function"
+fi
 if grep -q '用 Ace 5 Pro 原版补丁做移植' "$WF"; then
   bad "打补丁步骤仍保留「上游 Ace 5 Pro 补丁 fuzz」必败回落"
 else
