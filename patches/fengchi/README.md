@@ -45,3 +45,13 @@
   `conflicting types for 'android_vh_tick_nohz_idle_stop_tick_handler'`。现已把调用挪进函数体内、
   `__tick_nohz_idle_stop_tick()` 之后。已用 6.1.141 源码实编 `kernel/time/tick-sched.o` 通过
   （`CONFIG_HMBIRD_SCHED=y`，零 error），仍 73 文件、零 reject。
+
+- **cpufreq.c（v6）**：`include/linux/cpufreq.h` 里新增的
+  `ssize_t show_scaling_governor(struct cpufreq_policy *policy, char *buf)` /
+  `ssize_t store_scaling_governor(struct cpufreq_policy *policy, const char *buf, size_t count)`
+  声明与 6.1.141 `drivers/cpufreq/cpufreq.c` 里原来的 `static` 定义冲突，CI 报
+  `cpufreq.c:772:16: error: static declaration of 'show_scaling_governor' follows non-static declaration` 和
+  `cpufreq.c:787:16: error: static declaration of 'store_scaling_governor' follows non-static declaration`。
+  现给补丁新增 `drivers/cpufreq/cpufreq.c` 的 hunk，去掉这两处 `static`，让 hmbird 能跨文件调用。
+  已实编 `drivers/cpufreq/cpufreq.o` 通过；`nm` 显示两个符号为全局 `T`，`build_policy.o` 里为 `U`。
+  补丁现为 74 个文件、零 reject。
