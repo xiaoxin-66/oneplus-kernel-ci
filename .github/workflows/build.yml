@@ -235,7 +235,7 @@ jobs:
         device: ${{ fromJSON(needs.plan.outputs.devices) }}
     runs-on: ubuntu-latest
     env:
-      # ===== 上游依赖仓库（版权归原作者，署名见 CREDITS.md；要换镜像只改这 6 行） =====
+      # ===== 上游依赖仓库（版权归原作者；要换镜像只改这 6 行） =====
       UP_SRC_ACTIONBUILD: "${{ secrets.UP_SRC_ACTIONBUILD || 'Numbersf/Action-Build' }}"        # 复刻源：scripts / patches / defconfig_utils
       UP_SRC_AK3: "${{ secrets.UP_SRC_AK3 || 'Numbersf/AnyKernel3' }}"                  # 刷机模板（含 magiskboot、SUSFS 模块安装逻辑）
       UP_SRC_SCHED: "${{ secrets.UP_SRC_SCHED || 'Numbersf/SCHED_PATCH' }}"               # 风驰补丁（mt6991 / sm8735 / sm8750）
@@ -2564,7 +2564,7 @@ jobs:
           fi
           # 改完文案必须过语法：SELinux / 引号类错误在这里拦住
           # ---- 追加：随包安装额外模块（热切换 / ZRAM 等），片段在 scripts/ak3-extra-modules.sh ----
-          # 去掉刷入脚本里原作者署名行（署名统一放仓库 CREDITS.md，不写进产物）
+          # 去掉刷入脚本里原作者署名行（不写进产物）
           sed -i '/osm0sis/d; /xda-developers/d' "$F"
           for UB in ./AnyKernel3/META-INF/com/google/android/update-binary ./AnyKernel3/tools/ak3-core.sh; do
             [ -f "$UB" ] || continue
