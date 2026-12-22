@@ -1,191 +1,120 @@
-**`Enlish`** | [简体中文](README.md)
- 
-[![Workflow Status](https://img.shields.io/github/actions/workflow/status/Numbersf/Action-Build/Build%20Kernel%20OnePlus.yml?branch=SukiSU-Nova&label=remote%20build&logo=github-actions&style=flat-square)](https://github.com/Numbersf/Action-Build/actions/workflows/Build%20Kernel%20OnePlus.yml?query=branch%3ASukiSU-Nova) ![Downloads](https://img.shields.io/github/downloads/Numbersf/Action-Build/total)
- 
-[![Kernel Manifest](https://img.shields.io/badge/Kernel%20Manifest-EB0029?logo=oneplus&logoColor=white&style=flat-square)](https://github.com/OnePlusOSS/kernel_manifest) [![Dynamic Kernel Manifest](https://img.shields.io/badge/Dynamic%20Kernel%20Manifest-EB0029?logo=oneplus&logoColor=white&style=flat-square)](https://github.com/Numbersf/kernel_manifest) [![Kernel Manifest Appendix](https://img.shields.io/badge/Kernel%20Manifest%20Appendix-EB0029?logo=oneplus&logoColor=white&style=flat-square)](https://github.com/Numbersf/Kernel_Manifest_Appendix) [![Fengchi Kernel](https://img.shields.io/badge/Fengchi%20Kernel-EB0029?logo=github&logoColor=white&style=flat-square)](https://github.com/Numbersf/SCHED_PATCH)
- 
-[![Channel](https://img.shields.io/badge/Follow-Telegram-blue.svg?logo=telegram)](https://t.me/AndroidCoreLayer) [![Coolapk](https://img.shields.io/badge/Follow-Coolapk-3DDC84?style=flat-square&logo=android&logoColor=white)](http://www.coolapk.com/u/28259173)
- 
-<img align="right" src="pic/zakozako~.svg" width="100px" alt="zakozako~">
- 
-# Action-Build
- 
-<img src="https://readme-typing-svg.demolab.com?font=Meslo+Nerd+Font&size=32&duration=2800&pause=2000&color=A855F7&center=true&vCenter=true&width=940&lines=Welcome+to+Action+Build!;Build+Kernels+For+All+OnePlus+Devices;Your+Device,+Your+Rules!;%E6%9B%B4%E9%AB%98%E6%95%88+%E6%9B%B4%E5%85%A8%E9%9D%A2+%E6%9B%B4%E5%BF%AB%E9%80%9F+%E6%9B%B4%E7%A8%B3%E5%AE%9A+%E5%85%A8%E8%87%AA%E5%8A%A8%E5%8C%96">
- 
-Prohibit the promotion of forked repositories with **no modifications**; see [LICENSE](LICENSE)
-<details>
-<summary><strong>Click to view how to fork the project</strong></summary>
-<p>
-  <img src="https://github.com/Numbersf/Action-Build/blob/SukiSU-Nova/pic/start.gif" width="500"/>
-  <img src="https://github.com/Numbersf/Action-Build/blob/SukiSU-Nova/pic/start(2).png" width="500"/>
-</p>
-<summary>Please note, if you want to use other branch manager projects, make sure to disable 'Copy the SukiSU-Nova branch only' when forking.</summary>
-</details>
- 
-<details>
-<summary><strong>Click to view how to sync the forked project to the latest</strong></summary>
-<p>
-  <img src="https://github.com/Numbersf/Action-Build/blob/SukiSU-Nova/pic/syncfork.png" width="500"/>
-</p>
-<summary>Please sync promptly! Some updates may cause older versions to fail! If it still fails after syncing, delete and fork again! If the issue persists, then submit an issue for feedback.</summary>
-</details>
- 
-# Announcements
- 
-------
-> [!NOTE]
-> The final ``_？`` suffix in the configuration file represents the code name of the Android version you are currently using.Most entries without a suffix correspond to the factory default ``Android`` version. **Starting from ``Android16``, the suffixes are recalculated beginning from ``_b``.** To determine which Android version a configuration applies to, manually open the list and change the suffix to another code name—provided that the corresponding suffix actually exists.
-> <details>
-> <summary><strong>Click to view the Android version codes</strong></summary>
->
->>`_？ Android19 (？)`
->
->>`_d Android18 (Daifuku)`<strong>
->
->>`_c Android17 (Cinnamon Bun)`
->
->>`_b Android16 (Baklava)`
->
->>`_v Android15 (Vanilla Ice Cream)`
->
->>`_u Android14 (Upside Down Cake)`
->
->>`_t Android13 (Tiramisu)`
->
->>`_s Android12 (Snow Cone)`</strong>
->
-> </details>
- 
-------
-> [!IMPORTANT]
->Data reference on the question of how long to run
->
->|| Average Duration Range|Maximum Duration|
->|------------------|----------------------|------------|
->| `Ultra-fast build for all devices` | `1st:17min ~ 36min 2nd:6min ~ 17min` | `40/29min`|
->| `Kernel versions 5.10-5.15 built using official script` | `20min ~ 35min`| `45min`    |
->| `Kernel versions 6.1-6.12 built using official script` | `55min ~ 1h12min`| `1h28min` |
->
-> >Using ccache may slow down the first build; this only applies to ultra-fast builds.
->
-> >Differences in repo tool versions may affect the build time.
->
->So, if your build time exceeds the maximum time for your model, please stop and rerun, and check the steps, especially the Initialize Repo and Sync step. This often fails due to upstream REPO toolchain issues. If this step takes more than 15min, try again. If it still fails, wait for a fix
- 
-------
-> [!CAUTION]
-> Do not use volume down to install modules during root-retaining updates, use volume up to skip! Generally, installation is no longer necessary, just use the SukiSU Nova Add-on Module  
->
-> If you have enabled the ``ZRAM`` algorithm, make sure to install the ``ZRAM`` module **before rebooting** after flashing with ``Anykernel3``. You may need to adjust some parameters manually.The 5.10 kernel is not supported ``ZRAM`` , as the ``zram.ko`` module path could not be found.However, the generated ``Anykernel3`` is still usable  
->
->``MTK`` devices do not support disabling fast build  
->
->``OnePlus Ace5`` does not support enabling Fengchi. Older models cannot use it even if the kernel includes it — do not force it  
->
- 
-------
- 
-# Features in Development
-- [ ] Kexec Kernel Hot Swap Support
-- [ ] Full support for all kernel versions of Fengchi
-- Toothpaste should be squeezed bit by bit, GPUs should be cut slice by slice, PPTs should be shown slide by slide, and code should be written line by line — more features and optimizations... stay tuned!
- 
-# Changelog
-> Minor updates will be ignored. For more details, please refer to the commit.
- 
-- Add `SusfsCompat.kts` to handle susfs compatibility issues and `SusfsContext.kts` to automatically handle `susfs` context mismatch exceptions.  
- 
-- Added `FakeConfig(HideConfig)` to hide the visibility of config options in `proc/config.gz`.  
+# Kernel Build Action
+
+Automated kernel builds for OnePlus devices · by **HuiMiao (灰渺)**
+
+Repository: `xiaoxin-66/oneplus-kernel-ci`　Workflow: `Kernel Build Action`　License: MIT
+
+No local toolchain needed. Pick a device on the GitHub Actions page, press Run, and download a flashable AnyKernel3 zip with SukiSU Nova / SUSFS support.
+
+---
+
+## Quick start
+
+1. Open the repo's **Actions** tab and select **Kernel Build Action** on the left.
+2. Click **Run workflow** (branch `main`).
+3. Pick your device in the `配置文件` dropdown (57 options); leave everything else at its default.
+4. Run it. A full build takes roughly 40–90 minutes (less with fast build enabled).
+5. When it finishes, download the AK3 zip from **Artifacts** at the bottom of the run page. A ZRAM module zip appears as well if ZRAM is enabled.
+
+---
+
+## Inputs (23 total, all optional except the defaults shown)
+
+**Device and version identity**
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `FILE` | choice | `oneplus_15` | Device config. 57 options covering Nord / Ace / numbered flagships / Pad |
+| `SUFFIX` | string | empty | Custom kernel suffix. Empty = random spoofed-official suffix, `-1` = no suffix |
+| `RESUBLEVEL` | string | empty | Kernel SUBLEVEL spoofing |
+| `BUILD_TIME` | string | `Wed Jul 15 11:18:49 UTC 2026` | Custom build time. `F` = current UTC, `-1` = disabled |
+| `KSU_META` | string | `main/builtin/HuiMiao/` | `branch/builtin-branch/version-tag/rollback-commit`; first two required |
+
+**Root and kernel modules**
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `KPM` | choice | `KPM` | `KPM` (patch_linux), `KPN` (kptools + kpimg), `N/A` |
+| `SUSFS_CI` | choice | `N/A` | SUSFS module source: `CI`, `Release`, or `N/A` |
+| `SUSFS_META` | string | empty | SUSFS rollback (commit hash or count), `-1` disables |
+| `SUSFS_DEV` | boolean | off | Pull the SUSFS-DEV branch |
+
+**Patch switches**
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `LSM_BBG` | boolean | on | Critical partition write protection (BBG) |
+| `NETFILTER` | boolean | on | Network feature extensions |
+| `CCM` | boolean | on | Congestion control (BBRv1 + BBRv3 + ECN) |
+| `NOMOUNT` | boolean | off | NoMount metamodule |
+| `UNICODE_BYPASS` | boolean | off | Unicode invisible code point bypass fix (6.1+ / 6.1- chosen automatically) |
+| `SCHED_HMBIRD` | boolean | off | Fengchi (HMBIRD) driver 1.0 |
+| `DROID_SPACES` | boolean | off | DroidSpaces lightweight container support |
+| `RE_KERNEL` | boolean | off | Re-Kernel |
+| `ZRAM` | string | `0/lz4kd/8589934592` | `enable/algorithm/size`; `1/lz4kd/8589934592` = on, lz4kd, 8 GB |
+| `LZ4_UPDATE` | boolean | off | Update LZ4 to latest upstream |
+
+**Build and cache**
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `FAST_BUILD` | boolean | on | Fast build; falls back to the official script if it fails |
+| `DYNAMIC_REPO` | string | `Numbersf` | Manifest repo owner for devices missing from OnePlusOSS |
+| `SPACE_NOCLEAN` | boolean | off | Skip workspace cleanup (for debugging) |
+| `BUILD_NOCACHE` | boolean | off | Ignore and skip caches for this run |
+
+---
+
+## Artifacts
+
+**AnyKernel3 zip** — `<repo>_AK3_<Device Name>_HuiMiao_<kernel version><suffix>`, e.g. `oneplus-kernel-ci_AK3_OnePlus15_HuiMiao_6.6.118-...`
+
+Text shown in the flash UI (rebranded, interaction logic unchanged):
+
+- `kernel.string`: `OnePlus Kernel by HuiMiao`
+- `开始安装一加定制内核 (HuiMiao)...`
+- `Powered by GitHub@xiaoxin-66 (HuiMiao / 灰渺)` plus `QQ 频道: HX00000OvO` and `TG 频道: @OnePlusXingQiu`
+- Closing banner: `刷 入 完 成`, `制作人: HuiMiao / 灰渺`, first-boot warning, and a reminder to flash stock boot if the device bootloops
+
+**ZRAM module zip** — `<repo>_ZRAM_<Device Name>_HuiMiao_<kernel version>`, only produced when `ZRAM` starts with `1`. Flash it after the main zip.
+
+**Manager version string** — with the default `KSU_META`, the manager shows `v3.0.0-HuiMiao@builtin-new[commit]`.
+
+---
+
+## Layout
+
 ```
-Regular config option:
-kcfg_set "CONFIG_IP_NF_TARGET_ECN=y"
-Hidden config option:
-kcfg_set_hidden "CONFIG_IP6_NF_NAT=y"
-```  
- 
-- Added path recursion, providing full support for `Rust` build logic and `bindgen`/`Kleaf` dependency resolution on kernel version `6.12+`.  
- 
-- `lz4`now automatically follows upstream upgrades and includes automatic error correction.  
- 
-- Full support for `DroidSpaces`+`Ntsync`.  
- 
-- Full support for `Re:Kernel`, automatically following upstream changes.  
- 
-- Multiple external warnings enabled — checks whether the `fork source` is normal, if the kernel suffix build time contains abnormal symbol calls, etc.  
- 
-- Complete `KPN` patch support.  
- 
-- ZRAM switch, algorithm name, and size can be directly adjusted in settings. Automatically handles `ZRAM additional modules`, with modules provided by [@FURLC](https://github.com/FURLC).  
- 
-- Full `Unicode Bypass` support, compatible with all kernel versions.  
- 
-- First release fixes the `MTK-5.10` build errors.  
- 
-- Initial release with support for a large number of `MTK` devices; manifest list and path issues have been successfully resolved.  
- 
-- Supports modifying the `SUSFS` hash for rollback(Entering `-1` in this field will disable `SUSFS`)、Using the `SUSFS-DEV` development branch.  
- 
-- For kernel versions `6.6-6.12`, supports replacing the `type` property in the device tree from `HMBIRD_OGKI` to `HMBIRD_GKI`; supports enabling Fengchi Driver[@reigadegr](https://github.com/reigadegr) [@cctv18](https://github.com/cctv18) [@Numbersf](https://github.com/Numbersf) [@HanKuCha](https://github.com/HanKuCha)  
- 
-- Allow calling third-party dynamic source manifest repositories to support originally incompatible devices. It is essential to ensure that the naming of the source manifest and channel branches complies with the specifications. In the third-party manifest repository's `README.md`, if `CPUD` is not defined, any placeholder value can be used,the fast build feature must remain enabled and cannot be disabled.  
- 
-- Support `Baseband-guard(LSMBBG)`.  
- 
-- Support setting branches、custom version identifiers、fallback hash.  
+.github/workflows/build.yml      main workflow (Kernel Build Action)
+.github/workflows/cleanup.yml    run and cache cleanup
+patches/                         bbrv3, ntsync, susfs, kpm/patch_linux, kpn/, hmbird, unicode bypass, ...
+scripts/                         SusfsCompat.kts, SusfsContext.kts, defconfig_utils.sh, maximize-build-space.sh, ...
+lib/ccache                       bundled ccache binary
+ZRAM.zip                         ZRAM module sources, unpacked and built by the workflow
+pic/                             images
 ```
-Set Branch: Divided into manager-layer and built-in-layer. Please modify according to the channel name in the SukiSU Nova repository. Do not modify unless you are a developer. Do not leave it empty or remove it.
-Custom Version Tag:
-Replace the original commit hash with your custom content, and move the commit hash to the end. This can be modified freely, but keep it reasonably short.
-The commit hash referred to here is the built-in-layer.
-v3.1.7-f5541e21@builtin
-↓
-v3.1.7-CustomContent@builtin[f5541e21]
-If you don’t want to use a custom version tag, just leave it empty (e.g. builtin/).
-Regardless of whether the custom version identifier and fallback hash are enabled, they must be separated by three /(U+002F) and cannot be removed.
-```  
- 
-- Fully automated retrieval of kernel information and build information.  
- 
-- Allow modifying `SUBLEVEL`,Used to fix the issue where the device fails to boot after a system update changes the `SUBLEVEL` but the kernel source has not been updated.  
- 
-- Remove file-map and build method selection; let the main workflow decide automatically [@Bouteillepleine](https://github.com/Bouteillepleine)  
- 
-- First to support custom kernel build time `UTS_VERSION` for all device models and all build methods.  
- 
-- Use `ccache-ECS`、`ltothin-cache`、`apt-cache` together to speed up the workflow, only effective when `fast build` is enabled.The cache needs to be regenerated by changing the `key` when using it for the first time or after major updates, which may reduce the speed.
-```
-You can delete all keys by enabling the "是否删除所有缓存" option in the delete.yml(name: Workflow and Cache Cleanup) workflow.
-You can also go to
-https://github.com/your-username/your-repository-name/actions/caches
-to manually delete the corresponding keys.  
-When there is a kernel-level update or a significant slowdown caused by changes in the GitHub upstream toolchain, you need to perform the above actions.
-```  
- 
-- First to support for the kernel version `6.6+` new `setlocalversion` format using `echo`, fixing the issue where custom and randomly-generated pseudo-official suffixes were not applied. Now, this feature is fully supported across all device models and build methods.  
- 
-- Fix issues where `ZRAM` is unusable or unable to launch non-system apps.  
- 
-- Fix the problem that the official script cannot run when the kernel version is between `5.15.0-5.15.123`, and the result of the quick compilation has problems. [@zzh20188](https://github.com/zzh20188)  
- 
-- Allow custom kernel suffix← **`beta`**
-```
-1. When the custom kernel suffix is empty, a random string is used instead of the default “x.xx.xxx-androidxx-8-o-g3b1e97b8b29f”
-2. When custom suffix is enabled, the kernel version is modified to “x.xx.xxx-androidxx-CustomContent”, and the original “androidxx-8-o-g3b1e97b8b29f” is no longer retained.
-3. When using clang make (Fast Build), add the missing kernel android version number to the new source kernel information x.xx.xxx-o-g3b1e97b8b29f, and then perform operations in 1 or 2.
-```  
- 
-- Support fast-build `(5.10[Debut], 5.15[Debut], 6.1, 6.1+)`.  
- 
-- Support displaying user-defined inputs during `Debug Show Selected Inputs` step; workflow name will also reflect some values.  
- 
-- Removed potential version codes from the suffix of `Anykernel3.zip` config file, replaced with exact `Android` version numbers `XX.X.(X)`.
-```
-AnyKernel3_SukiSUNova_34895_OnePlusAce2Pro_Android16.0.0(5.15.180)_KPM_BBG_ILH_DS_REKER.zip
-AnyKernel3_SukiSUNova_34895_OnePlus11_Android14.1.0(5.15.123)_KPM_BBG_ILH_DS_REKER.zip
-AnyKernel3_SukiSUNova_34895_OnePlus15(AOSP)_Android16.0.0(6.12.23)_KPM_BBG_ILH_DS_REKER.zip
-```  
- 
-- Added support for the `LZ4K、LZ4KD` compression algorithm in the `zram` module.   [@ShirkNeko](https://github.com/ShirkNeko)  
- 
-- Support automatic download of latest `CI` version of `susfs` module and install via `ksud`; also automatically extracts different types manager `CI-APK` but does not install it.  
- 
+
+---
+
+## Notes
+
+- **25 inputs is a hard limit** for `workflow_dispatch`. Exceeding it invalidates the whole workflow. We use 23 — merge new features into existing inputs instead of adding more.
+- **Enable write permissions**: Settings → Actions → General → Workflow permissions → Read and write, otherwise artifact upload and releases fail.
+- **`ZRAM.zip` must be committed**; a `*.zip` rule in `.gitignore` silently breaks the ZRAM step.
+- **`cleanup.yml` matches by display name** — pass `Kernel Build Action` as `workflow_name`.
+- **Fast-build failures are expected** on some older kernels; the run automatically retries with the official script (`Fallback to Build Kernel`).
+- **Back up your stock `boot` / `init_boot`** before flashing. First boot is slow; flash the stock image to recover from a bootloop.
+
+---
+
+## Credits and disclaimer
+
+A full replica of the MIT-licensed `Numbersf/Action-Build`, rebranded for HuiMiao: workflow renamed to `build.yml`, display name `Kernel Build Action`, flash text and manager tag replaced. Core build logic is unchanged.
+
+Upstream projects involved (names only): SukiSU Nova, SUSFS, KernelSU / KernelSU-Next, AnyKernel3, BBRv3, ntsync, HMBIRD, DroidSpaces, Re-Kernel, NoMount, ZRAM add-on module, KPM / KPN tooling.
+
+Building and flashing kernels carries risk; back up first and proceed at your own risk. Builds are for personal use only.
+
+---
+
+HuiMiao / 灰渺　QQ channel: HX00000OvO　TG channel: @OnePlusXingQiu (proxy required)
