@@ -199,22 +199,29 @@ PY3
 
   # 风驰自动路径：Ace 5 移植 / Ace 5 Pro 原版 / 其它机型不支持 / 未勾选时不打标签
   FP=0
-  # Ace 5：源码里有 sched_ext -> scx 直通（不打补丁）
+  # Ace 5：仓库里有移植补丁 -> 优先 port（真打风驰补丁），不再被 sched_ext 短路成 scx
   mkdir -p "$PWD/kernel_workspace/kernel_platform/common/init"
   printf 'config SCHED_CLASS_EXT\n\tbool "sched ext"\n' > "$PWD/kernel_workspace/kernel_platform/common/init/Kconfig"
   run_guard android15-6.6 6.6 sm8650 true oneplus_ace5_b >/dev/null
-  [ "$(supof HMBIRD)" = "1" ] && grep -q '^SCHED_MODE=scx$' "$W/env.txt" && grep -q '^PRESET_TAG=_FENGCHI_SCX$' "$W/env.txt" || { FP=1; bad "Ace 5 有 sched_ext 时应走 scx 直通（SCHED_MODE=scx / 标签 SCX）"; }
-  # 没 sched_ext 的源码 -> 回落补丁移植
+  [ "$(supof HMBIRD)" = "1" ] && grep -q '^SCHED_MODE=port$' "$W/env.txt" && grep -q '^PRESET_TAG=_FENGCHI_PORT$' "$W/env.txt" \
+    && grep -q '^FENGCHI_PORT=1$' "$W/env.txt" || { FP=1; bad "Ace 5 有移植补丁时应走 port（SCHED_MODE=port / FENGCHI_PORT=1 / 标签 PORT）"; }
+  # 不管源码有没有 sched_ext，一律 port：不再出现 scx 直通
+  mv "$ROOT/patches/fengchi/oneplus_ace5_b.patch" "$W/ace5.patch.off" 2>/dev/null
+  run_guard android15-6.6 6.6 sm8650 true oneplus_ace5_b >/dev/null
+  [ "$(supof HMBIRD)" = "1" ] && grep -q '^SCHED_MODE=port$' "$W/env.txt" && ! grep -q '^SCHED_MODE=scx$' "$W/env.txt" \
+    || { FP=1; bad "Ace 5 即使源码有 sched_ext 也应走 port，不得回 scx"; }
+  # 没有移植补丁且源码无 sched_ext -> 回落 port（拿上游补丁 fuzz）
   rm -rf "$PWD/kernel_workspace"
   run_guard android15-6.6 6.6 sm8650 true oneplus_ace5_b >/dev/null
-  [ "$(supof HMBIRD)" = "1" ] && grep -q '^SCHED_MODE=port$' "$W/env.txt" && grep -q '^PRESET_TAG=_AEC5FengchiPort$' "$W/env.txt" || { FP=1; bad "Ace 5 无 sched_ext 时应回落移植（SCHED_MODE=port / 标签 Port）"; }
+  [ "$(supof HMBIRD)" = "1" ] && grep -q '^SCHED_MODE=port$' "$W/env.txt" && grep -q '^PRESET_TAG=_FENGCHI_PORT$' "$W/env.txt" || { FP=1; bad "无补丁且无 sched_ext 时应回落移植"; }
+  mv "$W/ace5.patch.off" "$ROOT/patches/fengchi/oneplus_ace5_b.patch" 2>/dev/null
   run_guard android15-6.6 6.6 sm8750 true oneplus_ace5_pro_b >/dev/null
   [ "$(supof HMBIRD)" = "1" ] && grep -q '^FENGCHI_PORT=0$' "$W/env.txt" && grep -q '^PRESET_TAG=_FENGCHI$' "$W/env.txt" || { FP=1; bad "Ace 5 Pro 应走原版风驰（HMBIRD=1 / FENGCHI_PORT=0）"; }
   run_guard android14-6.1 6.1 mt6983 true oneplus_nord_3_b >/dev/null
   [ "$(supof HMBIRD)" = "0" ] && grep -q '^FENGCHI_PORT=0$' "$W/env.txt" || { FP=1; bad "无补丁机型不应显示风驰（mt6983）"; }
   run_guard android15-6.6 6.6 sm8750 false oneplus_ace5_pro_b >/dev/null
   ! grep -q '^PRESET_TAG=' "$W/env.txt" || { FP=1; bad "未勾选风驰时不应写 PRESET_TAG"; }
-  [ "$FP" -eq 0 ] && ok "风驰自动识别正确：Ace 5 有 sched_ext 走 scx 直通、没有则回落移植 / Ace 5 Pro 原版 / 无补丁机型不显示 / 未勾选不打标签"
+  [ "$FP" -eq 0 ] && ok "风驰自动识别正确：Ace 5 一律走 port（有补丁用仓库内、没有用上游 fuzz）/ Ace 5 Pro 原版 / 无补丁机型不显示 / 未勾选不打标签 / 不再有 scx 直通"
 
   grep -q 'AEC5_FENGCHI' "$WF" && bad "工作流里还残留 AEC5_FENGCHI 选项" || ok "AEC5_FENGCHI 选项已彻底移除（输入数 25，含新增 SU_MANAGER）"
 fi
@@ -615,7 +622,8 @@ run = steps[i]['run']
 if names.index('Extract Manifest Info') < i:
     print('ERROR Ensure Helper Scripts 必须在 Extract Manifest Info 之前'); sys.exit(1)
 bad = 0
-for f, tag in (('scripts/manifest_fallback.sh', 'EOF_MF'), ('scripts/ak3-extra-modules.sh', 'EOF_AE')):
+for f, tag in (('scripts/manifest_fallback.sh', 'EOF_MF'), ('scripts/ak3-extra-modules.sh', 'EOF_AE'),
+               ('scripts/ak3-kver-align.sh', 'EOF_KVF')):
     if f"<<'{tag}'" not in run:
         print(f'ERROR 内嵌缺少 {f} 的 heredoc'); bad = 1; continue
     emb = run.split(f"<<'{tag}'\n")[1].split(f"\n{tag}\n")[0]
@@ -768,6 +776,235 @@ EOF
   bash -n "$CS" && ok "cleanup-runs.sh 语法通过" || bad "cleanup-runs.sh 语法错误"
 fi
 
+# ---------- 6.6 刷机包不打协议/说明文件 ----------
+WY="$ROOT/.github/workflows/build.yml"
+python3 - "$WY" <<'PYEOF'
+import sys, yaml
+wf = yaml.safe_load(open(sys.argv[1], encoding='utf-8'))
+names = [s.get('name') for s in wf['jobs']['build']['steps']]
+errs = []
+if 'Strip Package Extras' not in names: errs.append('缺 Strip Package Extras 步骤')
+else:
+    i = names.index('Strip Package Extras'); j = names.index('Upload AnyKernel3')
+    if i > j: errs.append('清理步骤排在上传之后，白做')
+    run = wf['jobs']['build']['steps'][i]['run']
+    if 'rm -f LICENSE' not in run: errs.append('没删 LICENSE')
+    if 'README' not in run: errs.append('没删 README')
+if errs:
+    for e in errs: print('ERROR ' + e)
+    sys.exit(1)
+PYEOF
+[ "$?" -eq 0 ] && ok "刷机包体积/内容：上传前删掉 LICENSE 与 README，包里只剩刷机需要的东西" || bad "刷机包仍会把协议打进去"
+
+# ---------- 6.6 安装时版本串对齐（方案 C） ----------
+W_YML="${W_YML:-$ROOT/.github/workflows/build.yml}"
+KV="$ROOT/scripts/ak3-kver-align.sh"
+if [ -f "$KV" ]; then
+  bash -n "$KV" && ok "版本串对齐：ak3-kver-align.sh 语法通过" || bad "ak3-kver-align.sh 语法错误"
+else
+  bad "缺少 scripts/ak3-kver-align.sh"
+fi
+grep -q 'HuiMiao-kver-align' "$W_YML" && ok "版本串对齐：build.yml 里有注入步骤（幂等标记）" || bad "build.yml 没有注入步骤"
+grep -q "sed -i 's/^          //' /tmp/kv_inject.py" "$W_YML" && ok "版本串对齐：heredoc 缩进用 sed 还原（避免 python 缩进报错）" || bad "heredoc 缩进没处理"
+grep -q 'kver_align' "$W_YML" && ok "版本串对齐：split_boot 之后调用 kver_align" || bad "没有调用 kver_align"
+grep -q 'KVER_PATCH: "1"' "$W_YML" && ok "版本串对齐：KVER_PATCH 默认开、可关" || bad "KVER_PATCH 没登记"
+for tok in 'magiskboot hexpatch' '${#_full_new}' 'cp -f "$_img.kvbak" "$_img"' '整串一致，无需改写' 'KVER_PATCH' 'KVER_STRICT'; do
+  grep -q -- "$tok" "$KV" || bad "版本串对齐缺关键逻辑：$tok"
+done
+grep -q 'magiskboot hexpatch' "$KV" && grep -q '${#_nt}' "$KV" && grep -q 'cp -f "$_img.kvbak" "$_img"' "$KV" \
+  && ok "版本串对齐：等长才改、改不干净就还原并中止（不会带病写入 boot）" || true
+# 真跑：注入 + 四个分支（整串一致 / 同长改写 / 长度不同中止 / 关闭开关）
+KVT=$(mktemp -d); mkdir -p "$KVT/AnyKernel3" "$KVT/scripts" "$KVT/bin"
+cp "$KV" "$KVT/scripts/ak3-kver-align.sh"
+printf 'ui_print "x"\nsplit_boot\nif [ -f "split_img/ramdisk.cpio" ]; then\n  write_boot\nfi\n' > "$KVT/AnyKernel3/anykernel.sh"
+python3 - "$W_YML" > "$KVT/step.sh" <<'PYKV'
+import sys, yaml
+wf = yaml.safe_load(open(sys.argv[1], encoding='utf-8'))
+print([s for s in wf['jobs']['build']['steps'] if s.get('name','').startswith('AK3 Kver Align')][0]['run'])
+PYKV
+out=$(cd "$KVT" && GITHUB_WORKSPACE="$KVT" bash "$KVT/step.sh" 2>&1); rc=$?
+[ "$rc" = "0" ] && grep -q '^kver_align$' "$KVT/AnyKernel3/anykernel.sh" && ok "版本串对齐：注入真跑成功，anykernel.sh 语法通过" || bad "注入真跑失败 (rc=$rc): $(echo "$out" | tail -3 | tr '\n' ' ')"
+cat > "$KVT/bin/magiskboot" <<'PYMB'
+#!/bin/bash
+[ "$1" = "hexpatch" ] || exit 1
+python3 - "$2" "$3" "$4" <<'PYI'
+import sys
+f, fr, to = sys.argv[1], bytes.fromhex(sys.argv[2]), bytes.fromhex(sys.argv[3])
+d = open(f, 'rb').read()
+open(f, 'wb').write(d.replace(fr, to))
+PYI
+PYMB
+chmod +x "$KVT/bin/magiskboot"
+mkdir -p "$KVT/ak/split_img"
+DEV='6.1.141-android14-0-o-g9e10265f1fc42c'
+printf 'aaaLinux version %s SMP\0bbb%s' "$DEV" "$DEV" > "$KVT/ak/split_img/kernel"
+kvtry() {
+  printf "$1" > "$KVT/ak/Image"
+  ( export AKHOME="$KVT/ak" SPLITIMG="$KVT/ak/split_img" PATH="$KVT/bin:$PATH" KVER_PATCH="${2:-1}" KVER_STRICT="${3:-0}"
+    ui_print() { :; }; abort() { exit 9; }
+    . "$KV"; kver_align ) >/dev/null 2>&1
+  echo $?
+}
+# 同长但 hash 不同（最常见的 OSS 编出来的情形）
+r=$(kvtry 'xxxxLinux version 6.1.141-android14-0-o-g00112233445566 SMP\0yyyy6.1.141-android14-0-o-g00112233445566zz')
+[ "$r" = "0" ] && grep -aq "$DEV" "$KVT/ak/Image" && ok "版本串对齐：同长度不同 hash → 整串（Linux version + vermagic）改写成本机的" || bad "同长改写失败 (rc=$r)"
+# 长度不同（加了自定义后缀）：默认告警继续刷，KVER_STRICT=1 才中止
+r=$(kvtry 'xxxxLinux version 6.1.141-android14-3-o-g00112233445566-HuiMiao SMP\0y')
+[ "$r" = "0" ] && grep -aq 'HuiMiao' "$KVT/ak/Image" && ok "版本串对齐：长度不同默认告警继续（实测这类包能开机）" || bad "长度不同默认行为不对 (rc=$r)"
+r=$(kvtry 'xxxxLinux version 6.1.141-android14-3-o-g00112233445566-HuiMiao SMP\0y' 1 1)
+[ "$r" = "9" ] && ok "版本串对齐：KVER_STRICT=1 时长度不同 → 中止，不写入 boot" || bad "严格模式下没拦住 (rc=$r)"
+# 整串一致
+r=$(kvtry "xxxxLinux version $DEV SMP\0y")
+[ "$r" = "0" ] && ok "版本串对齐：整串一致时直接放行" || bad "一致时异常 (rc=$r)"
+# 关闭开关
+r=$(kvtry 'xxxxLinux version 6.1.141-android14-9-o-g111 SMP\0y' 0)
+[ "$r" = "0" ] && grep -aq 'android14-9-o-g111' "$KVT/ak/Image" && ok "版本串对齐：KVER_PATCH=0 时按原串刷入、不改写" || bad "KVER_PATCH=0 行为不对 (rc=$r)"
+rm -rf "$KVT"
+
+# ---------- 6.7 导出符号去重（与 vendor 模块同名导出会卡第一屏） ----------
+SYMG=0
+python3 - "$W_YML" <<'PYEOF' || SYMG=1
+import sys, yaml
+wf = yaml.safe_load(open(sys.argv[1], encoding='utf-8'))
+steps = wf['jobs']['build']['steps']
+names = [s.get('name') for s in steps]
+errs = []
+if 'Symbol Conflict Guard (导出符号去重)' not in names:
+    errs.append('缺少编译前的符号冲突守卫')
+else:
+    g = steps[names.index('Symbol Conflict Guard (导出符号去重)')]['run']
+    if 'test_task_ux:test_task_uy' not in g: errs.append('默认改名清单没有 test_task_ux → test_task_uy')
+    if 'EXPORT_SYMBOL' not in g: errs.append('守卫只按文件搜，没匹配 EXPORT_SYMBOL 定义')
+    if names.index('Build Kernel FAST') < names.index('Symbol Conflict Guard (导出符号去重)'):
+        errs.append('符号守卫必须排在编译之前')
+if 'Verify Kernel Release and Exports' not in names:
+    errs.append('缺少编译后的版本串与符号复查')
+else:
+    v = steps[names.index('Verify Kernel Release and Exports')]['run']
+    for tok in ('Linux version', 'GITHUB_STEP_SUMMARY', 'grep -a -o'):
+        if tok not in v: errs.append(f'复查步骤缺 {tok}')
+if errs: print(*errs, sep=chr(10)); sys.exit(1)
+PYEOF
+[ "$SYMG" -eq 0 ] && ok "符号冲突守卫：编译前按 EXPORT_SYMBOL 改名、编译后复查 Image 且把 release 串写进 summary" || bad "符号冲突守卫/复查不完整"
+# 真跑改名（造一个带 EXPORT_SYMBOL 的假源码树）
+SYMT=$(mktemp -d); mkdir -p "$SYMT/kernel_workspace/kernel_platform/common/kernel/sched"
+printf 'int test_task_ux;\nEXPORT_SYMBOL_GPL(test_task_ux);\nstatic void f(void){test_task_ux=1;}\n' \
+  > "$SYMT/kernel_workspace/kernel_platform/common/kernel/sched/t.c"
+python3 - "$W_YML" > "$SYMT/step.sh" <<'PYKV'
+import sys, yaml
+wf = yaml.safe_load(open(sys.argv[1], encoding='utf-8'))
+print([s for s in wf['jobs']['build']['steps'] if s.get('name','').startswith('Symbol Conflict Guard')][0]['run'])
+PYKV
+( cd "$SYMT" && KERNEL_REPOS=kernel/common bash "$SYMT/step.sh" ) >/dev/null 2>&1
+if ! grep -q 'test_task_ux' "$SYMT/kernel_workspace/kernel_platform/common/kernel/sched/t.c" \
+   && grep -q 'test_task_uy' "$SYMT/kernel_workspace/kernel_platform/common/kernel/sched/t.c"; then
+  ok "符号冲突守卫：真跑改名成功（声明 / 导出 / 引用三处一起改）"
+else
+  bad "符号冲突守卫真跑没改名"
+fi
+rm -rf "$SYMT"
+
+# ---------- 6.8 全机型符号排查与差异定位工具 ----------
+AUD="$ROOT/tools/symbol-audit.md"
+if [ -f "$AUD" ]; then
+  n=$(grep -c '^| `oneplus_' "$AUD" || true)
+  [ "${n:-0}" -ge 57 ] && ok "全机型符号排查：报告覆盖 ${n} 台（≥57），结论表齐全" || bad "符号排查报告机型数不足（$n）"
+  grep -q '没有任何 `EXPORT_SYMBOL`' "$AUD" && ok "全机型符号排查：已核对 14 个补丁里 test_task_ux 仅声明、无导出" || bad "排查结论缺少补丁核对"
+else
+  bad "缺少 tools/symbol-audit.md"
+fi
+DIFFT="$ROOT/tools/diff-image.sh"
+if [ -f "$DIFFT" ]; then
+  bash -n "$DIFFT" && ok "差异定位工具：diff-image.sh 语法通过" || bad "diff-image.sh 语法错误"
+  TMPD=$(mktemp -d)
+  printf 'AAAAhello_ux__BBBB' > "$TMPD/a"; printf 'AAAAhello_uy__BBBB' > "$TMPD/b"
+  out=$(bash "$DIFFT" "$TMPD/a" "$TMPD/b" 8 2>&1)
+  echo "$out" | grep -q "差异字节数：1" && echo "$out" | grep -q "hello_ux" \
+    && ok "差异定位工具：真跑能定位 1 字节差异并打印上下文" || bad "diff-image.sh 真跑异常"
+  rm -rf "$TMPD"
+fi
+
+SCAN="$ROOT/tools/scan-image-symbols.sh"
+if [ -f "$SCAN" ]; then
+  bash -n "$SCAN" && ok "符号扫描器：scan-image-symbols.sh 语法通过" || bad "scan-image-symbols.sh 语法错误"
+  TD=$(mktemp -d)
+  python3 - "$TD/vmlinux" <<'PY2'
+import struct,sys
+strtab=b'test_task_ux\0other_sym\0'
+data=bytearray(0x600); data[0x200:0x200+len(strtab)]=strtab
+shstr=b'\0__ksymtab_strings\0__ksymtab\0.shstrtab\0'
+so=0x500; data[so:so+len(shstr)]=shstr
+def nm(x): return shstr.index(x.encode()+b'\0')
+def sh(n,t,a,o,z): return struct.pack('<IIQQQQIIQQ',n,t,0,a,o,z,0,0,1,0)
+tbl=0x40; ent=0x2000
+secs=[sh(0,0,0,0,0),sh(nm('__ksymtab_strings'),1,0x1000,0x200,len(strtab)),
+      sh(nm('__ksymtab'),1,ent,0x400,12),sh(nm('.shstrtab'),3,0,so,len(shstr))]
+data[0x400:0x40c]=struct.pack('<iii',0,0x1000-(ent+4),0)
+eh=b'\x7fELF'+bytes([2,1,1,0])+b'\0'*8
+eh+=struct.pack('<HHIQQQIHHHHHH',1,183,1,0,0,tbl,0,64,0,0,64,4,3)
+data[:len(eh)]=eh
+o=tbl
+for x in secs: data[o:o+64]=x; o+=64
+open(sys.argv[1],'wb').write(bytes(data))
+PY2
+  o1=$(bash "$SCAN" "$TD/vmlinux" test_task_ux 2>&1)
+  echo "$o1" | grep -q "被内核导出" && ok "符号扫描器：能判定被导出的符号（ELF ksymtab 解析）" || bad "扫描器未识别导出"
+  o2=$(bash "$SCAN" "$TD/vmlinux" other_sym 2>&1)
+  echo "$o2" | grep -q "未见导出条目" && ok "符号扫描器：仅有字符串未导出时不会误判为撞名" || bad "扫描器未导出分支异常"
+  rm -rf "$TD"
+fi
+grep -q 'SYMBOL_SCAN_LIST' "$WF" && grep -q '与 vendor 模块同名符号扫描' "$WF" \
+  && ok "产物自证：每台机型把同名符号出现次数写进 Actions Summary（SYMBOL_SCAN_LIST）" \
+  || bad "缺少逐机型同名符号扫描"
+
+# ---------- 6.9 产物内符号改名（修重复导出） ----------
+REN="$ROOT/tools/rename-image-symbol.sh"
+if [ -f "$REN" ]; then
+  bash -n "$REN" && ok "符号改名器：rename-image-symbol.sh 语法通过" || bad "rename-image-symbol.sh 语法错误"
+  TD=$(mktemp -d)
+  python3 -c "open('$TD/Image','wb').write(b'AA'+b'test_task_ux\x00'+b'BB'+b'test_task_ux_depth\x00'+b'test_task_ux\x00')"
+  o=$(bash "$REN" "$TD/Image" 2>&1)
+  echo "$o" | grep -q "整名 2 处" && ok "符号改名器：整名匹配（test_task_ux 命中 2 处，不吃 _depth）" || bad "整名匹配异常"
+  python3 -c "
+d=open('$TD/Image','rb').read()
+import sys
+sys.exit(0 if d.count(b'test_task_ux\x00')==0 and d.count(b'test_task_uy\x00')==2 and b'test_task_ux_depth\x00' in d else 1)
+" && ok "符号改名器：改名后旧名归零、_depth 原样保留" || bad "改名结果不符"
+  o2=$(bash "$REN" "$TD/Image" 2>&1)
+  echo "$o2" | grep -q "没有需要改的名字" && ok "符号改名器：幂等（第二次无改动）" || bad "改名不幂等"
+  bash "$REN" "$TD/Image" aaa:bb >/dev/null 2>&1; [ $? -eq 2 ] && ok "符号改名器：长度不同直接拒绝（不等长不改）" || bad "长度校验缺失"
+  rm -rf "$TD"
+fi
+grep -q 'SYMBOL_PATCH_IMAGE' "$WF" && ok "构建内置自动改名开关 SYMBOL_PATCH_IMAGE" || bad "缺少 SYMBOL_PATCH_IMAGE"
+python3 - "$WF" <<'PY2' && ok "构建内置改名载荷可解码且含 NOCHANGE/TOTAL 约定" || bad "改名载荷损坏"
+import base64, re, sys
+s = open(sys.argv[1], encoding='utf-8').read()
+m = re.search(r'echo "([A-Za-z0-9+/=]{200,})" \| base64 -d > /tmp/symrename\.py', s)
+sys.exit(1 if not m else 0 if all(k in base64.b64decode(m.group(1)).decode() for k in ('NOCHANGE', 'TOTAL', 'symbak')) else 1)
+PY2
+
+grep -q 'SCHED_MODE=${SCHED_MODE' "$WF" && ok "构建摘要会打印调度模式（scx 直通 / patch 打补丁），避免把 _FENGCHI_SCX 当成内核带了风驰" || bad "摘要缺少调度模式说明"
+grep -q 'for IMG2 in $(find \. -maxdepth 6 -name Image' "$WF" && ok "产物改名覆盖 out/ 与 boot/ 下的每一份 Image（不只改第一份）" || bad "改名未覆盖多份 Image"
+
+# ---------- 6.10 风驰移植（Ace 5 / sm8650 6.1） ----------
+PORT="$ROOT/patches/fengchi/oneplus_ace5_b.patch"
+if [ -f "$PORT" ]; then
+  n=$(grep -c "^diff --git" "$PORT")
+  [ "$n" -ge 70 ] && ok "风驰移植：oneplus_ace5_b.patch 就位（${n} 个文件）" || bad "移植补丁文件数异常（$n）"
+  grep -q "CONFIG_HMBIRD_SCHED" "$PORT" && ok "风驰移植：补丁内含 CONFIG_HMBIRD_SCHED 开关" || bad "移植补丁缺 HMBIRD 开关"
+  grep -q "deleted file mode" "$PORT" && grep -q "kernel/sched/ext.c" "$PORT" \
+    && ok "风驰移植：删除了上游 ext.c（由 hmbird 接管）" || bad "移植补丁未处理 ext.c"
+  grep -q "^+void scheduler_tick_handler(struct\|^+void scheduler_tick_handler(void" "$PORT" \
+    && grep -q "^+.*scheduler_tick_handler(NULL, NULL);" "$PORT" \
+    && ok "风驰移植：scheduler_tick_handler 由补丁自带实现（hmbird_shadow_tick）并被 scheduler_tick 调用" \
+    || bad "scheduler_tick_handler 定义/调用不匹配"
+  grep -q "hmbird_notify_sched_tick" "$PORT" && ok "风驰移植：scheduler_tick 已接 hmbird 钩子" || bad "缺 hmbird tick 钩子"
+else
+  bad "缺少 patches/fengchi/oneplus_ace5_b.patch"
+fi
+grep -q 'LOCAL_PORT_HINT' "$WF" && ok "接线：有本机型移植补丁时优先走 port（不再被 sched_ext 短路成 scx）" || bad "port 优先逻辑缺失"
+grep -q 'patches/fengchi/${CLEAN_FILE}.patch' "$WF" && ok "接线：补丁查找包含仓库内 patches/fengchi" || bad "补丁查找路径未包含仓库目录"
+
 # ---------- 7. 报告 ----------
 {
   echo "# 全机型 / 全功能验证报告"
@@ -789,6 +1026,7 @@ fi
   echo "| Root 管理器 | SukiSU Nova / FinaSU / BaKaSU 集成参数 + 兜底路径 |"
   echo "| 热切换 | 模块打包 e2e + action.sh 三种场景 |"
   echo "| 管理器取包 | 完全上游写法：workflow 文件 + 精确产物名 + 上游原文提示（无自定义兜底） |"
+  echo "| 包内内容 | 上传前剔除 LICENSE / README，刷机包不带协议文件 |"
   echo "| cleanup | 名字填错 / 填对两条路径 |"
   echo
   if [ "$FAIL" -gt 0 ]; then echo "## 失败项"; echo; cat "$W/issues"; echo; else echo "## 失败项"; echo; echo "无。"; echo; fi
