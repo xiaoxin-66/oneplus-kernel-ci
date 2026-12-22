@@ -2129,9 +2129,14 @@ jobs:
             [ -n "$old" ] && [ -n "$new" ] || continue
           for base in kernel_workspace/kernel_platform/common kernel_workspace/kernel_platform/"$KERNEL_REPOS"; do
               [ -d "$base" ] || continue
-              files=$(grep -rlE --include='*.c' --include='*.h' \
-                        "EXPORT_SYMBOL(_GPL)?[[:space:]]*\([[:space:]]*${old}[[:space:]]*\)" "$base" 2>/dev/null | head -20 || true)
-              [ -n "$files" ] || continue
+              # 先定位「谁导出它」，再把所有引用它的文件一起改名
+              # （Ace 5 的实例：block/blk-mq.c 里 EXPORT_SYMBOL_GPL(test_task_ux)，
+              #   调用方在 block/blk-core.c、fs/f2fs/checkpoint.c、include/linux/blk-mq.h，
+              #   只改导出那一个文件会直接编不过）
+              decl=$(grep -rlE --include='*.c' --include='*.h' \
+                        "EXPORT_SYMBOL(_GPL)?[[:space:]]*\([[:space:]]*${old}[[:space:]]*\)" "$base" 2>/dev/null | head -1 || true)
+              [ -n "$decl" ] || continue
+              files=$(grep -rlE --include='*.c' --include='*.h' "\b${old}\b" "$base" 2>/dev/null | head -40 || true)
               for f in $files; do
                 echo "改名：$old → $new  in ${f#$base/}"
                 sed -i -E "s/([^A-Za-z0-9_])${old}([^A-Za-z0-9_])/\1${new}\2/g; s/\b${old}\b/${new}/g" "$f"
