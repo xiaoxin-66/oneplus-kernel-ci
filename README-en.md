@@ -143,14 +143,6 @@ The `Run workflow` form is static — GitHub cannot hide inputs per device. The 
 
 The Fengchi driver only exists for **`sm8750` (Snapdragon 8 Elite, incl. Ace 5 Pro), `mt6991` (Dimensity 9400) and `sm8735`** — it is hidden everywhere else.
 
-## Credits and disclaimer
-
-A full replica of the upstream implementation, rebranded for HuiMiao. Upstream copyright and credits are listed in `CREDITS.md` (the `LICENSE` file keeps the original copyright line, as the license requires): workflow renamed to `build.yml`, display name `Kernel Build Action`, flash text and manager tag replaced. Core build logic is unchanged.
-
-Upstream projects involved (names only): SukiSU Nova, SUSFS, KernelSU / KernelSU-Next, AnyKernel3, BBRv3, ntsync, HMBIRD, DroidSpaces, Re-Kernel, NoMount, ZRAM add-on module, KPM / KPN tooling.
-
-Building and flashing kernels carries risk; back up first and proceed at your own risk. Builds are for personal use only.
-
 ---
 
 HuiMiao / 灰渺　QQ channel: HX00000OvO　TG channel: @OnePlusXingQiu (proxy required)

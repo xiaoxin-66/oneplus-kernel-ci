@@ -574,14 +574,6 @@ bash tools/verify.sh
 
 > 提示：全机型并发跑时 repo 缓存总上限 10G 会被多台机型轮换驱逐，这时可以把 `BUILD_NOCACHE` 勾上（每台都全新编译，但不会互相抢缓存）。
 
-## 十三、免责声明与致谢
-
-本项目是对上游开源实现的完整复刻与改造，**上游版权与作者署名集中在 `CREDITS.md`**（`LICENSE` 保留上游原始版权声明，属许可要求）：工作流改名 `build.yml`、显示名 `Kernel Build Action`、刷入文案与管理器标识换成 HuiMiao 品牌，核心构建逻辑未改。
-
-涉及的上游项目与作者明细见 `CREDITS.md`：构建脚本与补丁集（Action-Build）、刷机模板（AnyKernel3，原作者 osm0sis）、风驰补丁、LZ4 脚本、清单附录，以及 SukiSU Nova、SUSFS、KernelSU / KernelSU-Next、BBRv3、ntsync、DroidSpaces、Re-Kernel、NoMount、ZRAM 附加模块、KPM / KPN 工具。刷入脚本里的原作者署名行已在构建时删除，署名只保留在 `CREDITS.md`。
-
-内核构建与刷机存在风险，请自行备份、自行承担后果。构建产物仅供个人学习与自用，请遵守你所在地区法律法规与设备保修条款。
-
 ---
 
 制作人：HuiMiao / 灰渺　QQ 频道：HX00000OvO　TG 频道：@OnePlusXingQiu（需代理）
