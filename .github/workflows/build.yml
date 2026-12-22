@@ -2384,7 +2384,27 @@ jobs:
           fi
 
           make O=out "${MAKE_ARGS[@]}" olddefconfig --no-print-directory
-          make -j"$(( $(nproc --all) + 2 ))" O=out "${MAKE_ARGS[@]}"
+          # 编译日志落盘：失败时把真正的 error: 抓出来。不然 Annotation 里只剩最后一屏的
+          # 「Makefile:2080: . Error 2」——那是顶层 make 的通用报错，看不出是哪个文件挂了。
+          KLOG="$GITHUB_WORKSPACE/kernel_workspace/build_kernel.log"
+          set -o pipefail
+          if ! make -j"$(( $(nproc --all) + 2 ))" O=out "${MAKE_ARGS[@]}" --output-sync=target 2>&1 | tee "$KLOG"; then
+            echo "::error title=编译失败::下面是真正的 error: 行（完整日志：kernel_workspace/build_kernel.log）"
+            grep -n -i -m 30 -E "error:|错误：" "$KLOG" | head -30 | while IFS= read -r l; do
+              echo "::error::${l}"
+            done
+            {
+              echo "### 编译错误（前 30 条）"
+              echo '```'
+              grep -n -i -m 30 -E "error:|错误：" "$KLOG" | head -30 || echo "没抓到 error: 行，看最后 40 行"
+              echo '```'
+              echo "### 日志最后 40 行"
+              echo '```'
+              tail -40 "$KLOG"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
           ccache -s
 
       - name: Fallback to Build Kernel
