@@ -6,6 +6,8 @@
 set -e
 
 COUNT="${COUNT:-0}"
+# 本地/无 RUNNER_TEMP 环境下也要有个可写目录
+export RUNNER_TEMP="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
 
 wf_id() {
   gh api --paginate "repos/$REPO/actions/workflows?per_page=100" --jq '.workflows[] | [.id, .name] | @tsv' | awk -F'\t' -v n="$1" '$2==n{id=$1} END{print id}'
@@ -16,6 +18,9 @@ require_wf_id() {
   id=$(wf_id "$1")
   if [ -z "$id" ]; then
     echo "❌ 找不到工作流: $1" >&2
+    echo "   本仓库当前的工作流名称如下，请按名字原样填 workflow_name：" >&2
+    gh api --paginate "repos/$REPO/actions/workflows?per_page=100" \
+      --jq '.workflows[] | "   - \(.name)"' >&2 2>/dev/null || echo "   （无法列出，请检查 GH_TOKEN 权限）" >&2
     exit 1
   fi
   echo "$id"
