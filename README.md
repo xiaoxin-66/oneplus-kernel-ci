@@ -22,17 +22,19 @@
 
 ## 二、参数说明
 
-`Run workflow` 表单共 25 个输入（已到 GitHub 的硬上限），全部有默认值，熟悉后按需改。
+`Run workflow` 表单共 25 个输入（已到 GitHub 硬上限），全部有默认值，熟悉后按需改。
 
 ### 机型与版本标识
 
 | 参数 | 类型 | 默认 | 说明 |
 |---|---|---|---|
-| `FILE` | 下拉 | `oneplus_15` | 机型配置，57 个选项覆盖一加手机与平板全系（Nord / Ace / 数字旗舰 / Pad） |
+| `BUILD_ALL` | 复选框 | `false` | 一键编译全部机型。勾上后忽略下面的 `FILE`，直接把 57 台全部丢进矩阵并行构建，每台自动跳过自己不支持的功能 |
+| `FILE` | 下拉 | `oneplus_15` | 机型配置，57 个选项覆盖一加手机与平板全系（Nord / Ace / 数字旗舰 / Pad）。`BUILD_ALL=true` 时忽略 |
 | `SUFFIX` | 文本 | 空 | 自定义内核后缀。留空自动生成随机伪官方后缀，填 `-1` 关闭后缀 |
 | `RESUBLEVEL` | 文本 | 空 | 自定义内核 SUBLEVEL 等级欺骗 |
 | `BUILD_TIME` | 文本 | `Wed Jul 15 11:18:49 UTC 2026` | 自定义构建时间。填 `F` 使用当前 UTC 时间，填 `-1` 关闭 |
-| `KSU_META` | 文本 | `main/builtin/HuiMiao/` | 管理器内核标识，四段格式：`分支名/内置分支名/版本标识/回退提交`，前两段必填 |
+| `SU_MANAGER` | 下拉 | `SukiSU Nova` | Root 管理器内核层五选一：`SukiSU Nova` / `FinaSU` / `BaKaSU` / `KernelSU` / `KernelSU-Next`。详见第六节 |
+| `KSU_META` | 文本 | `main/builtin/HuiMiao/` | 管理器内核标识，四段格式：`分支名/内置分支名/版本标识/回退提交`。**前两段可以填 `auto`**（或 `-`、留空），由工作流自动识别真实分支并写回环境变量与版本串 |
 
 ### Root 与内核模块
 
@@ -63,7 +65,7 @@
 | 参数 | 类型 | 默认 | 说明 |
 |---|---|---|---|
 | `FAST_BUILD` | 布尔 | 开 | 极速构建。失败会自动回落到官方脚本重试 |
-| `DYNAMIC_REPO` | 文本 | `Numbersf` | 动态清单仓库所有者（OnePlusOSS 里没有的机型走这里） |
+| ~~`DYNAMIC_REPO`~~ | — | 已固定 `auto` | 该输入已移除，动态清单仓库 owner 自动跟随附录仓库，表单不再出现上游账号名 |
 | `SPACE_NOCLEAN` | 布尔 | 关 | 停用工作区空间清扫（排查问题时可开） |
 | `BUILD_NOCACHE` | 布尔 | 关 | 本次不读也不写缓存（缓存疑似污染时用） |
 
@@ -71,8 +73,7 @@
 
 | 参数 | 类型 | 默认 | 说明 |
 |---|---|---|---|
-| `HOT_SWITCH` | 下拉 | `on` | 额外产出一个「内核热切换」模块，装进管理器后点「执行」就能换内核，不用重刷 zip。详见下文第七节 |
-| `AEC5_FENGCHI` | 下拉 | `off` | 风驰内核：`off` 关闭、`pro` = Ace 5 Pro 原版、`ace5` = Ace 5 移植版。详见第七节 |
+| `HOT_SWITCH` | 下拉 | `on` | 额外产出一个「内核热切换」模块，装进管理器后点「执行」就能换内核，不用重刷 zip。详见第六节 |
 
 ---
 
@@ -92,6 +93,31 @@
 - 结束横幅：`刷 入 完 成` + `制作人: HuiMiao / 灰渺` + `请重启设备，首次开机会耗时较长。` + `如卡开机，请回刷原厂 boot 恢复。`
 
 Magisk 检测、SUSFS 模块安装、音量键选择等交互逻辑保持原样，没有改动。
+
+### 随包模块（一次刷入全搞定）
+
+刷机包里现在自带 `modules/` 目录，**单独模块不用再去单独下载安装**：
+
+| 包内文件 | 什么时候会有 | 刷入行为 |
+|---|---|---|
+| `modules/hotswitch.zip` | `HOT_SWITCH=on`（默认） | **强制安装，不询问、不可跳过**（装了才有热切换功能） |
+| `modules/zram-<算法>.zip` | `ZRAM` 第一段填 `1` | 询问一次，音量上跳过 / 音量下安装 |
+
+刷入流程：
+
+1. 刷完内核 → **自动装热切换模块**（不弹任何选项）。装不上时会提示，并自动把这个 zip 复制到 `/sdcard/Download/`（找不到可写目录就复制到 `/tmp/`），开机后在管理器里点一下即可。
+2. 如果包内还有 ZRAM 等可选模块，再问一次：
+
+```
+音量上键：跳过安装（内核照常刷入）
+音量下键：安装这些模块
+```
+
+安装器识别顺序：`ksud`（`/data/adb/ksud` → `/data/adb/ksu/bin/ksud` → `/data/adb/sukisu/ksud`），都没有则回落 `magisk --install-module`。
+
+`SUSFS 模块`（`ksu_module_susfs_*.zip`）仍走原来的独立询问逻辑，和随包模块互不影响。单独的 `SWITCH` / `ZRAM` 产物依旧会单独上传，想事后补装也行。
+
+
 
 ### ZRAM 模块包
 
@@ -140,7 +166,7 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 
 ## 五、注意事项
 
-**表单最多 25 个输入。** GitHub 对 `workflow_dispatch` 的输入数量有硬上限 25，超过整个工作流会判为无效、连 job 都不会启动。现在已经用满 25 个（含 `HOT_SWITCH`、`AEC5_FENGCHI`），再加任何输入都会让整个工作流失效，新功能只能合并进现有参数。
+**表单最多 25 个输入。** GitHub 对 `workflow_dispatch` 的输入数量有硬上限 25，超过整个工作流会判为无效、连 job 都不会启动。现在已经用满 25 个（含 `HOT_SWITCH`、`SU_MANAGER`），再加任何输入都会让整个工作流失效，新功能只能合并进现有参数。
 
 **Actions 权限要开写。** 仓库 `Settings → Actions → General → Workflow permissions` 选 **Read and write**，否则产物上传和发版会失败。
 
@@ -156,7 +182,60 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 
 ---
 
-## 六、内核热切换（HOT_SWITCH）
+### 上游依赖仓库（要换镜像只改这 6 行）
+
+构建过程会克隆几个上游仓库（刷机模板、风驰补丁、LZ4、清单附录、复刻源脚本）。它们的地址全部集中在 `.github/workflows/build.yml` 的 `jobs.build.env` 里：
+
+| 变量 | 用途 |
+|---|---|
+| `UP_SRC_ACTIONBUILD` | 复刻源仓库：`scripts/`（defconfig 工具、SUSFS 兼容脚本）、`patches/` |
+| `UP_SRC_AK3` | 刷机模板：`anykernel.sh`、`tools/magiskboot`、SUSFS 模块安装 |
+| `UP_SRC_SCHED` | 风驰补丁（`mt6991` / `sm8735` / `sm8750` 三分支） |
+| `UP_SRC_LZ4` | LZ4 升级脚本 |
+| `UP_SRC_APPENDIX` | 清单附录仓库（`owner|repo`），`DYNAMIC_REPO=auto` 时也按它的 owner 走 |
+
+想全部换成自己的镜像，把这 6 行改成你的地址即可，其它代码不用动。`DYNAMIC_REPO` 默认 `auto`，表单上不再出现任何上游账号名。
+
+## 六、Root 管理器（五选一：SukiSU Nova / FinaSU / BaKaSU / KernelSU / KernelSU-Next）
+
+`SU_MANAGER` 决定把哪个 Root 管理器的内核层编进内核，一次只能选一个。
+
+| 管理器 | 仓库 | setup.sh 调用方式 | 版本文件 |
+|---|---|---|---|
+| `SukiSU Nova`（默认） | `SukiSU-Nova/SukiSU-Nova` | `setup.sh <内置分支>` | `kernel/kbuild-config/version.mk` |
+| `FinaSU` | `LyraVoid/FinaSU` | `setup.sh <内置分支>` | 同 Nova |
+| `BaKaSU` | `Baka-SU/BaKaSU` | 内置分支是 `builtin-new` 时**不带参数**（取最新 tag），否则传分支 | 布局不同，找不到就保留上游原串并提示 |
+| `KernelSU` | `tiann/KernelSU` | `setup.sh <内置分支>`（主分支 `main`） | 同 Nova |
+| `KernelSU-Next` | `KernelSU-Next/KernelSU-Next` | `setup.sh <内置分支>`（默认分支是 `dev`，`master` 也有） | 同 Nova |
+
+### 集成顺序（三级回落，不会因为一步失败就整包报废）
+
+1. **分支自动识别（先做）**：用 `git ls-remote` 把仓库的真实分支列表和默认分支拉下来，然后
+   - 管理器分支：填 `auto` / `-` / 留空 → 直接用仓库默认分支；填了但仓库里没有 → 打 warning 并自动回落到默认分支。
+   - 内置分支：填 `auto` / `-` / 留空 → 按 `builtin-new` → `builtin` → 管理器分支 的顺序挑第一个存在的；填了但不存在 → 回落到默认分支。
+   - 识别结果会写进 `KSU_MANAGER_BRANCH` / `KSU_BUILTIN_BRANCH` / `KSU_BRANCH_SOURCE` 三个环境变量，并写进 Job Summary 的表格，版本串里的 `@` 后面用的就是识别出来的内置分支。
+2. **官方 `kernel/setup.sh`**：按识别出的分支拉；万一拉不到，再按 `识别分支 → 仓库默认 → main → master → dev` 依次试。所以某个管理器把分支改了名（KernelSU-Next 是 `dev`、KernelSU 是 `main`、BaKaSU 有 `dev`）都不用手动改。
+3. **源码兜底**：setup.sh 全失败时，普通管理器 `git clone` 到 `KernelSU/` 再软链到 `drivers/kernelsu`；**BaKaSU 必须走 `git submodule add`**（它的 Kbuild 强制要求 submodule，直接拷贝会 abort）。
+4. **版本串品牌化**：找到管理器里的 `KSU_VERSION_FULL` 就写成 `v<tag>-<你的标识>@<内置分支>[<commit>]`；找不到就只给提示，不动上游文件。
+
+### 管理器 APK
+
+产物里的管理器安装包也是按 `SU_MANAGER` 自动取的：先找对应仓库的 CI artifact（`Manager` / `manager` / `app-release` / `apk` 几个名字都试），再退到 release 里的 APK。都取不到就跳过，只发内核，不影响刷入和开机。
+
+### 怎么换
+
+| 想要 | 怎么填 |
+|---|---|
+| SukiSU Nova（推荐） | `SU_MANAGER=SukiSU Nova`、`KSU_META=main/builtin/HuiMiao/` |
+| FinaSU | `SU_MANAGER=FinaSU`、`KSU_META` 的分支名改成 FinaSU 仓库里真实存在的分支 |
+| BaKaSU | `SU_MANAGER=BaKaSU`、内置分支填 `builtin-new` 即取最新 tag |
+| KernelSU（官方） | `SU_MANAGER=KernelSU`、分支一般填 `main` |
+| KernelSU-Next | `SU_MANAGER=KernelSU-Next`、分支填 `master`（稳定）或 `dev`（跟随默认分支） |
+| 不想管分支 | `KSU_META=auto/auto/HuiMiao/` —— 管理器和内置分支全自动识别 |
+
+内核热切换模块和五个管理器都兼容，装在哪个管理器里都能点「执行」。
+
+## 七、内核热切换（HOT_SWITCH）
 
 构建时会多产出一个**内核热切换模块**：装进管理器后，在模块页面点一下「执行」，就把这次构建的内核写进当前槽位的 `boot` 分区，重启即生效。不用重刷 zip、不用进 recovery、不用连电脑。
 
@@ -166,7 +245,7 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 
 1. **第一次必须先刷一次 AK3**（`.zip` 刷机包），把 boot 分区的 AVB 校验处理好；只装热切换模块、从没刷过 AK3 的机器不要直接用。
 2. 下载 `SWITCH` 包，在管理器「模块」页面安装。
-3. 安装完不要重启，直接在该模块上点「执行」（KernelSU / SukiSU Nova / F00KSU 的模块操作按钮）。
+3. 安装完不要重启，直接在该模块上点「执行」（SukiSU Nova / FinaSU / BaKaSU / KernelSU / KernelSU-Next / Magisk 的模块「执行」按钮）。
 4. 脚本会打印 `目标分区`、`已备份当前 boot`、`✅ 内核已切换：<版本>`。
 5. 手动重启生效。首次开机会比平时久。
 
@@ -196,57 +275,51 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 
 ---
 
-## 七、AEC5 风驰内核（AEC5_FENGCHI）
+### SELinux 上下文这块说明
 
-风驰（HMBIRD）驱动分两条路走：**Ace 5 Pro 用上游原版，Ace 5（非 Pro）用移植版**。
+结论：**刷入阶段不碰 SELinux，运行时只有一个点需要看。**
 
-| 取值 | 适用机型 | 风驰来源 | 产物标记 |
-|---|---|---|---|
-| `off` | 全部 | 不打风驰 | — |
-| `pro` | `oneplus_ace5_pro_b`（骁龙 8 Elite / sm8750） | 上游 `SCHED_PATCH` 的 `sm8750` 分支，原版补丁 `fengchi_oneplus_ace5_pro_b.patch` | `_FENGCHI` + `_AEC5Fengchi` |
-| `ace5` | `oneplus_ace5_b`（骁龙 8 Gen 3 / sm8650） | 上游没有该平台分支，**用 Ace 5 Pro 的原版补丁移植** | `_FENGCHI_PORT` + `_AEC5FengchiPort` |
+- **AK3 刷入（recovery 里）**：recovery 本身基本是 permissive，写 boot / 解包 / 重打包都不涉及 SELinux 上下文，不需要 `restorecon`。
+- **模块安装**：SUSFS 模块走 `ksud module install`，模块文件的上下文由管理器自己设置——这就是为什么我们不加任何 `chcon`。之前只认 `/data/adb/ksud` 一个路径，现在会依次回落 `/data/adb/ksud` → `/data/adb/ksu/bin/ksud` → `/data/adb/sukisu/ksud`，KernelSU / KernelSU-Next / SukiSU / FinaSU / BaKaSU 都能认到。
+- **热切换模块写 boot**：这一步在系统运行时做，是唯一可能被 SELinux 拦的地方（`avc: denied { write }`）。`action.sh` 现在会先打印 `getenforce` 结果和分区上下文，写失败时明确提示：换 Magisk 管理器执行，或临时 `setenforce 0` → 执行 → 立刻 `setenforce 1`。
+- **构建期自检**：改完刷入文案后会对 `anykernel.sh` 跑一次 `bash -n`，引号类/上下文类的改写错误会在构建阶段就报出来（`exit 30`），不会等到刷机才发现。
 
-### pro 模式（Ace 5 Pro，原版）
+## 八、Ace 5 风驰内核（自动识别，无需额外选项）
 
-| 参数 | 值 |
+风驰（HMBIRD）驱动只有一个开关：**`SCHED_HMBIRD` 勾上即可**。选什么机型、走原版还是移植，工作流自己判断，不再需要单独的选项。
+
+| 你选的机型 | 风驰来源 | 产物标记 |
+|---|---|---|
+| `oneplus_ace5_pro_b`（骁龙 8 Elite / sm8750） | 上游 `SCHED_PATCH` 的 `sm8750` 分支，原版补丁 `fengchi_oneplus_ace5_pro_b.patch` | `_FENGCHI` |
+| `oneplus_ace5_b`（骁龙 8 Gen 3 / sm8650） | 上游没有该平台分支，**自动用 Ace 5 Pro 的原版补丁移植** | `_AEC5FengchiPort` |
+| 13 / 13T / 13S / Pad 2 Pro / Pad 3 / Ace 6 / Ace 5 至尊 / Pad2 天玑 / Turbo 6 / Nord 6 | 各自的原版补丁 | `_FENGCHI` |
+| 其他机型 | 上游没有补丁，**不显示风驰、也不执行** | — |
+
+### 怎么用
+
+| 场景 | 参数 |
 |---|---|
-| `FILE` | `oneplus_ace5_pro_b` |
-| `AEC5_FENGCHI` | `pro` |
-| 其余 | `FAST_BUILD=on`、`KPM=KPM`、`HOT_SWITCH=on` 即可，`SCHED_HMBIRD` 留 `off` 也会强制开启 |
+| Ace 5 Pro 要风驰 | `FILE=oneplus_ace5_pro_b`、`SCHED_HMBIRD` 勾上 |
+| Ace 5（非 Pro）要风驰 | `FILE=oneplus_ace5_b`、`SCHED_HMBIRD` 勾上，工作流自动转移植 |
+| 不要风驰 | `SCHED_HMBIRD` 不勾 |
 
-选错机型会直接 `exit 31`；CPU 不支持会 `exit 32`，不会硬打。
+行为说明：
 
-### ace5 模式（Ace 5，移植）
-
-| 参数 | 值 |
-|---|---|
-| `FILE` | `oneplus_ace5_b` |
-| `AEC5_FENGCHI` | `ace5` |
-| 其余 | 同上 |
-
-移植的查找顺序：
-
-1. **优先用仓库里的 `patches/fengchi/oneplus_ace5_b.patch`** —— 针对 Ace 5 源码手工调好的补丁，放进去就会被直接用。
-2. 没有的话，拉 `sm8750` 分支的 `fengchi_oneplus_ace5_pro_b.patch`，用 `patch -p1 -F 3 --forward` 做 fuzz 移植。
-3. 移植后**留有任何 `.rej` 就立即停止**，并列出 `.rej` 文件路径，绝不产出半残内核。
+- 机型不支持风驰时，即使勾了也不会执行，功能清单里也不会出现这一项。
+- Ace 5 的移植查找顺序：
+  1. **优先用仓库里的 `patches/fengchi/oneplus_ace5_b.patch`** —— 针对 Ace 5 源码手工调好的补丁，放进去就会被直接用。
+  2. 没有的话，拉 `sm8750` 分支的 `fengchi_oneplus_ace5_pro_b.patch`，用 `patch -p1 -F 3 --forward` 做 fuzz 移植。
+  3. 移植后**留有任何 `.rej` 就立即停止**，并列出 `.rej` 文件路径，绝不产出半残内核。
 
 看到「移植未收敛」时的处理：
 
-- 下载那次运行的日志，找到列出的 `.rej`：
-- 按 Ace 5 的源码结构把 reject 里的 hunk 改对（多数是行号漂移与相邻函数名不同，逻辑本身一致）；
-- 导出成 `fengchi_oneplus_ace5_b.patch`，放进仓库 `patches/fengchi/`，重跑同一套参数即可，之后就一直走「仓库内补丁」这条稳定路径。
+- 下载那次运行的日志，找到列出的 `.rej`。
+- 按 `.rej` 里的上下文，对着 Ace 5 的源码把冲突段落手工改好，导出成 `patches/fengchi/oneplus_ace5_b.patch` 提交进仓库。
+- 下次构建就会直接用它，不再 fuzz。
 
-命名规则：`patches/fengchi/fengchi_<FILE>.patch`，`<FILE>` 就是表单里选的机型值（`_bak` 会自动去掉）。
+## 九、向下兼容低版本内核（5.10 / 5.15）
 
-### 注意
-
-`pro` 和 `ace5` 互斥且机型必须对得上：`pro` 只认 `ace5_pro`，`ace5` 只认非 Pro 的 `ace5`，填错直接报错退出，不会把 Pro 的补丁套到普通版上跑。
-
----
-
-## 八、向下兼容低版本内核（5.10 / 5.15）
-
-低版本内核刷入后不开机，绝大多数不是编译器问题，而是这几类改动把老内核弄坏了。工作流现在会自动识别并规避，不需要新参数（表单已经顶到 25 个上限）。
+低版本内核刷入后不开机，绝大多数不是编译器问题，而是这几类改动把老内核弄坏了。工作流现在会自动识别并规避，不需要新参数（表单已用到 24 个，接近硬上限）。
 
 ### 自动兼容（`LEGACY_COMPAT`，内核主版本 < 6.1 时自动开启）
 
@@ -276,7 +349,7 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 
 ---
 
-## 九、按机型的功能支持（只显示支持的）
+## 十、按机型的功能支持（只显示支持的）
 
 GitHub 的 `Run workflow` 表单是静态的，没法按机型动态隐藏输入框。所以「只显示支持的功能」发生在构建时：
 
@@ -298,7 +371,7 @@ BBRv3 拥塞控制（`CCM`）、ZRAM 附加模块（`ZRAM`）、Unicode 绕过�
 
 ### 6.6 机型
 
-6.1 的全部，**外加风驰驱动（`SCHED_HMBIRD`，Ace 5 Pro 用 `AEC5_FENGCHI` 一键预设）**
+6.1 的全部，**外加风驰驱动（`SCHED_HMBIRD`，勾上即可；Ace 5 自动走移植）**
 
 ### 6.12 机型
 
@@ -306,9 +379,7 @@ Unicode 绕过、DroidSpaces、Re-Kernel、LZ4 升级、基带保护、NoMount�
 
 ### 风驰驱动的平台范围
 
-风驰驱动只看芯片平台，只有这三条会显示：**`sm8750`（骁龙 8 Elite，含 Ace 5 Pro）、`mt6991`（天玑 9400）、`sm8735`**。其他平台的风驰驱动不会出现在功能清单里，也不会执行。
-
-例外：`AEC5_FENGCHI=ace5` 时，Ace 5（`sm8650`）会用移植版风驰，此时功能清单里显示的是「风驰驱动（Ace 5 移植版）」。
+风驰驱动按**机型**判定（上游是按机型给补丁文件的，不是按平台）：`sm8750` 的 Ace 5 Pro / 13 / 13T / 13S / Pad 2 Pro / Pad 3 / Ace 6、`mt6991` 的 Ace 5 至尊版 / Pad2 天玑版、`sm8735` 的 Turbo 6 / Nord 6 有原版补丁；**Ace 5（`sm8650`）自动走移植**。其余机型不显示风驰、也不会执行。
 
 ### 说明
 
@@ -330,9 +401,37 @@ bash tools/verify.sh
 
 注意：这只验证「流程和脚本」，不等于内核能编出来、更不等于能开机。真机结果只能靠实际跑一次构建 + 刷入确认。
 
-## 十、免责声明与致谢
+## 十二、一键全机型 + 编译加速
 
-本项目基于 MIT 许可的上游实现（`Numbersf/Action-Build`）完整复刻并改造：工作流改名 `build.yml`、显示名 `Kernel Build Action`、刷入文案与管理器标识换成 HuiMiao 品牌，核心构建逻辑未改。
+### 一键全机型（BUILD_ALL）
+
+工作流拆成两个 job：
+
+| job | 作用 |
+|---|---|
+| `plan`（Plan device matrix） | 算矩阵：`BUILD_ALL=false` → 只编 `FILE` 那一台；`BUILD_ALL=true` → 读 `devices.json` 的 57 台全部上 |
+| `build`（build） | `strategy.matrix` 每台一个独立 runner，`max-parallel: 8`，互不影响；一台失败不拖累其他（`fail-fast: false`） |
+
+- 全机型模式下每个 job 的名字只显示自己那台机型，产物名各带机型，不会互相覆盖。
+- 不支持的功能在 `Feature Compatibility Guard` 阶段就被判定跳过：Summary 里列出「⏭️ 已跳过」和具体原因，构建过程**不执行、不报错、不中断**。
+- 想少并发、省额度：把 `build.strategy.max-parallel` 从 `8` 改小（1–20，免费账户并发上限 20）。
+- 全机型一次跑完 = 57 个 runner 各拉一遍源码，耗时和额度都很大；想分批就把 `devices.json` 里不用的机型删掉（它就是下拉列表的完整清单）。
+
+### 编译加速（这次加的）
+
+| 位置 | 改动 | 效果 |
+|---|---|---|
+| `repo sync` | `-j$(nproc)` → `-j$((nproc*2))` | 下载阶段并行翻倍，4 核机器用 8 线程拉源码 |
+| `make` | `-j$(nproc --all)` → `-j$((nproc+2))` | 4 核跑 6 个 job，IO 等待有活可干，整体通常快 10–25% |
+| ccache | 加 `CCACHE_COMPRESS/COMPRESSLEVEL=1`、`CCACHE_SLOPPINESS`、`CCACHE_BASEDIR`、上限 6G | 命中率更高、缓存体积更小，第二次构建明显更快 |
+| ThinLTO 缓存 | `cache_size_bytes=3g` → `5g` | LTO 复用更多中间产物 |
+| 已有 | `FAST_BUILD`（默认开）、ccache 分机型缓存、ThinLTO 缓存、APT 缓存 | 保持 |
+
+> 提示：全机型并发跑时 repo 缓存总上限 10G 会被多台机型轮换驱逐，这时可以把 `BUILD_NOCACHE` 勾上（每台都全新编译，但不会互相抢缓存）。
+
+## 十三、免责声明与致谢
+
+本项目基于 MIT 许可的上游开源实现完整复刻并改造：工作流改名 `build.yml`、显示名 `Kernel Build Action`、刷入文案与管理器标识换成 HuiMiao 品牌，核心构建逻辑未改。
 
 涉及的上游项目与作者（按项目名记录，不附外链）：SukiSU Nova、SUSFS、KernelSU / KernelSU-Next、AnyKernel3、BBRv3、ntsync、HMBIRD 风驰驱动、DroidSpaces、Re-Kernel、NoMount、ZRAM 附加模块、KPM / KPN 工具。
 

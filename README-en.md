@@ -59,7 +59,7 @@ No local toolchain needed. Pick a device on the GitHub Actions page, press Run, 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
 | `FAST_BUILD` | boolean | on | Fast build; falls back to the official script if it fails |
-| `DYNAMIC_REPO` | string | `Numbersf` | Manifest repo owner for devices missing from OnePlusOSS |
+| `DYNAMIC_REPO` | string | `auto` | Manifest repo owner (`auto` follows the appendix repo owner) |
 | `SPACE_NOCLEAN` | boolean | off | Skip workspace cleanup (for debugging) |
 | `BUILD_NOCACHE` | boolean | off | Ignore and skip caches for this run |
 
@@ -145,7 +145,7 @@ The Fengchi driver only exists for **`sm8750` (Snapdragon 8 Elite, incl. Ace 5 P
 
 ## Credits and disclaimer
 
-A full replica of the MIT-licensed `Numbersf/Action-Build`, rebranded for HuiMiao: workflow renamed to `build.yml`, display name `Kernel Build Action`, flash text and manager tag replaced. Core build logic is unchanged.
+A full replica of the MIT-licensed upstream implementation, rebranded for HuiMiao: workflow renamed to `build.yml`, display name `Kernel Build Action`, flash text and manager tag replaced. Core build logic is unchanged.
 
 Upstream projects involved (names only): SukiSU Nova, SUSFS, KernelSU / KernelSU-Next, AnyKernel3, BBRv3, ntsync, HMBIRD, DroidSpaces, Re-Kernel, NoMount, ZRAM add-on module, KPM / KPN tooling.
 
