@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # 内核热切换 · HuiMiao / 灰渺
-# 在管理器（SukiSU Nova / KernelSU / F00KSU 等）的模块页面点「执行」，
+# 在管理器（SukiSU Nova / FinaSU / BaKaSU / KernelSU / Magisk）的模块页面点「执行」，
 # 就会把本模块内置的内核镜像写进当前槽位的 boot 分区，无需重刷任何 zip。
 #
 # 前提：
@@ -51,6 +51,11 @@ if [ -z "$BLOCK" ]; then
 fi
 log "目标分区：$BLOCK（槽位：${SLOT:-A-only}）"
 
+# ---------- SELinux 上下文检查（Enforcing 下写 block 设备可能被 avc 拦） ----------
+ENF=$(getenforce 2>/dev/null || echo Unknown)
+CTX=$(ls -Z "$BLOCK" 2>/dev/null | awk '{$1=$1} {print $1}' || true)
+log "SELinux：$ENF；分区上下文：${CTX:-读不到}"
+
 # ---------- 2. 首次运行时备份当前 boot ----------
 if [ ! -f "$TMP/boot-orig.img" ]; then
   if dd if="$BLOCK" of="$TMP/boot-orig.img" bs=1048576 2>/dev/null; then
@@ -64,6 +69,7 @@ fi
 rm -f boot.img new-boot.img kernel ramdisk.cpio* dtb extra* second kernel_dtb
 if ! dd if="$BLOCK" of="$TMP/boot.img" 2>/dev/null; then
   log "❌ 读取 boot 分区失败，已停止（没有做任何写入）"
+  [ "$ENF" = "Enforcing" ] && log "   SELinux 处于 Enforcing，可能是 avc 拦截：换 Magisk 管理器执行，或临时 setenforce 0 后再试"
   exit 1
 fi
 
@@ -91,8 +97,14 @@ if [ "$PARTSZ" -gt 0 ] && [ "$NEWSZ" -gt "$PARTSZ" ]; then
 fi
 
 # ---------- 6. 写回分区 ----------
-if ! dd if="$TMP/new-boot.img" of="$BLOCK" 2>/dev/null; then
-  log "❌ 写入 boot 分区失败"
+if ! dd if="$TMP/new-boot.img" of="$BLOCK" 2>/tmp/hui_dd.err; then
+  ERR=$(cat /tmp/hui_dd.err 2>/dev/null)
+  log "❌ 写入 boot 分区失败${ERR:+：$ERR}"
+  if [ "$ENF" = "Enforcing" ]; then
+    log "   当前 SELinux 是 Enforcing，很可能是域权限拦截（avc denial）。两种办法："
+    log "   1) 换到 Magisk 管理器里点「执行」（magisk 域一般可写块设备）；"
+    log "   2) 临时 setenforce 0 → 再点执行 → 结束立刻 setenforce 1 恢复。"
+  fi
   exit 1
 fi
 sync
