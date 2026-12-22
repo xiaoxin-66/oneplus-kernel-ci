@@ -245,6 +245,30 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 - 内核层同理：`curl -LSs "https://raw.githubusercontent.com/<repo>/${KSU_MANAGER_BRANCH}/kernel/setup.sh" | bash -s "$KSU_BUILTIN_BRANCH"`（KernelSU / KernelSU-Next 的 URL 带上游那个 `refs/heads/`），`KSUVER` = 该仓库 `git rev-list --count` + 固定偏移（Nova 30996 / BaKaSU 30700 / 其余 30000）。
 - 关于版本：编进内核的 `KSUVER` 和包里 apk 的名字都由各自上游算出来，不再做额外比对（上游怎么做就怎么做）；如果两边不同步，日志里能看到实际取到的包名和 `KSUVER`，自行判断。
 
+### 内核版本串（vermagic）对不上就不开机
+
+内核的 release 串是**整串**参与 vermagic 比对的，不只是 `6.1.141` 这个数字：
+
+```
+6.1.141-android14-0-o-g9e10265f1fc42c     ← 原厂（设置 → 关于手机 → 内核版本）
+6.1.141-android14-3-o-g0a1b2c3d4e5f6-HuiMiao  ← 自己编的，比上面的多/少了字符
+```
+
+后三位 hash、带不带 `-HuiMiao`、随机后缀是几位，**任何一位不同，`vendor_dlkm` 里的 .ko 就全部加载失败**，表现是卡第一屏、闪一下自动重启。实测：一加 Ace 5 `16.0.7.200` 的原厂串是 `6.1.141-android14-0-o-g9e10265f1fc42c`，sublevel 与 OSS 源码一致，问题全在后缀。
+
+两条修法，建议**先用第一条**：
+
+1. **构建时对齐（干净、零风险）**：表单里 `SUFFIX` 直接贴原厂整段，例如
+   `android14-0-o-g9e10265f1fc42c`（就是"关于手机 → 内核版本"里 `6.1.141-` 之后的部分）。
+   填以 `android` 开头的值时会走**整段模式**，不再拼 `KANDROID_VERSION`，编出来的串与原厂逐字相同。
+   **不要**留空（留空会生成随机伪官方后缀，位数和 hash 都不可能跟原厂一样，必炸）。
+2. **安装时对齐（兜底）**：`KVER_PATCH=1`（默认）时，AK3 会解出原机内核的整串，与包内 `Image` 的整串比对：
+   - 完全一致 → 直接刷；
+   - 长度相同、只有 hash 不同 → `magiskboot hexpatch` 把整串（`Linux version` 与 vermagic 两处）等长替换成本机的；
+   - 长度不同（例如带 `-HuiMiao`、随机后缀位数不对）→ 无法等长改写，**默认告警后继续刷**（2026-12-22 实测：Ace 5 用与 Stock 不同串的包能正常开机，说明 vendor 模块并不逐字校验 vermagic）；要严格拦截则把 `KVER_STRICT` 设成 `1`，那时会中止不写 boot。
+
+改完后刷入界面会打印三行：`包内内核版本 / 本机内核版本 / 已改写为`，刷之前就能确认。
+
 ### 6.12（Android 16 / Kleaf）能不能编
 
 能，但走的是 bazel 而不是 make：
@@ -392,44 +416,29 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 - **热切换模块写 boot**：这一步在系统运行时做，是唯一可能被 SELinux 拦的地方（`avc: denied { write }`）。`action.sh` 现在会先打印 `getenforce` 结果和分区上下文，写失败时明确提示：换 Magisk 管理器执行，或临时 `setenforce 0` → 执行 → 立刻 `setenforce 1`。
 - **构建期自检**：改完刷入文案后会对 `anykernel.sh` 跑一次 `bash -n`，引号类/上下文类的改写错误会在构建阶段就报出来（`exit 30`），不会等到刷机才发现。
 
-## 八、Ace 5 风驰内核（自动识别，无需额外选项）
+## 八、Ace 5 风驰内核（移植路径，不再走 scx 直通）
 
-风驰（HMBIRD）驱动只有一个开关：**`SCHED_HMBIRD` 勾上即可**。选什么机型、走原版还是移植，工作流自己判断，不再需要单独的选项。
+风驰（HMBIRD）只有一个开关：**`SCHED_HMBIRD` 勾上即可**，机型选什么、用哪份补丁由工作流自己判断。
+
+**已取消 scx 直通。** 原因很直接：scx 直通只是「内核提供 `sched_ext`、调度交给设备自带的 `oplus_bsp_sched_ext.ko`」，
+内核里**根本没有风驰代码**，但产物名会带 `_FENGCHI_SCX`，看着像有、实际没有。现在风驰一律真打补丁。
 
 | 你选的机型 | 风驰来源 | 产物标记 |
 |---|---|---|
-| `oneplus_ace5_pro_b`（骁龙 8 Elite / sm8750） | 上游 `SCHED_PATCH` 的 `sm8750` 分支，原版补丁 `fengchi_oneplus_ace5_pro_b.patch` | `_FENGCHI` |
-| `oneplus_ace5_b`（骁龙 8 Gen 3 / sm8650） | **两路自动选**：源码有 `sched_ext` → **scx 直通**（不打补丁，调度器用设备自带的 `oplus_bsp_sched_ext.ko`）；源码没有 → 回落用 Ace 5 Pro 原版补丁移植 | `_FENGCHI_SCX` / `_AEC5FengchiPort` |
-| 13 / 13T / 13S / Pad 2 Pro / Pad 3 / Ace 6 / Ace 5 至尊 / Pad2 天玑 / Turbo 6 / Nord 6 | 各自的原版补丁 | `_FENGCHI` |
+| `oneplus_ace5_b`（骁龙 8 Gen 3 / sm8650） | 仓库内 `patches/fengchi/oneplus_ace5_b.patch`（按 6.1.141 手工移植，基线 `fengchi_oneplus_13_global`）；没有该文件时用上游 `ace5_pro_b` 做 fuzz 移植 | `_FENGCHI_PORT` |
+| `oneplus_ace5_pro_b` 等上游有补丁的机型 | 上游 `SCHED_PATCH` 对应分支原版补丁 | `_FENGCHI` |
 | 其他机型 | 上游没有补丁，**不显示风驰、也不执行** | — |
 
+移植补丁必须「零 reject」：`patch -p1 -F 3` 打完后若有 `.rej` 直接 `exit 14`，不会产出半残内核。
+当前 `oneplus_ace5_b.patch` 在干净 6.1.141 源码上是 `-F 0`、0 reject（详见 `tools/fengchi-port-report.md`）。
 
-### Ace 5 的 scx 直通（推荐路径）
-
-一加官方在 `vendor_dlkm` 里就带了 `oplus_bsp_sched_ext.ko`（Ace 5 与真我 GT6 / GT Neo6 的该模块核心代码一致，属于同一套 scx 调度器），
-所以 **Ace 5 根本不需要改调度器源码**：内核只要有 `sched_ext`，开机后厂商模块加载上来就是官方风驰。
-
-构建时的行为：
-
-1. 守卫阶段检查源码里有没有 `config SCHED_CLASS_EXT`；
-2. 有 → `SCHED_MODE=scx`，**完全跳过风驰补丁**（不 fuzz、不改 sched 目录），只注入 `CONFIG_SCHED_CLASS_EXT` / `CONFIG_BPF_SYSCALL` / `CONFIG_BPF_JIT`；
-3. 没有 → `SCHED_MODE=port`，回到原来的「Ace 5 Pro 补丁移植」路径，任何 `.rej` 直接 `exit 14`。
-
-刷完在设备上验证（不重启也能先看前两条）：
+刷完在设备上验证风驰是否真的生效（`uag`/`schedulit` 那些是 cpufreq 调速器，跟风驰无关，别拿它判断）：
 
 ```bash
-ls -l /vendor_dlkm/lib/modules/oplus_bsp_sched_ext.ko   # 官方模块在不在
-lsmod | grep oplus_bsp_sched_ext                        # 有没有加载
-ls /sys/kernel/sched_ext/ 2>/dev/null                   # 有 scx 的话这里能看到调度器
-dmesg | grep -iE "sched_ext|scx" | tail -20             # 加载/报错信息
+cat /sys/kernel/debug/sched_ext/root/ops 2>/dev/null   # 有 hmbird 一类字样说明 scx/hmbird 在跑
+dmesg | grep -iE "hmbird|sched_ext|duplicate symbol" | tail -20
+cat /proc/kallsyms | grep -c hmbird                    # 内核里有没有 hmbird 符号
 ```
-
-`lsmod` 有、`/sys/kernel/sched_ext/` 有内容，就算风驰生效；`dmesg` 里出现符号缺失（`Unknown symbol`）说明 ABI 不匹配，把 `SUFFIX` 清空（不改内核版本串）重编。
-
-### 关于「移植到其他 8G3 机型」
-
-理论上可行（同一套 scx 代码），但那是**逆向 + 真机验证**的活：需要目标机 `/vendor_dlkm/lib/modules/oplus_bsp_sched_ext.ko` 和 `/proc/kallsyms` 才能对齐符号。
-本流水线只负责「构建出带 sched_ext 的内核 + 把模块打进包里」，不做逆向；真要扩到别的机型，把这两个文件给我，我再按机型加白名单。
 
 ### 怎么用
 
