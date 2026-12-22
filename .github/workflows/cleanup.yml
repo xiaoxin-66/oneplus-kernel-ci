@@ -7,11 +7,10 @@ on:
         type: choice
         description: '清理的工作流名称'
         required: true
-        default: 'Build All OnePlus Kernels'
+        default: 'Kernel Build Action'
         options:
-          - Build All OnePlus Kernels
-          - Build TEST
-          - Build TEST2
+          - Kernel Build Action
+          - Workflow and Cache Cleanup — Faster
       cache_mode:
         type: choice
         description: '缓存清理类型'
