@@ -462,12 +462,12 @@ B=$(_mm_case KEY_VOLUMEUP);   B_N=$(echo "$B"|head -1); B_H=$(echo "$B"|tail -1)
 [ "$EM" -eq 0 ] && ok "随包模块：热切换强制安装（音量上跳过可选模块也照装），ZRAM 等按音量键可选，ksud→magisk 兜底"
 
 # ---------- 5f. 上游名的出现范围（删除 or 署名） ----------
-ALLOWED="./CREDITS.md ./LICENSE ./.github/workflows/build.yml ./tools/verify.sh"
+ALLOWED="./LICENSE ./.github/workflows/build.yml ./tools/verify.sh"
 BAD_FILES=""
 for f in $(grep -rl "Numbersf" --exclude-dir=.git . 2>/dev/null); do
   case " $ALLOWED " in *" $f "*) ;; *) BAD_FILES="$BAD_FILES $f";; esac
 done
-[ -z "$BAD_FILES" ] && ok "上游名只出现在署名（CREDITS.md）/ 许可（LICENSE）/ 依赖声明（build.yml）/ 自检串里，其它文件已清空" || bad "这些文件仍带上游名且未署名：$BAD_FILES"
+[ -z "$BAD_FILES" ] && ok "上游名只出现在许可（LICENSE）/ 依赖声明（build.yml）/ 自检串里，其它文件已清空" || bad "这些文件仍带上游名且未署名：$BAD_FILES"
 
 
 # ---------- 5g. ccache 环境变量合法性（踩过 CCACHE_NODIRECT="false" 的坑） ----------
@@ -1022,11 +1022,59 @@ else
 fi
 grep -q 'LOCAL_PORT_HINT' "$WF" && ok "接线：有本机型移植补丁时优先走 port（不再被 sched_ext 短路成 scx）" || bad "port 优先逻辑缺失"
 grep -q 'patches/fengchi/${CLEAN_FILE}.patch' "$WF" && ok "接线：补丁查找包含仓库内 patches/fengchi" || bad "补丁查找路径未包含仓库目录"
+# 补丁里的 msm_drv.c 那段：早期版本用了未定义的 ev_thread（6.6 的变量名），6.1 树里直接编不过
+if grep -q 'ev_thread' "$PORT"; then
+  bad "移植补丁 msm_drv.c 仍在用未定义的 ev_thread（6.1 树里没有这个变量，会编译失败）"
+else
+  ok "风驰移植：msm_drv.c 的 hmbird_set_sched_prop 已改成 priv->event_thread[i].worker->task（不再引用未定义的 ev_thread）"
+fi
+grep -q 'hmbird_set_sched_prop(priv->event_thread\[i\].worker->task, SCHED_PROP_DEADLINE_LEVEL3);' "$PORT" \
+  && ok "风驰移植：msm_drv 的调度属性设置在 worker 创建成功之后（不是 IS_ERR 分支里，避免解引用 NULL）" \
+  || bad "msm_drv 的 hmbird_set_sched_prop 位置/参数不对"
 if grep -q '用 Ace 5 Pro 原版补丁做移植' "$WF"; then
   bad "打补丁步骤仍保留「上游 Ace 5 Pro 补丁 fuzz」必败回落"
 else
   ok "风驰移植：已删除「上游 Ace 5 Pro 补丁 fuzz」必败回落（缺补丁直接报错，不产半残内核）"
 fi
+
+# ---------- 6.11 扩卷（Maximize Build Space）后工作区必须恢复 ----------
+# 踩过的坑：maximize-build-space.sh 会把新的空 ext4 卷挂到 $GITHUB_WORKSPACE 上，
+# checkout 出来的仓库文件被盖住 → 后面报「仓库缺 patches/fengchi/xxx.patch」「仓库缺 scripts/*.sh」。
+MXSTEP="$W/mx_step.sh"
+python3 - "$W_YML" > "$MXSTEP" <<'PYMX'
+import sys, yaml
+wf = yaml.safe_load(open(sys.argv[1], encoding='utf-8'))
+print([s for s in wf['jobs']['build']['steps'] if s.get('name') == 'Maximize Build Space'][0]['run'])
+PYMX
+MXS_OK=0
+grep -q 'repo-stash' "$MXSTEP" && grep -q '扩卷后仓库文件已恢复' "$MXSTEP" && grep -q '工作区恢复失败' "$MXSTEP" || MXS_OK=1
+if [ "$MXS_OK" = "0" ]; then
+  ok "扩卷步骤：先暂存整个工作区（含 .git/隐藏文件）、扩完卷再搬回，并自证关键目录存在"
+else
+  bad "扩卷步骤缺少工作区暂存/恢复逻辑（新卷挂上后仓库文件会被盖掉）"
+fi
+# 真跑：造一个仓库 + 一个「挂载后把工作区清空」的假扩卷脚本
+MXT=$(mktemp -d); mkdir -p "$MXT/repo/scripts" "$MXT/repo/patches/fengchi" "$MXT/repo/.github"
+echo '{}' > "$MXT/repo/devices.json"
+echo 'seed' > "$MXT/repo/patches/fengchi/oneplus_ace5_b.patch"
+printf '#!/usr/bin/env bash\necho ok\n' > "$MXT/repo/scripts/tool.sh"; chmod +x "$MXT/repo/scripts/tool.sh"
+printf '#!/usr/bin/env bash\nfind "$GITHUB_WORKSPACE" -mindepth 1 -delete\n' > "$MXT/repo/scripts/maximize-build-space.sh"
+chmod +x "$MXT/repo/scripts/maximize-build-space.sh"
+( cd "$MXT/repo" && GITHUB_WORKSPACE="$MXT/repo" bash "$MXSTEP" ) >/dev/null 2>&1; MXRC=$?
+if [ "$MXRC" = "0" ] && [ -f "$MXT/repo/patches/fengchi/oneplus_ace5_b.patch" ] && [ -f "$MXT/repo/devices.json" ] \
+   && [ -x "$MXT/repo/scripts/tool.sh" ] && [ -d "$MXT/repo/.github" ]; then
+  ok "扩卷步骤真跑：工作区被挂载清空后，仓库文件（patches/scripts/devices.json/.github）与可执行位全部恢复"
+else
+  bad "扩卷步骤真跑没恢复工作区文件（rc=$MXRC）"
+fi
+# 恢复失败时必须当场报错退出（不能带着空工作区往下跑）
+MXT2=$(mktemp -d); mkdir -p "$MXT2/repo/scripts"
+printf '#!/usr/bin/env bash\nfind "$GITHUB_WORKSPACE" -mindepth 1 -delete\n' > "$MXT2/repo/scripts/maximize-build-space.sh"
+echo '{}' > "$MXT2/repo/devices.json"
+( cd "$MXT2/repo" && GITHUB_WORKSPACE="$MXT2/repo" bash "$MXSTEP" ) > "$W/mx2.out" 2>&1
+MXRC2=$?
+grep -q '工作区恢复失败' "$W/mx2.out" && [ "$MXRC2" != "0" ] && ok "扩卷步骤：关键目录没恢复时直接报错退出（不会带着空工作区进编译）" || bad "扩卷恢复失败时没有硬报错（rc=$MXRC2）"
+rm -rf "$MXT" "$MXT2"
 
 # ---------- 7. 报告 ----------
 {

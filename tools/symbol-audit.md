@@ -2,7 +2,7 @@
 
 排查对象：`test_task_ux`（风驰补丁与 OnePlus `vendor_dlkm` 侧同名符号可能冲突，触发 `exports duplicate symbol`，表现为卡第一屏 / 闪一下重启）。
 
-数据来源：上游风驰补丁库 `SCHED_PATCH` 全 14 个补丁原文（署名见 `CREDITS.md`） + 本仓库 `tools/device-platforms.tsv` 的 57 台机型 + `build.yml` 的风驰路径判定。
+数据来源：上游风驰补丁库 `SCHED_PATCH` 全 14 个补丁原文 + 本仓库 `tools/device-platforms.tsv` 的 57 台机型 + `build.yml` 的风驰路径判定。
 
 ## 结论
 
