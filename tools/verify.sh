@@ -75,13 +75,62 @@ for f in "$STEPS"/*.sh; do
 done
 [ "$SYNTAX_BAD" -eq 0 ] && ok "全部 $SYNTAX_N 段 run 脚本 shell 语法通过"
 
+# ---------- 1b. 一键全机型矩阵（真跑 plan 逻辑 + devices.json 一致性） ----------
+if python3 - "$WF" "$ROOT" <<'PYEOF'
+import json, os, subprocess, sys, tempfile, yaml
+wf_path, root = sys.argv[1], sys.argv[2]
+wf = yaml.safe_load(open(wf_path, encoding='utf-8'))
+on = wf[True]; jobs = wf['jobs']; errs = []
+inp = on['workflow_dispatch']['inputs']
+if len(inp) != 25: errs.append(f'输入数 {len(inp)} != 25')
+if 'BUILD_ALL' not in inp: errs.append('缺少 BUILD_ALL 输入')
+if 'DYNAMIC_REPO' in inp: errs.append('DYNAMIC_REPO 输入应已移除（auto 固定）')
+devs = json.load(open(os.path.join(root, 'devices.json')))
+opts = inp['FILE']['options']
+if len(devs) != len(opts): errs.append(f'devices.json {len(devs)} 台 != 下拉 {len(opts)} 台')
+if len(set(devs)) != len(devs): errs.append('devices.json 有重复机型')
+if set(devs) != set(opts): errs.append('devices.json 与 FILE 下拉不一致：' + str(set(devs) ^ set(opts)))
+# 真跑 plan 脚本两种模式
+plan_steps = jobs['plan']['steps']
+run = [st['run'] for st in plan_steps if 'run' in st][0]
+for allv, sel, want in [('false', 'oneplus_13_b', ['oneplus_13_b']), ('true', 'oneplus_13_b', devs)]:
+    with tempfile.NamedTemporaryFile('w+', delete=False, suffix='.out') as fh:
+        out = fh.name
+    env = dict(os.environ, ALL=allv, SEL=sel, GITHUB_OUTPUT=out)
+    r = subprocess.run(['bash', '-c', run], cwd=root, env=env, capture_output=True, text=True)
+    got = {}
+    for line in open(out, encoding='utf-8'):
+        if '=' in line:
+            k, v = line.strip().split('=', 1); got[k] = v
+    os.unlink(out)
+    if r.returncode != 0: errs.append(f'plan 脚本执行失败（ALL={allv}）：{r.stderr.strip()[:120]}')
+    else:
+        try:
+            arr = json.loads(got.get('devices', 'null'))
+        except Exception as e:
+            arr = None; errs.append(f'devices 不是合法 JSON：{e}')
+        if arr != want: errs.append(f'ALL={allv} 时矩阵应为 {len(want)} 台，实得 {len(arr) if arr else arr}')
+        if int(got.get('count', '0')) != len(want): errs.append(f'ALL={allv} 时 count 不匹配')
+# matrix 绑定 & build job 不再读 inputs.FILE
+if jobs['build']['strategy']['matrix']['device'].strip() != '${{ fromJSON(needs.plan.outputs.devices) }}':
+    errs.append('build 矩阵没绑 plan.outputs.devices')
+if 'needs: plan' not in yaml.dump(jobs['build'], allow_unicode=True): errs.append('build 没有 needs: plan')
+raw = open(wf_path, encoding='utf-8').read()
+build_txt = yaml.dump(jobs['build'], allow_unicode=True)
+if 'github.event.inputs.FILE' in build_txt: errs.append('build job 仍引用 inputs.FILE（应全部 matrix.device）')
+if 'matrix.device' not in build_txt: errs.append('build job 没使用 matrix.device')
+if errs:
+    print(*errs, sep=chr(10)); sys.exit(1)
+PYEOF
+then ok "一键全机型矩阵：devices.json 57 台与下拉一致、plan 脚本两种模式实跑正确、build 已绑 matrix"; else bad "一键全机型矩阵检查未通过"; fi
+
 GUARD=$(ls "$STEPS"/*Feature_Compatibility_Guard*.sh 2>/dev/null | head -1)
 [ -n "$GUARD" ] && ok "找到兼容守卫脚本" || bad "找不到兼容守卫脚本"
 
 # ---------- 3/4. 57 机型 × 5 KMI + 功能开关 ----------
 run_guard() {  # $1=KMI $2=kernel $3=cpu $4=fengchi_mode  -> 打印支持的功能名，ENV 写 $W/env.txt
   : > "$W/env.txt"; : > "$W/sum.md"
-  KMI="$1" KERNEL_VERSION="$2" VERSIONLEVEL="${2%%.*}" CPU="$3" FENGCHI_MODE="$4" FILE="$5" \
+  KMI="$1" KERNEL_VERSION="$2" VERSIONLEVEL="${2%%.*}" CPU="$3" SCHED_ON="$4" FILE="$5" \
   LEGACY_COMPAT=$( [ "${2%%.*}" -lt 6 ] && echo 1 || echo 0 ) \
   GITHUB_ENV="$W/env.txt" GITHUB_STEP_SUMMARY="$W/sum.md" RUNNER_TEMP="$W" \
   bash "$GUARD" > "$W/guard.out" 2>&1
@@ -105,7 +154,7 @@ PY2
     while IFS=$'\t' read -r dev cpu andr src br; do
       case "$dev" in \#*|'') continue;; esac
       RUNS=$((RUNS+1))
-      rc=$(run_guard "$kmi" "$kv" "$cpu" off "$dev")
+      rc=$(run_guard "$kmi" "$kv" "$cpu" false "$dev")
       [ "$rc" != "0" ] && { DEV_FAIL=$((DEV_FAIL+1)); bad "守卫异常：$dev @ $kmi (exit $rc)"; continue; }
       [ "$(supof KPM)" = "1" ] || { DEV_FAIL=$((DEV_FAIL+1)); bad "守卫未输出 SUP_KPM：$dev @ $kmi"; }
       # 风驰：只有上游真有该机型补丁的才支持（与 CPU 平台无关，随机型固定）
@@ -141,29 +190,26 @@ envs=' '.join(str(s.get('env','')) for s in d['jobs']['build']['steps'])
 miss=[]
 for v in ['BBRV3','ZRAM','UNICODE','DROID_SPACES','REKERNEL','HMBIRD','LZ4','BBG','NOMOUNT']:
     if f'SUP_{v}' not in ifs and f'SUP_{v}' not in envs: miss.append(v)
-for inp in ['CCM','ZRAM','UNICODE_BYPASS','DROID_SPACES','RE_KERNEL','SCHED_HMBIRD','LZ4_UPDATE','LSM_BBG','NOMOUNT','KPM','HOT_SWITCH','AEC5_FENGCHI','LEGACY_COMPAT']:
+for inp in ['CCM','ZRAM','UNICODE_BYPASS','DROID_SPACES','RE_KERNEL','SCHED_HMBIRD','LZ4_UPDATE','LSM_BBG','NOMOUNT','KPM','HOT_SWITCH','LEGACY_COMPAT','SU_MANAGER']:
     if inp not in ifs and inp not in envs: miss.append(inp)
 print(' '.join(miss))
 PY3
 )
   if [ -z "$GATE" ]; then ok "13 个功能开关都被对应步骤的真实 if/env 引用（无摆设开关）"; else bad "以下开关没有被任何步骤引用：$GATE"; fi
 
-  # 机型与风驰模式互斥校验（跑预设步骤）
-  PRESET=$(ls "$STEPS"/*AEC5_Fengchi_Preset*.sh 2>/dev/null | head -1)
-  if [ -n "$PRESET" ]; then
-    POK=0
-    chk_preset() { # mode file cpu expect_rc
-      : > "$W/env.txt"
-      AEC5_FENGCHI="$1" FILE="$2" CPU="$3" SUP_HMBIRD="$4" GITHUB_ENV="$W/env.txt" \
-        bash "$PRESET" > "$W/preset.out" 2>&1
-      echo $?
-    }
-    [ "$(chk_preset pro oneplus_ace5_pro_b sm8750 1)" = "0" ] || { POK=1; bad "pro + Ace5Pro 应通过却失败"; }
-    [ "$(chk_preset pro oneplus_ace5_b sm8650 0)" = "31" ] || { POK=1; bad "pro + 普通 Ace5 应 exit 31"; }
-    [ "$(chk_preset ace5 oneplus_ace5_pro_b sm8750 1)" = "31" ] || { POK=1; bad "ace5 + Ace5Pro 应 exit 31"; }
-    [ "$(chk_preset ace5 oneplus_ace5_b sm8650 0)" = "0" ] || { POK=1; bad "ace5 + 普通 Ace5 应通过却失败"; }
-    [ "$POK" -eq 0 ] && ok "风驰 pro/ace5 模式的机型互斥校验正确（31/32 边界）"
-  fi
+  # 风驰自动路径：Ace 5 移植 / Ace 5 Pro 原版 / 其它机型不支持 / 未勾选时不打标签
+  FP=0
+  run_guard android15-6.6 6.6 sm8650 true oneplus_ace5_b >/dev/null
+  [ "$(supof HMBIRD)" = "1" ] && grep -q '^FENGCHI_PORT=1$' "$W/env.txt" && grep -q '^PRESET_TAG=_AEC5FengchiPort$' "$W/env.txt" || { FP=1; bad "Ace 5 应自动走移植风驰（HMBIRD=1 / FENGCHI_PORT=1 / 标签 Port）"; }
+  run_guard android15-6.6 6.6 sm8750 true oneplus_ace5_pro_b >/dev/null
+  [ "$(supof HMBIRD)" = "1" ] && grep -q '^FENGCHI_PORT=0$' "$W/env.txt" && grep -q '^PRESET_TAG=_FENGCHI$' "$W/env.txt" || { FP=1; bad "Ace 5 Pro 应走原版风驰（HMBIRD=1 / FENGCHI_PORT=0）"; }
+  run_guard android14-6.1 6.1 mt6983 true oneplus_nord_3_b >/dev/null
+  [ "$(supof HMBIRD)" = "0" ] && grep -q '^FENGCHI_PORT=0$' "$W/env.txt" || { FP=1; bad "无补丁机型不应显示风驰（mt6983）"; }
+  run_guard android15-6.6 6.6 sm8750 false oneplus_ace5_pro_b >/dev/null
+  ! grep -q '^PRESET_TAG=' "$W/env.txt" || { FP=1; bad "未勾选风驰时不应写 PRESET_TAG"; }
+  [ "$FP" -eq 0 ] && ok "风驰自动识别正确：Ace 5 移植 / Ace 5 Pro 原版 / 无补丁机型不显示 / 未勾选不打标签"
+
+  grep -q 'AEC5_FENGCHI' "$WF" && bad "工作流里还残留 AEC5_FENGCHI 选项" || ok "AEC5_FENGCHI 选项已彻底移除（输入数 25，含新增 SU_MANAGER）"
 fi
 
 # ---------- 5. 热切换模块 e2e ----------
@@ -184,7 +230,7 @@ if [ -n "$HS" ]; then
   fi
   # action.sh 三种场景
   AS="$ROOT/hotswitch/action.sh"
-  for sc in "ok:成功切换" "noboot:找不到 boot 分区" "nokernel:解包无 kernel"; do
+  for sc in "ok:成功切换" "noboot:找不到 boot 分区" "nokernel:解包无 kernel" "dddeny:写盘被拦截"; do
     name=${sc%%:*}; desc=${sc#*:}
     T="$W/as_$name"; mkdir -p "$T/bin" "$T/block" "$T/tmp"
     sed -e "s#/dev/block/by-name /dev/block/bootdevice/by-name /dev/block/platform/soc/by-name /dev/block/platform/14700000.ufs/by-name#$T/block#" \
@@ -199,6 +245,12 @@ esac
 EOF
     printf '#!/bin/sh\n[ "$1" = blockdev ] && { echo 10485760; exit 0; }\nexec "$@"\n' > "$T/bin/busybox"
     printf '#!/bin/sh\n[ "$1" = ro.boot.slot_suffix ] && echo "_a"\nexit 0\n' > "$T/bin/getprop"
+    printf '#!/bin/sh\necho Enforcing\n' > "$T/bin/getenforce"
+    if [ "$name" = "dddeny" ]; then
+      printf '#!/bin/sh\nfor a in "$@"; do case "$a" in *new-boot.img) echo "dd: /dev/block/boot_a: Permission denied" >&2; exit 1;; esac; done\nexec /bin/dd "$@"\n' > "$T/bin/dd"
+    else
+      printf '#!/bin/sh\nexec /bin/dd "$@"\n' > "$T/bin/dd"
+    fi
     printf '#!/bin/sh\nexit 0\n' > "$T/bin/dd_call"
     chmod +x "$T/bin/"* "$T/action.sh"
     head -c 300000 /dev/urandom > "$T/kernel"
@@ -210,9 +262,173 @@ EOF
       ok)       [ "$rc" = "0" ] && grep -q "内核已切换" "$T/out" && ok "action.sh 场景：$desc" || bad "action.sh 场景失败：$desc (rc=$rc)";;
       noboot)   [ "$rc" = "1" ] && grep -q "找不到 boot 分区" "$T/out" && ok "action.sh 场景：$desc（拒绝写入）" || bad "action.sh 场景失败：$desc (rc=$rc)";;
       nokernel) [ "$rc" = "1" ] && grep -q "没有 kernel" "$T/out" && ok "action.sh 场景：$desc（拒绝写入）" || bad "action.sh 场景失败：$desc (rc=$rc)";;
+      dddeny)   [ "$rc" = "1" ] && grep -q "SELinux：Enforcing" "$T/out" && grep -q "setenforce 0" "$T/out" && ok "action.sh 场景：$desc（识别 SELinux 拦截并给出办法）" || bad "action.sh 场景失败：$desc (rc=$rc)";;
     esac
   done
 fi
+
+# ---------- 5b. 三个 Root 管理器集成 ----------
+RMSTEP=$(ls "$STEPS"/*Add_Root_Manager*.sh 2>/dev/null | head -1)
+if [ -n "$RMSTEP" ]; then
+  RB="$W/rm"; mkdir -p "$RB/bin"
+  cat > "$RB/bin/curl" <<'EOF'
+#!/bin/sh
+URL=""; OUT=""; prev=""
+for a in "$@"; do
+  case "$prev" in o) OUT="$a"; prev=""; continue;; w) prev=""; continue;; esac
+  case "$a" in
+    -o) prev=o;; -w) prev=w;;
+    http*) URL="$a";;
+  esac
+done
+case "$URL" in
+  *no_such_branch*) exit 22;;
+  *setup.sh) printf '#!/bin/sh\necho "SETUP_ARGS=[$*]" >> "%s"\n' "$SETUP_LOG" > "$OUT"; chmod +x "$OUT"; exit 0;;
+  *releases/latest) printf 'https://github.com/x/y/releases/tag/v3.0.0'; exit 0;;
+esac
+exit 22
+EOF
+  cat > "$RB/bin/git" <<'EOF'
+#!/bin/sh
+case "$1" in
+  clone)
+    last=""; for a in "$@"; do last="$a"; done
+    mkdir -p "$last/kernel/kbuild-config"; printf 'REPO_OWNER := x\n' > "$last/kernel/kbuild-config/version.mk"; exit 0;;
+  submodule)
+    mkdir -p KernelSU/kernel/kbuild-config; printf 'REPO_OWNER := x\n' > KernelSU/kernel/kbuild-config/version.mk; exit 0;;
+  ls-remote)
+    case "$*" in
+      *--heads*) printf 'refs/heads/main\nrefs/heads/master\nrefs/heads/dev\nrefs/heads/builtin\nrefs/heads/builtin-new\n';;
+      *) printf 'ref: refs/heads/main\tHEAD\n';;
+    esac
+    exit 0;;
+  rev-parse) echo abc1234; exit 0;;
+  rev-list) echo 13123; exit 0;;
+  *) exit 0;;
+esac
+EOF
+  chmod +x "$RB/bin/"*
+  rm_t() { # $1=manager $2=KSU_META   -> 退出码，日志在 $RB/t
+    rm -rf "$RB/t"; mkdir -p "$RB/t/kernel_workspace/kernel_platform/common/drivers"
+    SETUP_LOG="$RB/t/setup.log"; : > "$SETUP_LOG"
+    ( cd "$RB/t" && PATH="$RB/bin:$PATH" SETUP_LOG="$SETUP_LOG" GITHUB_ENV="$RB/t/env.txt" \
+      SU_MANAGER="$1" KSU_META="$2" bash "$RMSTEP" > "$RB/t/out" 2>&1 )
+    echo $?
+  }
+  MFAIL=0
+  [ "$(rm_t 'SukiSU Nova' main/builtin/HuiMiao/)" = "0" ] || { MFAIL=1; bad "SukiSU Nova 集成失败"; }
+  grep -q 'SETUP_ARGS=\[builtin\]' "$RB/t/setup.log" || { MFAIL=1; bad "SukiSU Nova 未把内置分支传给 setup.sh（实际: $(tr '\n' ' ' < "$RB/t/setup.log" | head -c 200)）"; }
+  [ "$(rm_t FinaSU main/builtin-new/HuiMiao/)" = "0" ] || { MFAIL=1; bad "FinaSU 集成失败"; }
+  grep -q 'SETUP_ARGS=\[builtin-new\]' "$RB/t/setup.log" || { MFAIL=1; bad "FinaSU 未把内置分支传给 setup.sh"; }
+  [ "$(rm_t BaKaSU main/builtin-new/HuiMiao/)" = "0" ] || { MFAIL=1; bad "BaKaSU 集成失败"; }
+  grep -q 'SETUP_ARGS=\[\]' "$RB/t/setup.log" || { MFAIL=1; bad "BaKaSU 应无参调用 setup.sh（取最新 tag）"; }
+  [ "$(rm_t KernelSU main/builtin/HuiMiao/)" = "0" ] || { MFAIL=1; bad "KernelSU 集成失败"; }
+  grep -q 'SETUP_ARGS=\[builtin\]' "$RB/t/setup.log" || { MFAIL=1; bad "KernelSU 未把内置分支传给 setup.sh"; }
+  grep -q 'tiann/KernelSU' "$RB/t/out" || { MFAIL=1; bad "KernelSU 未指向 tiann/KernelSU"; }
+  grep -q '分支候选' "$RB/t/out" || { MFAIL=1; bad "缺少分支自适应（默认分支探测）日志"; }
+  # 分支写错时要能自动回落到默认分支
+  [ "$(rm_t KernelSU no_such_branch/builtin/HuiMiao/)" = "0" ] || { MFAIL=1; bad "分支写错时未回落成功"; }
+  grep -q 'no_such_branch' "$RB/t/out" && grep -q '分支回落\|改用 main' "$RB/t/out" || { MFAIL=1; bad "分支回落未提示"; }
+  [ "$(rm_t KernelSU-Next master/builtin/HuiMiao/)" = "0" ] || { MFAIL=1; bad "KernelSU-Next 集成失败"; }
+  grep -q 'KernelSU-Next/KernelSU-Next' "$RB/t/out" || { MFAIL=1; bad "KernelSU-Next 仓库地址错误"; }
+  # auto：管理器分支走仓库默认分支，内置分支自动挑 builtin-new
+  [ "$(rm_t KernelSU auto/auto/HuiMiao/)" = "0" ] || { MFAIL=1; bad "auto 分支模式执行失败"; }
+  grep -q 'SETUP_ARGS=\[builtin-new\]' "$RB/t/setup.log" || { MFAIL=1; bad "auto 模式未把自动识别的内置分支传下去"; }
+  grep -q 'KSU_MANAGER_BRANCH=main' "$RB/t/env.txt" || { MFAIL=1; bad "auto 模式未写入自动识别的管理器分支"; }
+  grep -q 'KSU_BUILTIN_BRANCH=builtin-new' "$RB/t/env.txt" || { MFAIL=1; bad "auto 模式未写入自动识别的内置分支"; }
+  # 分支名瞎填：自动回落到默认分支并 warning
+  [ "$(rm_t KernelSU nope_branch/builtin/HuiMiao/)" = "0" ] || { MFAIL=1; bad "分支名不存在时未自动回落"; }
+  grep -q '分支不存在' "$RB/t/out" || { MFAIL=1; bad "分支不存在时没有 warning"; }
+  [ "$(rm_t 未知管理器 main/builtin/HuiMiao/)" = "20" ] || { MFAIL=1; bad "未知管理器应 exit 20"; }
+  [ "$MFAIL" -eq 0 ] && ok "五个管理器（SukiSU Nova / FinaSU / BaKaSU / KernelSU / KernelSU-Next）集成参数正确，分支写错能自动回落，未知管理器被拦下"
+
+  # 兜底路径：setup.sh 全挂时要能自己 clone / submodule 并接到 drivers/kernelsu
+  mv "$RB/bin/curl" "$RB/bin/curl.off"
+  printf '#!/bin/sh\nexit 22\n' > "$RB/bin/curl"; chmod +x "$RB/bin/curl"
+  [ "$(rm_t FinaSU main/builtin/HuiMiao/)" = "0" ] || { bad "FinaSU 兜底克隆失败"; }
+  [ -e "$RB/t/kernel_workspace/kernel_platform/common/drivers/kernelsu" ] || bad "FinaSU 兜底后没有 drivers/kernelsu 链接"
+  [ "$(rm_t BaKaSU main/builtin-new/HuiMiao/)" = "0" ] || { bad "BaKaSU 兜底 submodule 失败"; }
+  [ -d "$RB/t/kernel_workspace/kernel_platform/KernelSU/kernel" ] || bad "BaKaSU 兜底没有 KernelSU/kernel"
+  mv "$RB/bin/curl.off" "$RB/bin/curl"
+  ok "管理器兜底集成路径可用（clone / submodule + drivers/kernelsu 链接）"
+fi
+
+# ---------- 5c. 刷入文案改写（用真实 AnyKernel3 脚本验证不破语法） ----------
+RBSTEP=$(ls "$STEPS"/*Rebrand_Flash_Text*.sh 2>/dev/null | head -1)
+AK3F=""
+for c in "${AK3_DIR:-}" /tmp/ak3; do [ -n "$c" ] && [ -f "$c/anykernel.sh" ] && { AK3F="$c/anykernel.sh"; break; }; done
+if [ -n "$RBSTEP" ] && [ -n "$AK3F" ]; then
+  RW="$W/rb"; mkdir -p "$RW/AnyKernel3"; cp "$AK3F" "$RW/AnyKernel3/anykernel.sh"
+  ( cd "$RW" && bash "$RBSTEP" > "$RW/out" 2>&1 )
+  ROK=0
+  bash -n "$RW/AnyKernel3/anykernel.sh" || ROK=1
+  grep -q 'kernel.string=OnePlus Kernel by HuiMiao' "$RW/AnyKernel3/anykernel.sh" || ROK=1
+  grep -q '/data/adb/ksu/bin/ksud' "$RW/AnyKernel3/anykernel.sh" || ROK=1
+  grep -q 'Numbersf' "$RW/AnyKernel3/anykernel.sh" && ROK=1
+  [ "$ROK" -eq 0 ] && ok "改文案后 anykernel.sh 语法正确、品牌替换干净、ksud 路径含 KernelSU 回落"                     || bad "改文案后 anykernel.sh 有问题（语法/品牌/ksud 回落）"
+else
+  echo "SKIP  刷入文案步骤实测（未找到 AnyKernel3 源，可设 AK3_DIR 指定）"
+fi
+
+
+# ---------- 5d. 产物命名：风驰标记只能出现一次 ----------
+NAMEFAIL=0
+python3 - "$WF" <<'PYEOF' || NAMEFAIL=1
+import sys, yaml, re
+wf = yaml.safe_load(open(sys.argv[1], encoding='utf-8'))
+steps = wf['jobs']['build']['steps']
+sfx = [s for s in steps if s.get('id') == 'suffix'][0]['run']
+errs = []
+if '_HMBIRD' in sfx: errs.append('suffix 步骤仍拼 _HMBIRD（会和 _FENGCHI 重复）')
+if 'PRESET_TAG' in sfx and 'full=' not in sfx: errs.append('suffix 把 PRESET_TAG 拼进 value，产物名会重复风驰标记')
+names = [s['with']['name'] for s in steps if str(s.get('with', {}).get('name', '')).startswith('${{ github.event.repository.name }}')]
+for n in names:
+    if n.count('PRESET_TAG') + n.count('outputs.full') != 1:
+        errs.append('产物名里风驰标记不是恰好一次：' + n[:90])
+    if 'steps.suffix.outputs.value' in n and 'steps.suffix.outputs.full' in n: errs.append('产物名同时用了 suffix.value 和 suffix.full')
+if errs: print(*errs, sep=chr(10)); sys.exit(1)
+PYEOF
+[ "$NAMEFAIL" -eq 0 ] && ok "产物命名：风驰标记只出现一次（原版 _FENGCHI / 移植 _AEC5FengchiPort），不再有 _HMBIRD 重复" || bad "产物命名里风驰标记重复了"
+
+
+# ---------- 5e. 随包模块（热切换必装 + 其余可选） ----------
+EM=0
+bash -n "$ROOT/scripts/ak3-extra-modules.sh" 2>/dev/null || { bad "ak3-extra-modules.sh 语法错误"; EM=1; }
+grep -q '/data/adb/ksud' "$ROOT/scripts/ak3-extra-modules.sh" || { bad "随包模块缺少 ksud 路径"; EM=1; }
+grep -q 'magisk --install-module' "$ROOT/scripts/ak3-extra-modules.sh" || { bad "随包模块缺少 magisk 兜底"; EM=1; }
+grep -q 'hotswitch.zip' "$ROOT/scripts/ak3-extra-modules.sh" || { bad "随包模块没有强制安装热切换"; EM=1; }
+python3 - "$WF" <<'PYEOF' || EM=1
+import sys, yaml
+wf = yaml.safe_load(open(sys.argv[1], encoding='utf-8'))
+names = [s.get('name') for s in wf['jobs']['build']['steps']]
+errs = []
+i_up = names.index('Upload AnyKernel3')
+for need in ('Build Kernel Hot Switch Module', 'Extract and Process ZRAM Module'):
+    if names.index(need) > i_up: errs.append(f'{need} 必须在 Upload AnyKernel3 之前（否则模块进不了包）')
+raw = open(sys.argv[1], encoding='utf-8').read()
+for k in ('AnyKernel3/modules/hotswitch.zip', 'AnyKernel3/modules/zram-', 'ak3-extra-modules.sh'):
+    if k not in raw: errs.append(f'缺少随包逻辑：{k}')
+if errs: print(*errs, sep=chr(10)); sys.exit(1)
+PYEOF
+# 端到端：两个模块；场景A 音量下（热切换+可选都装），场景B 音量上（热切换仍必须装）
+_mm_case() {  # $1=按键
+  TB=$(mktemp -d); mkdir -p "$TB/ak/modules" "$TB/bin" "$TB/root"
+  : > "$TB/ak/modules/hotswitch.zip"; : > "$TB/ak/modules/zram-lz4kd.zip"
+  printf '#!/bin/sh\necho "/dev/input/event0: EV_KEY %s DOWN"\n' "$1" > "$TB/bin/getevent"
+  printf '#!/bin/sh\necho "$*" >> "%s/log"\n' "$TB" > "$TB/root/ksud"
+  chmod +x "$TB/bin/getevent" "$TB/root/ksud"
+  sed "s#/data/adb/ksud#$TB/root/ksud#" "$ROOT/scripts/ak3-extra-modules.sh" > "$TB/snip.sh"
+  { echo "AKHOME=\"$TB/ak\"; ui_print() { :; };"; cat "$TB/snip.sh"; } > "$TB/run.sh"
+  PATH="$TB/bin:$PATH" bash "$TB/run.sh" >/dev/null 2>&1
+  grep -c 'module install' "$TB/log" 2>/dev/null || echo 0
+  grep -q 'hotswitch.zip' "$TB/log" 2>/dev/null && echo HOT_OK || echo HOT_MISS
+  rm -rf "$TB"
+}
+A=$(_mm_case KEY_VOLUMEDOWN); A_N=$(echo "$A"|head -1); A_H=$(echo "$A"|tail -1)
+B=$(_mm_case KEY_VOLUMEUP);   B_N=$(echo "$B"|head -1); B_H=$(echo "$B"|tail -1)
+[ "$A_N" -ge 2 ] && [ "$A_H" = "HOT_OK" ] || { bad "音量下应装 2 个（热切换+ZRAM），实得 $A_N / $A_H"; EM=1; }
+[ "$B_N" -ge 1 ] && [ "$B_H" = "HOT_OK" ] || { bad "音量上跳过可选模块时热切换仍必须安装，实得 $B_N / $B_H"; EM=1; }
+[ "$EM" -eq 0 ] && ok "随包模块：热切换强制安装（音量上跳过可选模块也照装），ZRAM 等按音量键可选，ksud→magisk 兜底"
 
 # ---------- 6. cleanup 脚本 ----------
 CS="$ROOT/scripts/cleanup-runs.sh"
@@ -253,12 +469,13 @@ fi
   echo "| 脚本语法 | 每段 run 脚本 bash -n |"
   echo "| 机型决策 | 57 机型 × 5 种 KMI = 285 次兼容守卫 |"
   echo "| 功能开关 | 10 个功能的 SUP_* 输出 |"
-  echo "| 风驰模式 | pro / ace5 机型互斥（exit 31/32） |"
+  echo "| 风驰模式 | Ace 5 自动移植 / Ace 5 Pro 原版 / 无补丁机型不显示 |"
+  echo "| Root 管理器 | SukiSU Nova / FinaSU / BaKaSU 集成参数 + 兜底路径 |"
   echo "| 热切换 | 模块打包 e2e + action.sh 三种场景 |"
   echo "| cleanup | 名字填错 / 填对两条路径 |"
   echo
   if [ "$FAIL" -gt 0 ]; then echo "## 失败项"; echo; cat "$W/issues"; echo; else echo "## 失败项"; echo; echo "无。"; echo; fi
-  echo "## 机型 × 风驰 支持矩阵（数据来自 OnePlusOSS / Numbersf 清单仓库真实分支）"
+  echo "## 机型 × 风驰 支持矩阵（数据来自 OnePlusOSS 与上游清单仓库的真实分支）"
   echo
   echo "| 机型 | 芯片 | Android | 风驰 |"
   echo "|---|---|---|---|"

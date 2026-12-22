@@ -1,8 +1,8 @@
 # 全机型 / 全功能验证报告
 
-生成时间：2026-12-22 15:25:49
+生成时间：2026-12-22 17:01:21
 
-- 通过：14 项
+- 通过：22 项
 - 失败：0 项
 
 ## 覆盖范围
@@ -13,7 +13,8 @@
 | 脚本语法 | 每段 run 脚本 bash -n |
 | 机型决策 | 57 机型 × 5 种 KMI = 285 次兼容守卫 |
 | 功能开关 | 10 个功能的 SUP_* 输出 |
-| 风驰模式 | pro / ace5 机型互斥（exit 31/32） |
+| 风驰模式 | Ace 5 自动移植 / Ace 5 Pro 原版 / 无补丁机型不显示 |
+| Root 管理器 | SukiSU Nova / FinaSU / BaKaSU 集成参数 + 兜底路径 |
 | 热切换 | 模块打包 e2e + action.sh 三种场景 |
 | cleanup | 名字填错 / 填对两条路径 |
 
@@ -21,7 +22,7 @@
 
 无。
 
-## 机型 × 风驰 支持矩阵（数据来自 OnePlusOSS / Numbersf 清单仓库真实分支）
+## 机型 × 风驰 支持矩阵（数据来自 OnePlusOSS 与上游清单仓库的真实分支）
 
 | 机型 | 芯片 | Android | 风驰 |
 |---|---|---|---|
@@ -58,7 +59,7 @@
 | oneplus_pad_mt6897_b | mt6897 | 16 | — |
 | oneplus_13r_b | sm8650 | 16 | — |
 | oneplus_ace3_pro_b | sm8650 | 16 | — |
-| oneplus_ace5_b | sm8650 | 16 | — |
+| oneplus_ace5_b | sm8650 | 16 | ✅ |
 | oneplus_pad_pro_b | sm8650 | 16 | — |
 | oneplus_pad2_b | sm8650 | 16 | — |
 | oneplus_nord_ce5_b | mt6897 | 16 | — |
