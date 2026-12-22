@@ -14837,14 +14837,14 @@ index 5092882..22f4b5c 100644
  /**
   * tick_nohz_idle_stop_tick - stop the idle tick from the idle task
   *
-@@ -1152,7 +1159,9 @@ void tick_nohz_idle_stop_tick(void)
+@@ -1152,7 +1159,10 @@ void tick_nohz_idle_stop_tick(void)
  {
  	__tick_nohz_idle_stop_tick(this_cpu_ptr(&tick_cpu_sched));
- }
--
 +#ifdef CONFIG_HMBIRD_SCHED
-+	android_vh_tick_nohz_idle_stop_tick_handler(NULL,NULL);
++	android_vh_tick_nohz_idle_stop_tick_handler(NULL, NULL);
 +#endif
+ }
+ 
  void tick_nohz_idle_retain_tick(void)
  {
  	tick_nohz_retain_tick(this_cpu_ptr(&tick_cpu_sched));

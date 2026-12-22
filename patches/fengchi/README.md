@@ -37,3 +37,11 @@
   `hmbird.c:3406: incompatible function pointer types`。现改为 6.1 三参签名并转发
   `set_cpus_allowed_common(p, new_mask, flags)`，与 6.1 的 `set_cpus_allowed_scx` 写法一致。
   已用 6.1.141 源码实编 `kernel/sched/build_policy.o` 通过（`CONFIG_HMBIRD_SCHED=y`，零 error），仍 73 文件、零 reject。
+
+- **tick-sched.c（v5）**：6.1.141 的 `tick_nohz_idle_stop_tick()` 是
+  `{ __tick_nohz_idle_stop_tick(this_cpu_ptr(&tick_cpu_sched)); }` 的薄封装，移植时
+  `android_vh_tick_nohz_idle_stop_tick_handler(NULL, NULL);` 被插到了函数 `}` **外面**（文件作用域），
+  CI 报 `tick-sched.c:1163:46: expected ')'`、`type specifier missing` 和
+  `conflicting types for 'android_vh_tick_nohz_idle_stop_tick_handler'`。现已把调用挪进函数体内、
+  `__tick_nohz_idle_stop_tick()` 之后。已用 6.1.141 源码实编 `kernel/time/tick-sched.o` 通过
+  （`CONFIG_HMBIRD_SCHED=y`，零 error），仍 73 文件、零 reject。
