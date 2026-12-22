@@ -23,3 +23,9 @@
   里**没有 `ev_thread` 这个变量**（那是 6.6 的写法），会直接编译失败；而且放在错误分支里 worker 必为 NULL。
   现已改成在 `sched_set_fifo(priv->event_thread[i].worker->task)` 之后、用
   `priv->event_thread[i].worker->task` 设置。补丁仍是 `patch -p1 -F 0` 零模糊、无 reject（73 个文件）。
+
+- **include/linux/sched.h（v3）**：`hmbird_set_sched_prop` / `hmbird_get_sched_prop` 等一整套 inline 原先被插进了
+  `task_nice` 的 kernel-doc 注释块里（`/**` 之后、`*/` 之前），整段处于注释状态、等于没定义，
+  于是 `kernel/sched/core.c` 里 `#ifdef CONFIG_HMBIRD_SCHED` 内的调用报
+  `call to undeclared function 'hmbird_set_sched_prop'`。现已把该块整体搬到 `task_nice()` 函数体之后
+  （注释闭合之后），`#ifdef CONFIG_HMBIRD_SCHED` 与 `#endif` 成对，仍 73 文件、零 reject。

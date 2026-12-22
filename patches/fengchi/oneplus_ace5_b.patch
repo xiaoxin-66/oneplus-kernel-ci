@@ -376,10 +376,10 @@ index f50c622..ad92a18 100644
  #define	MAX_SCHEDULE_TIMEOUT		LONG_MAX
  
  extern long schedule_timeout(long timeout);
-@@ -1932,6 +1929,92 @@ extern int task_prio(const struct task_struct *p);
-  * task_nice - return the nice value of a given task.
-  * @p: the task in question.
-  *
+@@ -1939,6 +1936,92 @@ static inline int task_nice(const struct task_struct *p)
+ 	return PRIO_TO_NICE((p)->static_prio);
+ }
+ 
 +#ifdef CONFIG_HMBIRD_SCHED
 +static inline bool task_is_top_task(struct task_struct *p)
 +{
@@ -466,9 +466,9 @@ index f50c622..ad92a18 100644
 +}
 +#endif
 +
-  * Return: The nice value [ -20 ... 0 ... 19 ].
-  */
- static inline int task_nice(const struct task_struct *p)
+ #ifdef CONFIG_SLIM_SCHED
+ #define SCHED_PROP_DEADLINE_MASK (0xFF) /* deadline for ext sched class */
+ #define SCHED_PROP_DEADLINE_LEVEL1 (1)  /* 1ms for user-aware audio tasks */
 diff --git a/include/linux/sched/ext.h b/include/linux/sched/ext.h
 deleted file mode 100755
 index b737a00..0000000
