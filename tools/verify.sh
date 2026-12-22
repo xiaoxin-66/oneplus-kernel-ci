@@ -452,6 +452,28 @@ for f in $(grep -rl "Numbersf" --exclude-dir=.git . 2>/dev/null); do
 done
 [ -z "$BAD_FILES" ] && ok "上游名只出现在署名（CREDITS.md）/ 许可（LICENSE）/ 依赖声明（build.yml）/ 自检串里，其它文件已清空" || bad "这些文件仍带上游名且未署名：$BAD_FILES"
 
+
+# ---------- 5g. ccache 环境变量合法性（踩过 CCACHE_NODIRECT="false" 的坑） ----------
+CF=0
+python3 - "$WF" <<'PYEOF' || CF=1
+import sys, yaml
+wf = yaml.safe_load(open(sys.argv[1], encoding='utf-8'))
+env = wf['jobs']['build'].get('env', {}) or {}
+errs = []
+BOOL = ('CCACHE_NODIRECT','CCACHE_NOCOMPRESS','CCACHE_NOHASHDIR','CCACHE_NOHARDLINK',
+        'CCACHE_COMPRESS','CCACHE_IS_KERNEL_COMPILING','CCACHE_FILECLONE','CCACHE_DEPEND')
+for k in BOOL:
+    if k in env and str(env[k]).lower() == 'false':
+        errs.append(f'{k}="false" 非法（ccache 只接受 true / 不设，否则直接 exit 1）')
+SLOP = {'file_stat_matches','file_stat_matches_ctime','include_file_ctime','include_file_mtime',
+        'pch_defines','system_headers','time_macros','locale'}
+sl = str(env.get('CCACHE_SLOPPINESS',''))
+for item in [x.strip() for x in sl.split(',') if x.strip()]:
+    if item not in SLOP: errs.append(f'CCACHE_SLOPPINESS 里的 "{item}" 在 runner 的 ccache 版本上不认，会导致初始化失败')
+if errs: print(*errs, sep=chr(10)); sys.exit(1)
+PYEOF
+[ "$CF" -eq 0 ] && ok "ccache 环境变量合法（无 NODIRECT=false，SLOPPINESS 只用通用项）" || bad "ccache 环境变量会导致 Initialize Ccache 直接失败"
+
 # ---------- 6. cleanup 脚本 ----------
 CS="$ROOT/scripts/cleanup-runs.sh"
 if [ -f "$CS" ]; then
