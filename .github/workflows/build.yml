@@ -97,7 +97,7 @@ on:
         type: string
         description: "管理器分支名(auto=自动)/内置分支名(auto=自动)/自定义版本标识(留空不修改)/回退分支提交哈希版本(留空不修改)//Manager Branch name (Required) / Builtin branch name (Required) / Custom version identifier (Leave blank to not modify) / Rollback branch commit hash version (Leave blank to not modify)"
         required: false
-        default: "main/builtin/HuiMiao/"
+        default: "auto/auto/HuiMiao/"
       SU_MANAGER:
         type: choice
         description: "Root 管理器内核层(五选一): SukiSU Nova / FinaSU / BaKaSU / KernelSU / KernelSU-Next//Root manager kernel layer"
@@ -236,11 +236,11 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # ===== 上游依赖仓库（版权归原作者，署名见 CREDITS.md；要换镜像只改这 6 行） =====
-      UP_SRC_ACTIONBUILD: "Numbersf/Action-Build"        # 复刻源：scripts / patches / defconfig_utils
-      UP_SRC_AK3: "Numbersf/AnyKernel3"                  # 刷机模板（含 magiskboot、SUSFS 模块安装逻辑）
-      UP_SRC_SCHED: "Numbersf/SCHED_PATCH"               # 风驰补丁（mt6991 / sm8735 / sm8750）
-      UP_SRC_LZ4: "Numbersf/lz4_oplus"                   # LZ4 升级脚本
-      UP_SRC_APPENDIX: "Numbersf|Kernel_Manifest_Appendix"  # 附录清单（owner|repo）
+      UP_SRC_ACTIONBUILD: "${{ secrets.UP_SRC_ACTIONBUILD || 'Numbersf/Action-Build' }}"        # 复刻源：scripts / patches / defconfig_utils
+      UP_SRC_AK3: "${{ secrets.UP_SRC_AK3 || 'Numbersf/AnyKernel3' }}"                  # 刷机模板（含 magiskboot、SUSFS 模块安装逻辑）
+      UP_SRC_SCHED: "${{ secrets.UP_SRC_SCHED || 'Numbersf/SCHED_PATCH' }}"               # 风驰补丁（mt6991 / sm8735 / sm8750）
+      UP_SRC_LZ4: "${{ secrets.UP_SRC_LZ4 || 'Numbersf/lz4_oplus' }}"                   # LZ4 升级脚本
+      UP_SRC_APPENDIX: "${{ secrets.UP_SRC_APPENDIX || 'Numbersf|Kernel_Manifest_Appendix' }}"  # 附录清单（owner|repo）
       CCACHE_COMPILERCHECK: "none"
       CCACHE_NOHASHDIR: "true"
       CCACHE_NOHARDLINK: "true"
@@ -253,6 +253,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+
+      - name: Mask Upstream Vendor Names
+        run: |
+          echo "::add-mask::Numbersf"
+          echo "::add-mask::Aq1298"
+          echo "::add-mask::咿云冷雨"
 
       - name: Maximize Build Space
         if: ${{ github.event.inputs.SPACE_NOCLEAN == 'false' }}
@@ -277,33 +283,230 @@ jobs:
           mkdir -p kernel_workspace && cd kernel_workspace
 
           UPSTREAM_REPO="${UP_SRC_ACTIONBUILD}"
-          UPSTREAM_BRANCH="SukiSU-Nova"
           SELF_REPO="${{ github.repository }}"
           SELF_BRANCH="${{ github.ref_name }}"
 
+          # 内核管理器版本集成：上游每个管理器一个分支（scripts / patches / defconfig 都按管理器调好）
+          case "${{ github.event.inputs.SU_MANAGER }}" in
+            "SukiSU Nova"|"SukiSU-Nova"|SukiSU) UPSTREAM_BRANCH="SukiSU-Nova"; MGR_TAG="SukiSUNova";;
+            BaKaSU|BakaSU)        UPSTREAM_BRANCH="BakaSU";       MGR_TAG="BakaSU";;
+            FinaSU)               UPSTREAM_BRANCH="FinaSU";       MGR_TAG="FinaSU";;
+            KernelSU)             UPSTREAM_BRANCH="KernelSU";     MGR_TAG="KernelSU";;
+            KernelSU-Next)        UPSTREAM_BRANCH="KernelSU-Next"; MGR_TAG="KernelSUNext";;
+            *)                    UPSTREAM_BRANCH="SukiSU-Nova";  MGR_TAG="SukiSUNova";;
+          esac
+          echo "MGR_TAG=$MGR_TAG" >> "$GITHUB_ENV"
+
           USE_REPO="$UPSTREAM_REPO"
           USE_BRANCH="$UPSTREAM_BRANCH"
-
-          # 不再做 probe 克隆：本仓库与上游不同就直接用自己的仓库作为补丁/脚本来源
-          if [ "${SELF_REPO,,}" != "${UPSTREAM_REPO,,}" ]; then
-            USE_REPO="$SELF_REPO"
-            USE_BRANCH="$SELF_BRANCH"
-            echo "本仓库 ${SELF_REPO} 不等于上游，使用本仓库作为补丁与脚本来源"
-          fi
+          echo "管理器集成分支：$UPSTREAM_REPO @ $UPSTREAM_BRANCH（$MGR_TAG）"
 
           echo "使用仓库: $USE_REPO @ $USE_BRANCH"
-          if git clone -q "https://x-access-token:${GH_TOKEN}@github.com/${USE_REPO}.git" -b "$USE_BRANCH" Action-Build 2>/dev/null; then
+          if [ "${USE_REPO,,}" != "${SELF_REPO,,}" ] && git clone -q "https://github.com/${USE_REPO}.git" -b "$USE_BRANCH" Action-Build 2>/dev/null; then
+            echo "✅ 已取到上游管理器分支 $USE_REPO @ $USE_BRANCH"
+            git -C Action-Build log -1 --format='%h %ad %s' --date=short || true
+          elif [ "${USE_REPO,,}" = "${SELF_REPO,,}" ]; then
+            # 脚本与补丁就在本仓库里（工作区已经 checkout 过），不用再克隆自己
+            echo "本仓库即脚本/补丁来源：直接复用工作区文件，跳过克隆"
+            rm -rf Action-Build && mkdir -p Action-Build
+            for d in scripts patches lib hotswitch; do
+              [ -d "$GITHUB_WORKSPACE/$d" ] && cp -a "$GITHUB_WORKSPACE/$d" Action-Build/
+            done
+            [ -f "$GITHUB_WORKSPACE/ZRAM.zip" ] && cp -a "$GITHUB_WORKSPACE/ZRAM.zip" Action-Build/
+            [ -f "$GITHUB_WORKSPACE/README.md" ] && cp -a "$GITHUB_WORKSPACE/README.md" Action-Build/
+            echo "✅ 已就位：$(ls Action-Build | tr '\n' ' ')"
+          elif git clone -q "https://x-access-token:${GH_TOKEN}@github.com/${USE_REPO}.git" -b "$USE_BRANCH" Action-Build 2>/dev/null; then
             echo "✅ 已克隆（带凭据）$USE_REPO @ $USE_BRANCH"
-          else
-            echo "带凭据克隆失败，回退匿名克隆"
-            rm -rf Action-Build
-            if ! git clone -q "https://github.com/${USE_REPO}.git" -b "$USE_BRANCH" Action-Build; then
-              echo "❌ 无法克隆 $USE_REPO @ $USE_BRANCH（仓库不存在或不可访问）"
-              exit 1
-            fi
-            echo "✅ 已克隆（匿名）$USE_REPO @ $USE_BRANCH"
           fi
 
+          # 上游管理器分支取不到就退回本仓库副本，不让网络/改名把整条流水线挂掉
+          if [ ! -d Action-Build/scripts ]; then
+            echo "::warning title=管理器集成分支::上游 ${UPSTREAM_BRANCH} 没取到，回退本仓库副本（脚本可能与所选管理器不完全对应）"
+            rm -rf Action-Build && mkdir -p Action-Build
+            for d in scripts patches lib hotswitch; do
+              [ -d "$GITHUB_WORKSPACE/$d" ] && cp -a "$GITHUB_WORKSPACE/$d" Action-Build/
+            done
+            [ -f "$GITHUB_WORKSPACE/ZRAM.zip" ] && cp -a "$GITHUB_WORKSPACE/ZRAM.zip" Action-Build/
+            echo "✅ 已就位（本仓库副本）：$(ls Action-Build | tr '\n' ' ')"
+          fi
+
+      - name: Ensure Helper Scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "${GITHUB_WORKSPACE:-$(pwd)}"
+          mkdir -p scripts
+          # 新增辅助脚本内嵌一份：只上传 build.yml 也能正常工作；
+          # 仓库里已有同名文件则直接用仓库版本（tools/verify.sh 会比对本段内容）。
+          write_if_missing() {
+            local f="$1"
+            if [ -s "$f" ]; then
+              echo "✅ 使用仓库内已有 ${f}（$(wc -l < "$f") 行）"
+            else
+              cat > "$f"
+              chmod +x "$f"
+              echo "::notice title=辅助脚本::仓库缺少 ${f}，已用 build.yml 内嵌版本写入（$(wc -l < "$f") 行）"
+            fi
+          }
+
+          write_if_missing scripts/manifest_fallback.sh <<'EOF_MF'
+          #!/usr/bin/env bash
+          # 清单解析兜底：revision / README 解析失败时，用仓库内机型表与安全默认值补上
+          #
+          # 用法：
+          #   manifest_fallback.sh <FILE> cpu                  # 输出 CPU / ANDROID_VERSION / ANDROID_SHORT_VERSION
+          #   manifest_fallback.sh <FILE> build [cpud] [method] # 输出 CPUD / BUILD_METHOD / NOTE
+          #
+          # 约定：
+          #   - 只打印 KEY=VALUE，由调用方 eval 或逐行解析
+          #   - 查不到机型时 cpu 模式打印 ERROR=1 并以 1 退出
+          #   - build 模式对应字段为空才填默认值，实际用了默认值则 NOTE=1
+
+          set -u
+
+          FILE="${1:-}"
+          MODE="${2:-cpu}"
+          CPUD_IN="${3:-}"
+          METHOD_IN="${4:-}"
+
+          SELF_DIR=$(cd "$(dirname "$0")" && pwd)
+          TSV="${TSV:-$SELF_DIR/../tools/device-platforms.tsv}"
+
+          # 按机型名查表：先精确匹配，再退回去掉 _v/_b/_bak 后缀
+          lookup() {
+            local key="$1" row
+            [ -f "$TSV" ] || return 1
+            row=$(awk -F'\t' -v d="$key" '!/^#/ && $1==d {print $2"\t"$3; exit}' "$TSV")
+            if [ -z "$row" ]; then
+              local base
+              base=$(echo "$key" | sed -E 's/_[vb]$|_bak$//')
+              row=$(awk -F'\t' -v d="$base" '!/^#/ && $1==d {print $2"\t"$3; exit}' "$TSV")
+            fi
+            [ -n "$row" ] || return 1
+            echo "$row"
+          }
+
+          case "$MODE" in
+            cpu)
+              row=$(lookup "$FILE") || { echo "ERROR=1"; exit 1; }
+              cpu=$(echo "$row" | cut -f1)
+              andr=$(echo "$row" | cut -f2)
+              # 机型表里 Android 大版本可能是 "?"（还没查到），不能拿它拼版本串，宁可明确报错
+              case "$cpu" in
+                ""|"?"|*[!a-zA-Z0-9_]*) echo "ERROR=1"; echo "BAD=cpu"; exit 1;;
+              esac
+              case "$andr" in
+                ""|"?"|*[!0-9.]*) echo "ERROR=1"; echo "BAD=android"; exit 1;;
+              esac
+              # 机型表里只有大版本（15），revision 里通常是 15.0.0，这里补成 15.0
+              case "$andr" in
+                *.*) : ;;
+                *) andr="${andr}.0" ;;
+              esac
+              echo "CPU=$cpu"
+              echo "ANDROID_VERSION=$andr"
+              echo "ANDROID_SHORT_VERSION=${andr%%.*}"
+              ;;
+            build)
+              cpud="$CPUD_IN"
+              method="$METHOD_IN"
+              note=0
+              if [ -z "$cpud" ]; then
+                cpud=$(echo "$FILE" | sed -E 's/_[vb]$|_bak$//')
+                note=1
+              fi
+              if [ -z "$method" ]; then
+                method="gki_defconfig"
+                note=1
+              fi
+              echo "CPUD=$cpud"
+              echo "BUILD_METHOD=$method"
+              echo "NOTE=$note"
+              ;;
+            *)
+              echo "ERROR=1"; exit 2
+              ;;
+          esac
+          EOF_MF
+
+          write_if_missing scripts/ak3-extra-modules.sh <<'EOF_AE'
+          # ===== HuiMiao-extra-modules: 随包安装额外模块 =====
+          # 由构建流程追加到 anykernel.sh 末尾：
+          #   1) 热切换模块（modules/hotswitch.zip）强制安装，不询问、不可跳过
+          #   2) 其余模块（ZRAM 等）刷入后询问一次，音量上跳过 / 音量下安装
+          _mm_installer() {
+            for _p in /data/adb/ksud /data/adb/ksu/bin/ksud /data/adb/sukisu/ksud; do
+              [ -f "$_p" ] && { echo "$_p"; return 0; }
+            done
+            command -v magisk >/dev/null 2>&1 && { echo "magisk"; return 0; }
+            return 1
+          }
+          _mm_install() {
+            _z="$1"
+            _ins=$(_mm_installer) || return 2
+            if [ "$_ins" = "magisk" ]; then
+              magisk --install-module "$_z" >/dev/null 2>&1
+            else
+              "$_ins" module install "$_z" >/dev/null 2>&1
+            fi
+          }
+
+          if [ -d "$AKHOME/modules" ]; then
+            # ---------- 1) 热切换模块：强制安装 ----------
+            if [ -f "$AKHOME/modules/hotswitch.zip" ]; then
+              ui_print "============="
+              ui_print " 安装内核热切换模块（必装）..."
+              if _mm_install "$AKHOME/modules/hotswitch.zip"; then
+                ui_print " 热切换模块安装完成"
+              else
+                ui_print " 热切换模块安装失败：未找到 ksud / magisk"
+                ui_print " 内核已刷入，开机后到管理器里手动安装 hotswitch.zip"
+                for _d in /sdcard/Download /data/media/0/Download /tmp; do
+                  [ -d "$_d" ] && [ -w "$_d" ] && cp -f "$AKHOME/modules/hotswitch.zip" "$_d/" 2>/dev/null && ui_print " 已复制到 $_d/hotswitch.zip" && break
+                done
+              fi
+            fi
+
+            # ---------- 2) 其余模块：询问一次 ----------
+            _rest=""
+            for _z in "$AKHOME"/modules/*.zip; do
+              [ -e "$_z" ] || continue
+              case "$(basename "$_z")" in hotswitch.zip) continue;; esac
+              _rest="$_rest $_z"
+            done
+            if [ -n "$_rest" ]; then
+              ui_print "============="
+              ui_print " 发现可选模块："
+              for _z in $_rest; do ui_print "  - $(basename "$_z")"; done
+              ui_print "-----------------"
+              ui_print " 音量上键：跳过安装（内核照常刷入）"
+              ui_print " 音量下键：安装这些模块"
+              ui_print "============="
+              _key=""
+              while [ "$_key" = "" ]; do
+                _key=$(getevent -qlc 1 | awk '{ print $3 }' | grep 'KEY_VOLUME')
+                sleep 0.2
+              done
+              if [ "$_key" = "KEY_VOLUMEDOWN" ]; then
+                for _z in $_rest; do
+                  ui_print " 安装 $(basename "$_z") ..."
+                  if _mm_install "$_z"; then
+                    ui_print " 安装完成"
+                  else
+                    ui_print " 安装失败（没有 ksud / magisk）"
+                    break
+                  fi
+                done
+              else
+                ui_print " 已跳过可选模块（内核与热切换模块已处理好）。"
+              fi
+            fi
+          fi
+          EOF_AE
+
+          bash -n scripts/manifest_fallback.sh
+          bash -n scripts/ak3-extra-modules.sh
+          echo "✅ 辅助脚本语法检查通过"
       - name: Extract Manifest Info
         id: extract_info
         env:
@@ -395,8 +598,22 @@ jobs:
             # 获取短位 Android 版本号
             echo "ANDROID_SHORT_VERSION=${ANDROID_VERSION%%.*}" >> $GITHUB_ENV
           else
-            echo "❌ 无法从 revision 中提取 CPU 或 ANDROID_VERSION"
-            exit 1
+            echo "⚠️ revision 里没解析出 CPU / ANDROID_VERSION，改用仓库内机型表兜底"
+            FB_CPU=$(bash "${GITHUB_WORKSPACE:-.}/scripts/manifest_fallback.sh" "$FILE" cpu 2>/dev/null || true)
+            CPU=$(echo "$FB_CPU" | sed -n 's/^CPU=//p')
+            ANDROID_VERSION=$(echo "$FB_CPU" | sed -n 's/^ANDROID_VERSION=//p')
+            if [ -n "$CPU" ] && [ -n "$ANDROID_VERSION" ]; then
+              echo "✅ 兜底：CPU=$CPU, ANDROID_VERSION=$ANDROID_VERSION（来源 tools/device-platforms.tsv）"
+              echo "CPU=$CPU" >> $GITHUB_ENV
+              echo "ANDROID_VERSION=$ANDROID_VERSION" >> $GITHUB_ENV
+              echo "ANDROID_SHORT_VERSION=${ANDROID_VERSION%%.*}" >> $GITHUB_ENV
+              echo "::warning title=清单解析兜底::revision 未解析出 CPU/Android 版本，已用本地机型表兜底为 $CPU / $ANDROID_VERSION"
+              echo "| 清单解析 | ⚠️ 用了本地机型表兜底（$CPU / $ANDROID_VERSION） |" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "❌ 无法从 revision 中提取 CPU 或 ANDROID_VERSION；仓库机型表里也查不到 ${FILE} 的可用值（查不到机型，或该机的 Android 大版本还是 ?）。请补 tools/device-platforms.tsv 对应行（第 2 列芯片、第 3 列 Android 大版本）后重跑。"
+              echo "| 清单解析 | ❌ 失败（revision 与机型表都查不到 ${FILE}） |" >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
           fi
 
           echo "解析 README.md 获取 CPUD 和 BUILD_METHOD..."
@@ -409,10 +626,31 @@ jobs:
               echo "CPUD=$CPUD" >> $GITHUB_ENV
               echo "BUILD_METHOD=$BUILD_METHOD" >> $GITHUB_ENV
             else
-              echo "❌ README.md 中未找到构建命令"
+              echo "⚠️ README.md 中未找到构建命令，使用兜底值"
             fi
           else
-            echo "❌ README.md 下载失败或为空"
+            echo "⚠️ README.md 下载失败或为空，使用兜底值"
+          fi
+
+          # 兜底：CPUD / BUILD_METHOD 为空时给安全默认值（逻辑在 scripts/manifest_fallback.sh）
+          FB_OUT=$(bash "${GITHUB_WORKSPACE:-.}/scripts/manifest_fallback.sh" "$FILE" build "${CPUD:-}" "${BUILD_METHOD:-}" 2>/dev/null || true)
+          FB_CPUD=$(echo "$FB_OUT" | sed -n 's/^CPUD=//p')
+          FB_METHOD=$(echo "$FB_OUT" | sed -n 's/^BUILD_METHOD=//p')
+          FB_FLAG=$(echo "$FB_OUT" | sed -n 's/^NOTE=//p')
+          FB_NOTE=""
+          if [ "$FB_FLAG" = "1" ]; then
+            FB_NOTE=" CPUD=${FB_CPUD} BUILD_METHOD=${FB_METHOD}（兜底值）"
+            [ -n "$FB_CPUD" ] && CPUD="$FB_CPUD"
+            [ -n "$FB_METHOD" ] && BUILD_METHOD="$FB_METHOD"
+          fi
+          echo "CPUD=$CPUD" >> $GITHUB_ENV
+          echo "BUILD_METHOD=$BUILD_METHOD" >> $GITHUB_ENV
+          if [ -n "$FB_NOTE" ]; then
+            echo "⚠️ 使用兜底参数：$FB_NOTE"
+            echo "::warning title=构建参数兜底::README 解析缺失，改用兜底值：$FB_NOTE"
+            echo "| 构建参数兜底 |$FB_NOTE |" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "✅ CPUD=$CPUD, BUILD_METHOD=$BUILD_METHOD"
           fi
 
           # 传递组合信息
@@ -614,7 +852,20 @@ jobs:
             echo "KANDROID_VERSION=${KMI%-*}" >> $GITHUB_ENV
             echo "KERNEL_VERSION=${KMI#*-}" >> $GITHUB_ENV
           else
-            echo "No KMI found in build.config* and ACK_SHA files"
+            # 新版清单可能没有 BRANCH= / ACK_SHA，直接用「清单 Android 版本 + Makefile 内核版本」拼
+            KVL=$(awk '/^VERSION =/ {print $3}' ./common/Makefile 2>/dev/null)
+            KPL=$(awk '/^PATCHLEVEL =/ {print $3}' ./common/Makefile 2>/dev/null)
+            if [ -n "${KVL:-}" ] && [ -n "${KPL:-}" ]; then
+              KERNEL_VERSION="${KVL}.${KPL}"
+              KANDROID_VERSION="android${ANDROID_SHORT_VERSION:-unknown}"
+              KMI="${KANDROID_VERSION}-${KERNEL_VERSION}"
+              echo "::warning title=KMI 推导::build.config 里没有 BRANCH，已用 Makefile + 清单版本推导 KMI=$KMI"
+              echo "KMI=$KMI" >> $GITHUB_ENV
+              echo "KANDROID_VERSION=$KANDROID_VERSION" >> $GITHUB_ENV
+              echo "KERNEL_VERSION=$KERNEL_VERSION" >> $GITHUB_ENV
+            else
+              echo "No KMI found in build.config* and ACK_SHA files"
+            fi
           fi
 
           # 从 Makefile 获取完整内核版本号 (CD) 并拆分
@@ -651,6 +902,10 @@ jobs:
 
           # 内核版本的数字转换，仅前两位不包含 SUBLEVEL
           echo "KERNEL_SHORT_PATCH_VERSION=$(echo $NEW_VERSION | cut -d. -f1,2 | tr '.' '_')" >> $GITHUB_ENV
+          # KERNEL_MM：主.次 压成整数，用于「6.12 及以上」这类判断（5.10=510 / 6.6=606 / 6.12=612 / 6.17=617）
+          echo "KERNEL_MM=$(printf '%d%02d' "$VERSIONLEVEL" "$PATCHLEVEL")" >> $GITHUB_ENV
+          # KMI 里的 Android 大版本（取自 BRANCH 前缀），新系统出来不用改代码
+          echo "KMI_ANDROID=${KANDROID_VERSION#android}" >> $GITHUB_ENV
 
       - name: Legacy Kernel Compatibility
         run: |
@@ -698,11 +953,18 @@ jobs:
           TMP_MATRIX="${RUNNER_TEMP:-/tmp}/feature_matrix.txt"
           : > "$TMP_MATRIX"
 
+          # 判据是「补丁文件真的在不在」，不写死版本：上游补了新 KMI 就自动打开，没补就是 0
+          AB="${GITHUB_WORKSPACE:-.}/kernel_workspace/Action-Build/patches/bbrv3"
+          B=0
+          [ -f "$AB/0001-net-tcp-backport-BBRv3-to-$KMI_V.patch" ] && B=1
           case "$KMI_V" in
-            android12-5.10|android13-5.15|android14-6.1|android15-6.6) B=1;; *) B=0;;
+            android12-5.10|android13-5.15|android14-6.1|android15-6.6) [ -d "$AB" ] || B=1;;  # 补丁仓没克隆成功时退回白名单
           esac
+          ZR="${GITHUB_WORKSPACE:-.}/kernel_workspace/SukiSU_patch/other/zram/zram_patch/$KV"
+          Z=0
+          [ -d "$ZR" ] && Z=1
           case "$KV" in
-            5.10|5.15|6.1|6.6) Z=1;; *) Z=0;;
+            5.10|5.15|6.1|6.6) [ -d "${GITHUB_WORKSPACE:-.}/kernel_workspace/SukiSU_patch" ] || Z=1;;
           esac
           # 风驰：上游有补丁的机型直接打原版；Ace 5（非 Pro，sm8650）没有上游补丁，自动走移植
           # 原版补丁来源：上游 SCHED_PATCH 三分支实际 *.patch（mt6991 / sm8735 / sm8750）
@@ -747,7 +1009,9 @@ jobs:
             [ "$H" = "1" ] && [ "${SCHED_ON:-false}" = "true" ] && echo "PRESET_TAG=_FENGCHI" >> $GITHUB_ENV
           fi
           if [ "$VL" -ge 5 ]; then U=1; D=1; R=1; G=1; N=1; else U=0; D=0; R=0; G=0; N=0; fi
-          if [ "$VL" -ge 6 ]; then L=1; else L=0; fi
+          # lz4_oplus 的补丁只验证到 6.12：6.12 以上（6.13+ / 7.x / Android 17 新 KMI）先不给，避免打补丁硬失败
+          MM=$((VL * 100 + ${PATCHLEVEL:-0}))
+          if [ "$VL" -ge 6 ] && [ "$MM" -le 612 ]; then L=1; else L=0; fi
           if [ "${LEGACY_COMPAT:-0}" = "1" ]; then L=0; fi
 
           sup BBRV3 "$B";  mark "BBRv3 网络拥塞控制 (CCM)" "$B" "仅 5.10 / 5.15 / 6.1 / 6.6 有对应补丁，${KMI_V} 无补丁"
@@ -760,7 +1024,7 @@ jobs:
           else
             sup HMBIRD "$H"; mark "风驰驱动 (SCHED_HMBIRD)" "$H" "上游 SCHED_PATCH 只有这些机型有补丁：Ace 5 Pro / 13 / 13T / 13S / Pad 2 Pro / Pad 3 / Ace 6 / Ace 5 至尊 / Pad2 天玑 / Turbo 6 / Nord 6（Ace 5 走移植）"
           fi
-          sup LZ4 "$L";     mark "LZ4 升级 (LZ4_UPDATE)" "$L" "上游 lz4 依赖 6.x 内核 API"
+          sup LZ4 "$L";     mark "LZ4 升级 (LZ4_UPDATE)" "$L" "上游 lz4 只验证到 6.12（当前 ${VL}.${PATCHLEVEL:-0}，6.13 及以上未验证不启用）"
           sup BBG "$G";     mark "基带保护 (LSM_BBG)" "$G" "setup.sh 需 5.x 及以上"
           sup NOMOUNT "$N"; mark "NoMount (NOMOUNT)" "$N" "setup.sh 需 5.x 及以上"
           sup KPM 1;        mark "KPM / KPN 修补 (KPM)" "1" "patch_linux / kptools 对 arm64 全版本可用"
@@ -976,6 +1240,32 @@ jobs:
 
           echo "KSU_MANAGER_BRANCH=$KSU_MANAGER_BRANCH" >> $GITHUB_ENV
           echo "KSU_BUILTIN_BRANCH=$KSU_BUILTIN_BRANCH" >> $GITHUB_ENV
+
+          # ===== 管理器版本号（和上游各分支一致的规则：提交数 + 偏移）=====
+          case "$SU_MANAGER" in
+            "SukiSU Nova"|"SukiSU-Nova"|SukiSU) KSU_MGR_TAG="SukiSUNova"; KSU_OFFSET=30996;;
+            BaKaSU|BakaSU)                     KSU_MGR_TAG="BakaSU";     KSU_OFFSET=30700;;
+            FinaSU)                            KSU_MGR_TAG="FinaSU";     KSU_OFFSET=30000;;
+            KernelSU)                          KSU_MGR_TAG="KernelSU";   KSU_OFFSET=30000;;
+            KernelSU-Next)                     KSU_MGR_TAG="KernelSUNext"; KSU_OFFSET=30000;;
+            *)                                 KSU_MGR_TAG="${MGR_TAG:-Manager}"; KSU_OFFSET=30000;;
+          esac
+          KSU_COMMITS=""
+          rm -rf /tmp/mgrver
+          if git clone -q --filter=blob:none --no-checkout --single-branch \
+               -b "$KSU_MANAGER_BRANCH" "https://github.com/$SREPO" /tmp/mgrver 2>/dev/null; then
+            KSU_COMMITS=$(git -C /tmp/mgrver rev-list --count HEAD 2>/dev/null || true)
+          fi
+          if [ -n "${KSU_COMMITS:-}" ]; then
+            KSUVER=$((KSU_COMMITS + KSU_OFFSET))
+            echo "✅ 管理器版本：$SU_MANAGER $KSU_MANAGER_BRANCH 共 $KSU_COMMITS 个提交 → KSUVER=$KSUVER"
+          else
+            KSUVER="$KSU_OFFSET"
+            echo "::warning title=管理器版本::拿不到 $SREPO@$KSU_MANAGER_BRANCH 的提交数，KSUVER 用偏移默认值 $KSUVER"
+          fi
+          echo "KSUVER=$KSUVER" >> $GITHUB_ENV
+          echo "KSU_MGR_TAG=$KSU_MGR_TAG" >> $GITHUB_ENV
+          echo "| 管理器版本 | $KSU_MGR_TAG / KSUVER=$KSUVER |" >> "$GITHUB_STEP_SUMMARY"
           echo "KSU_BRANCH_SOURCE=管理器:$BR_SRC / 内置:$BI_SRC" >> $GITHUB_ENV
           echo "识别结果：管理器分支=$KSU_MANAGER_BRANCH（$BR_SRC）、内置分支=$KSU_BUILTIN_BRANCH（$BI_SRC）"
           {
@@ -1085,20 +1375,39 @@ jobs:
           FILE: ${{ matrix.device }}
         run: |
           cd kernel_workspace
+          SUSFS_OK=0
           if [ "${{ github.event.inputs.SUSFS_META }}" != "-1" ]; then
             SUSFS_META="${{ github.event.inputs.SUSFS_META }}"
-            git clone https://gitlab.com/simonpunk/susfs4ksu.git -b gki-${{ env.KANDROID_VERSION }}-${{ env.KERNEL_VERSION }}${{ github.event.inputs.SUSFS_DEV == 'true' && '-dev' || '' }}
-            cd susfs4ksu
-            if [ -n "$SUSFS_META" ]; then
-              if [[ "$SUSFS_META" =~ ^[0-9]+$ ]]; then
-                git checkout HEAD~$SUSFS_META
+            # 新系统（如 android17）上游不一定有对应补丁分支，逐个候选试，全部失败就跳过 SUSFS 而不是炸掉整条构建
+            for BR in "gki-${{ env.KANDROID_VERSION }}-${{ env.KERNEL_VERSION }}${{ github.event.inputs.SUSFS_DEV == 'true' && '-dev' || '' }}" \
+                      "gki-${{ env.KANDROID_VERSION }}-${{ env.KERNEL_VERSION }}" \
+                      "gki-${{ env.KERNEL_VERSION }}"; do
+              if git ls-remote --exit-code --heads https://gitlab.com/simonpunk/susfs4ksu.git "refs/heads/$BR" >/dev/null 2>&1; then
+                if git clone --depth 50 -b "$BR" https://gitlab.com/simonpunk/susfs4ksu.git; then
+                  echo "✅ SUSFS 补丁分支：$BR"
+                  SUSFS_BR_USED="$BR"
+                  SUSFS_OK=1
+                  break
+                fi
               else
-                git checkout "$SUSFS_META"
+                echo "ℹ️ 上游没有分支 $BR，换下一个候选"
               fi
+            done
+            if [ "$SUSFS_OK" = "1" ]; then
+              cd susfs4ksu
+              if [ -n "$SUSFS_META" ]; then
+                if [[ "$SUSFS_META" =~ ^[0-9]+$ ]]; then
+                  git checkout "HEAD~$SUSFS_META" 2>/dev/null || { git fetch --unshallow 2>/dev/null || true; git checkout "HEAD~$SUSFS_META"; }
+                else
+                  git checkout "$SUSFS_META" 2>/dev/null || { git fetch --unshallow 2>/dev/null || true; git checkout "$SUSFS_META"; }
+                fi
+              else
+                echo "SUSFS_META 为空，使用最新上游 SUSFS"
+              fi
+              cd ..
             else
-              echo "SUSFS_META 为空，使用最新上游 SUSFS"
+              echo "::warning title=SUSFS::上游没有 gki-${{ env.KANDROID_VERSION }}-${{ env.KERNEL_VERSION }} 补丁分支（新系统常见），本次跳过 SUSFS 补丁，其余功能照常"
             fi
-            cd ..
           fi
           if [ "${{ github.event.inputs.RE_KERNEL }}" = "true" ]; then
             git clone https://github.com/Sakion-Team/Re-Kernel.git
@@ -1107,8 +1416,9 @@ jobs:
             git clone "https://github.com/${UP_SRC_LZ4}.git"
           fi
           git clone https://github.com/SukiSU-Nova/SukiSU_patch.git
+          echo "SUSFS_OK=$SUSFS_OK" >> $GITHUB_ENV
           cd kernel_platform
-          if [ "${{ github.event.inputs.SUSFS_META }}" != "-1" ]; then
+          if [ "${SUSFS_OK:-0}" = "1" ]; then
             echo "正在拉取susfs补丁"
             cp ../susfs4ksu/kernel_patches/50_add_susfs_in_gki-${{ env.KANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.patch ./common/
             cp ../susfs4ksu/kernel_patches/fs/* ./common/fs/
@@ -1125,7 +1435,7 @@ jobs:
 
           cd ./common
 
-          if [ "${{ github.event.inputs.SUSFS_META }}" != "-1" ]; then
+          if [ "${SUSFS_OK:-0}" = "1" ]; then
             kotlin "$GITHUB_WORKSPACE/kernel_workspace/Action-Build/scripts/SusfsCompat.kts" apply "$PWD"
           fi
 
@@ -1136,11 +1446,11 @@ jobs:
             echo "fix_5.15_patch完成"
           fi
 
-          if [ "${{ github.event.inputs.SUSFS_META }}" != "-1" ]; then
+          if [ "${SUSFS_OK:-0}" = "1" ]; then
             echo "正在打susfs补丁"
             SUSFS_PATCH="50_add_susfs_in_gki-${{ env.KANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.patch"
 
-            if [ "$KMI" = "android16-6.12" ]; then
+            if [ "${KERNEL_MM:-0}" -ge 612 ]; then
               kotlin "$GITHUB_WORKSPACE/kernel_workspace/Action-Build/scripts/SusfsCompat.kts" prepare-patch "$PWD" "$PWD/$SUSFS_PATCH"
             fi
 
@@ -1195,7 +1505,7 @@ jobs:
           check_rejects .
 
       - name: Apply BBRv3
-        if: ${{ github.event.inputs.CCM == 'true' && env.KMI != 'android16-6.12' && env.SUP_BBRV3 != '0' }}
+        if: ${{ github.event.inputs.CCM == 'true' && env.SUP_BBRV3 == '1' }}
         run: |
           PATCH_DIR="${GITHUB_WORKSPACE}/kernel_workspace/Action-Build/patches"
           cd kernel_workspace/kernel_platform/common
@@ -1272,7 +1582,7 @@ jobs:
           echo "为 oplus_bsp_midas 模块返回幽灵任务以避免空指针崩溃..."
           patch -p1 --forward < "${PATCH_DIR}/ghost-task-for-midas.patch" || true
 
-          if [ "$KMI" = "android16-6.12" ]; then
+          if [ "${KERNEL_MM:-0}" -ge 612 ]; then
             rm -f include/uapi/linux/ntsync.h
             rm -f drivers/misc/ntsync.c
             echo "补全 IPC NS 符号导出..."
@@ -1507,7 +1817,7 @@ jobs:
           if [ "${{ github.event.inputs.CCM }}" = "true" ]; then
             kcfg_set_hidden "CONFIG_TCP_CONG_ADVANCED=y"
             kcfg_set "CONFIG_TCP_CONG_BBR=y"
-            if [ "$KMI" != "android16-6.12" ]; then
+            if [ "${KERNEL_MM:-0}" -lt 612 ]; then
               kcfg_set "CONFIG_TCP_CONG_BBR3=y"
             fi
             kcfg_set "CONFIG_NET_SCH_FQ=y"
@@ -1559,7 +1869,7 @@ jobs:
 
           # IPSET & IPv6_NAT & TTL配置*
           if [ "${{ github.event.inputs.NETFILTER }}" = "true" ]; then
-            if [[ "$KERNEL_VERSION" != "6.12" && "${CPU}" != mt* ]]; then
+            if [ "${KERNEL_MM:-0}" -lt 612 ] && [ "${CPU}" != mt* ]; then
               kcfg_set "CONFIG_BPF_STREAM_PARSER=y"
             fi
             kcfg_set "CONFIG_NETFILTER_XT_MATCH_ADDRTYPE=y"
@@ -1718,6 +2028,13 @@ jobs:
         id: fast_build
         run: |
           cd kernel_workspace/kernel_platform
+
+          # 6.12 起 ACK 只提供 Kleaf(bazel) 构建，make 路径跑不通，直接交给官方脚本
+          if [ "${KERNEL_MM:-0}" -ge 612 ]; then
+            echo "::notice title=FAST_BUILD::检测到 6.12 及以上（Kleaf/Bazel 构建），跳过 make 快编译路径，改用官方 bazel 脚本"
+            echo "fallback=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
 
           # 自动检测 LLVM_IAS
           if [[ -f ./common/build.config.arm ]] && grep -q '^LLVM_IAS=1' ./common/build.config.arm; then
@@ -1920,9 +2237,20 @@ jobs:
         if: ${{ github.event.inputs.FAST_BUILD == 'false' || steps.fast_build.outputs.fallback == 'true' }}
         run: |
           cd kernel_workspace
+          VARIANT_SH="./kernel_platform/oplus/bazel/oplus_modules_variant.sh"
           if [ -f ./kernel_platform/build_with_bazel.py ]; then
-            ./kernel_platform/oplus/bazel/oplus_modules_variant.sh ${{ env.CPUD }} ${{ env.BUILD_METHOD }}
-            ./kernel_platform/build_with_bazel.py -t ${{ env.CPUD }} ${{ env.BUILD_METHOD }}
+            # 该脚本不是每个 SOC 树都有（sm8850 的树里就没有），有才调，没有别硬跑
+            if [ -f "$VARIANT_SH" ]; then
+              bash "$VARIANT_SH" ${{ env.CPUD }} ${{ env.BUILD_METHOD }}
+            else
+              echo "ℹ️ 未找到 oplus_modules_variant.sh（$(dirname "$VARIANT_SH") 下没有），跳过变体处理"
+            fi
+            if ./kernel_platform/build_with_bazel.py -t ${{ env.CPUD }} ${{ env.BUILD_METHOD }}; then
+              echo "✅ bazel 构建完成"
+            else
+              echo "::warning title=构建回落::build_with_bazel.py 失败，改用 oplus_build_kernel.sh 重试"
+              LTO=thin SYSTEM_DLKM_RE_SIGN=0 BUILD_SYSTEM_DLKM=0 KMI_SYMBOL_LIST_STRICT_MODE=0 ./kernel_platform/oplus/build/oplus_build_kernel.sh ${{ env.CPUD }} ${{ env.BUILD_METHOD }}
+            fi
           else
             LTO=thin SYSTEM_DLKM_RE_SIGN=0 BUILD_SYSTEM_DLKM=0 KMI_SYMBOL_LIST_STRICT_MODE=0 ./kernel_platform/oplus/build/oplus_build_kernel.sh ${{ env.CPUD }} ${{ env.BUILD_METHOD }}
           fi
@@ -2074,40 +2402,97 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -u
-          # 三个管理器各自的仓库与 CI 工作流名（找不到就跳过，不阻断构建）
           case "${SU_MANAGER_NAME:-SukiSU Nova}" in
-            "SukiSU Nova") REPO="SukiSU-Nova/SukiSU-Nova"; WFS="build-manager.yml build.yml";;
-            FinaSU)        REPO="LyraVoid/FinaSU";        WFS="build.yml build-manager.yml main.yml";;
-            BaKaSU)        REPO="Baka-SU/BaKaSU";         WFS="build.yml build-manager.yml main.yml";;
-            KernelSU)      REPO="tiann/KernelSU";         WFS="build-manager.yml build.yml main.yml";;
-            KernelSU-Next) REPO="KernelSU-Next/KernelSU-Next"; WFS="build-manager.yml build.yml main.yml";;
-            *)             REPO=""; WFS="";;
+            "SukiSU Nova") REPO="SukiSU-Nova/SukiSU-Nova";;
+            FinaSU)        REPO="LyraVoid/FinaSU";;
+            BaKaSU)        REPO="Baka-SU/BaKaSU";;
+            KernelSU)      REPO="tiann/KernelSU";;
+            KernelSU-Next) REPO="KernelSU-Next/KernelSU-Next";;
+            *)             REPO="";;
           esac
           if [ -z "$REPO" ]; then echo "未知管理器，跳过 APK 下载"; exit 0; fi
+          BR="${KSU_MANAGER_BRANCH:-main}"
 
-          get_apk() {
-            local wf="$1" run_id url
-            run_id=$(gh api "repos/$REPO/actions/workflows/$wf/runs?branch=$KSU_MANAGER_BRANCH&status=success&event=push&per_page=1" --jq '.workflow_runs[0].id' 2>/dev/null || echo "")
-            [ -z "$run_id" ] || [ "$run_id" = "null" ] && return 1
-            for art in Manager manager app-release apk; do
-              url=$(gh api "repos/$REPO/actions/runs/$run_id/artifacts" 2>/dev/null | jq -r ".artifacts[] | select(.name==\"$art\") | .archive_download_url" | head -n1)
-              [ -n "$url" ] && [ "$url" != "null" ] || continue
-              curl -fsSL -H "Authorization: token $GITHUB_TOKEN" -o Manager.zip "$url" || return 1
-              mkdir -p apk_out && unzip -o -j Manager.zip "*.apk" -d apk_out >/dev/null 2>&1 || return 1
-              ls apk_out/*.apk >/dev/null 2>&1 || return 1
-              cp apk_out/*.apk ./AnyKernel3/ && return 0
+          # 上游按 ABI 拆成多个 apk（arm64-v8a / armeabi-v7a / riscv64 / x86_64），手机只该拿 arm64 那个。
+          # 文件名保持上游原样，不重命名。
+          pick_apk() {
+            local f
+            for f in apk_out/*.apk; do
+              [ -e "$f" ] || continue
+              case "$f" in *arm64*|*aarch64*) echo "$f"; return 0;; esac
+            done
+            for f in apk_out/*.apk; do
+              [ -e "$f" ] || continue
+              case "$f" in *armeabi*|*v7a*|*riscv*|*x86*) continue;; esac
+              echo "$f"; return 0
+            done
+            for f in apk_out/*.apk; do
+              [ -e "$f" ] || continue
+              echo "$f"; return 0
             done
             return 1
           }
+          install_pick() {
+            local src
+            src=$(pick_apk) || return 1
+            [ -n "$src" ] || return 1
+            cp "$src" ./AnyKernel3/
+            echo "✅ 管理器 APK：$(basename "$src")（$(du -h "$src" | cut -f1)）→ AnyKernel3/"
+            echo "MANAGER_APK_SRC=$(basename "$src")" >> "${GITHUB_ENV:-/dev/null}"
+            return 0
+          }
 
-          for wf in $WFS; do
-            if get_apk "$wf"; then echo "✅ 已从 $REPO 的 $wf（分支 $KSU_MANAGER_BRANCH）取到管理器 APK"; exit 0; fi
+          # 1) GitHub Actions 产物：不猜 workflow 文件名（上游改名很勤），直接扫最近成功的运行取最新
+          scan_runs() {
+            local Q="$1" TRIED=0 RID RNAME ARTS AID ANAME LOW
+            RUNS=$(gh api "repos/$REPO/actions/runs?$Q&per_page=40" \
+                   --jq '.workflow_runs[] | select(.status=="completed" and .conclusion=="success") | "\(.id)\t\(.name)"' 2>/dev/null || true)
+            while IFS="$(printf '\t')" read -r RID RNAME; do
+              [ -n "${RID:-}" ] || continue
+              TRIED=$((TRIED + 1)); [ "$TRIED" -gt 10 ] && break
+              ARTS=$(gh api "repos/$REPO/actions/runs/$RID/artifacts" \
+                     --jq '.artifacts[] | select(.expired==false) | "\(.id)\t\(.name)"' 2>/dev/null || true)
+              [ -n "$ARTS" ] || continue
+              while IFS="$(printf '\t')" read -r AID ANAME; do
+                [ -n "${AID:-}" ] || continue
+                LOW=$(echo "$ANAME" | tr 'A-Z' 'a-z')
+                case "$LOW" in
+                  *manager*|*apk*|*release*) ;;
+                  *) continue;;
+                esac
+                curl -fsSL -H "Authorization: token ${GITHUB_TOKEN:-}" -o /tmp/mgr.zip \
+                  "https://api.github.com/repos/$REPO/actions/artifacts/$AID/zip" || continue
+                rm -rf apk_out && mkdir -p apk_out
+                unzip -o -j /tmp/mgr.zip "*.apk" -d apk_out >/dev/null 2>&1 || true
+                if install_pick; then
+                  echo "来源：$RNAME（run $RID）/ 产物 $ANAME"
+                  echo "MANAGER_APK_SRC_FULL=$RNAME / $ANAME" >> "${GITHUB_ENV:-/dev/null}"
+                  return 0
+                fi
+              done <<< "$ARTS"
+            done <<< "${RUNS:-}"
+            [ "$TRIED" -gt 0 ] && echo "扫过 $TRIED 个运行，没找到可用的管理器 APK 产物"
+            return 1
+          }
+
+          scan_runs "branch=$BR" && exit 0
+          # 该分支没有就放宽到全部分支，仍取最新的
+          echo "该分支没取到，放宽到全部分支再扫一次"
+          scan_runs "" && exit 0
+
+          # 2) 兜底：release 资产，同样优先 arm64，别抓通用大包（文件名保持上游原样）
+          REL=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null \
+                | jq -r '.assets[]?.browser_download_url' | grep -i '\.apk$' || true)
+          for pat in 'arm64' 'aarch64' 'universal' ''; do
+            U=$(echo "${REL:-}" | grep -i "$pat" | head -n1 || true)
+            [ -n "$U" ] || continue
+            rm -rf apk_out && mkdir -p apk_out
+            curl -fsSL -o "apk_out/$(basename "$U")" "$U" || continue
+            if install_pick; then
+              echo "::warning title=APK 来源::CI 产物没取到，用的是 release 里的 $(basename "$U")，可能落后于 CI"
+              exit 0
+            fi
           done
-          # 兜底：直接下 release 里的 apk
-          rel=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null | jq -r '.assets[]?.browser_download_url' | grep -i '\.apk$' | head -n1 || true)
-          if [ -n "$rel" ]; then
-            curl -fsSL -o ./AnyKernel3/manager.apk "$rel" && echo "✅ 已从 release 取到管理器 APK" && exit 0
-          fi
           echo "::notice title=APK::$REPO 暂无可用 CI/Release APK，产物里不含管理器安装包（自己装管理器即可，不影响刷入开机）"
 
       - name: Set zip Suffix
@@ -2169,14 +2554,7 @@ jobs:
           ls -lh HotSwitch.zip
           mkdir -p ./AnyKernel3/modules
           cp HotSwitch.zip ./AnyKernel3/modules/hotswitch.zip
-          echo "✅ 热切换模块已放入 AK3 包（modules/hotswitch.zip），刷内核时可选一并安装"
-
-      - name: Upload Kernel Hot Switch Module
-        if: ${{ github.event.inputs.HOT_SWITCH == 'on' && hashFiles('HotSwitch.zip') != '' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ github.event.repository.name }}_SWITCH_${{ steps.extract_info.outputs.value }}_HuiMiao_${{ env.CKERNEL_VERSION }}${{ steps.suffix.outputs.full }}
-          path: ./HotSwitch.zip
+          echo "✅ 热切换模块已内置进 AK3 包（modules/hotswitch.zip），刷内核时强制安装，不再单独出模块压缩包"
 
       - name: Extract and Process ZRAM Module
         if: ${{ startsWith(github.event.inputs.ZRAM, '1/') && env.SUP_ZRAM != '0' }}
@@ -2246,7 +2624,7 @@ jobs:
       - name: Upload AnyKernel3
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ github.event.repository.name }}_AK3_${{ steps.extract_info.outputs.value }}_HuiMiao_${{ env.CKERNEL_VERSION }}${{ steps.suffix.outputs.full }}
+          name: AnyKernel3_${{ env.KSU_MGR_TAG }}_${{ env.KSUVER }}_${{ steps.extract_info.outputs.value }}(${{ env.CKERNEL_VERSION }})${{ steps.suffix.outputs.full }}
           path: ./AnyKernel3/*
 
       - name: Check Cache Size Before Save
