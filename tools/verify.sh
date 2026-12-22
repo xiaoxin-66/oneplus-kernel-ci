@@ -1049,6 +1049,12 @@ elif grep -q 'set_cpus_allowed_hmbird(struct task_struct \*p, const struct cpuma
 else
   bad "hmbird 的 set_cpus_allowed_hmbird 不是 6.1 三参签名/未转发 set_cpus_allowed_common"
 fi
+# tick-sched.c：6.1 的 tick_nohz_idle_stop_tick() 是薄封装，调用插到 `}` 外面会变成文件作用域语句
+if grep -A3 -F '+	android_vh_tick_nohz_idle_stop_tick_handler(NULL, NULL);' "$PORT" | grep -q '^ }$'; then
+  ok "风驰移植：tick_nohz_idle_stop_tick 的 hmbird 调用在函数体内（不在右花括号外的文件作用域）"
+else
+  bad "tick-sched.c 的 android_vh_tick_nohz_idle_stop_tick_handler 调用不在函数体内（会导致 tick-sched.c 编译失败）"
+fi
 if grep -q '用 Ace 5 Pro 原版补丁做移植' "$WF"; then
   bad "打补丁步骤仍保留「上游 Ace 5 Pro 补丁 fuzz」必败回落"
 else
