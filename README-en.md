@@ -145,7 +145,7 @@ The Fengchi driver only exists for **`sm8750` (Snapdragon 8 Elite, incl. Ace 5 P
 
 ## Credits and disclaimer
 
-A full replica of the MIT-licensed upstream implementation, rebranded for HuiMiao: workflow renamed to `build.yml`, display name `Kernel Build Action`, flash text and manager tag replaced. Core build logic is unchanged.
+A full replica of the upstream implementation, rebranded for HuiMiao. Upstream copyright and credits are listed in `CREDITS.md` (the `LICENSE` file keeps the original copyright line, as the license requires): workflow renamed to `build.yml`, display name `Kernel Build Action`, flash text and manager tag replaced. Core build logic is unchanged.
 
 Upstream projects involved (names only): SukiSU Nova, SUSFS, KernelSU / KernelSU-Next, AnyKernel3, BBRv3, ntsync, HMBIRD, DroidSpaces, Re-Kernel, NoMount, ZRAM add-on module, KPM / KPN tooling.
 

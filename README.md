@@ -291,9 +291,37 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 | 你选的机型 | 风驰来源 | 产物标记 |
 |---|---|---|
 | `oneplus_ace5_pro_b`（骁龙 8 Elite / sm8750） | 上游 `SCHED_PATCH` 的 `sm8750` 分支，原版补丁 `fengchi_oneplus_ace5_pro_b.patch` | `_FENGCHI` |
-| `oneplus_ace5_b`（骁龙 8 Gen 3 / sm8650） | 上游没有该平台分支，**自动用 Ace 5 Pro 的原版补丁移植** | `_AEC5FengchiPort` |
+| `oneplus_ace5_b`（骁龙 8 Gen 3 / sm8650） | **两路自动选**：源码有 `sched_ext` → **scx 直通**（不打补丁，调度器用设备自带的 `oplus_bsp_sched_ext.ko`）；源码没有 → 回落用 Ace 5 Pro 原版补丁移植 | `_FENGCHI_SCX` / `_AEC5FengchiPort` |
 | 13 / 13T / 13S / Pad 2 Pro / Pad 3 / Ace 6 / Ace 5 至尊 / Pad2 天玑 / Turbo 6 / Nord 6 | 各自的原版补丁 | `_FENGCHI` |
 | 其他机型 | 上游没有补丁，**不显示风驰、也不执行** | — |
+
+
+### Ace 5 的 scx 直通（推荐路径）
+
+一加官方在 `vendor_dlkm` 里就带了 `oplus_bsp_sched_ext.ko`（Ace 5 与真我 GT6 / GT Neo6 的该模块核心代码一致，属于同一套 scx 调度器），
+所以 **Ace 5 根本不需要改调度器源码**：内核只要有 `sched_ext`，开机后厂商模块加载上来就是官方风驰。
+
+构建时的行为：
+
+1. 守卫阶段检查源码里有没有 `config SCHED_CLASS_EXT`；
+2. 有 → `SCHED_MODE=scx`，**完全跳过风驰补丁**（不 fuzz、不改 sched 目录），只注入 `CONFIG_SCHED_CLASS_EXT` / `CONFIG_BPF_SYSCALL` / `CONFIG_BPF_JIT`；
+3. 没有 → `SCHED_MODE=port`，回到原来的「Ace 5 Pro 补丁移植」路径，任何 `.rej` 直接 `exit 14`。
+
+刷完在设备上验证（不重启也能先看前两条）：
+
+```bash
+ls -l /vendor_dlkm/lib/modules/oplus_bsp_sched_ext.ko   # 官方模块在不在
+lsmod | grep oplus_bsp_sched_ext                        # 有没有加载
+ls /sys/kernel/sched_ext/ 2>/dev/null                   # 有 scx 的话这里能看到调度器
+dmesg | grep -iE "sched_ext|scx" | tail -20             # 加载/报错信息
+```
+
+`lsmod` 有、`/sys/kernel/sched_ext/` 有内容，就算风驰生效；`dmesg` 里出现符号缺失（`Unknown symbol`）说明 ABI 不匹配，把 `SUFFIX` 清空（不改内核版本串）重编。
+
+### 关于「移植到其他 8G3 机型」
+
+理论上可行（同一套 scx 代码），但那是**逆向 + 真机验证**的活：需要目标机 `/vendor_dlkm/lib/modules/oplus_bsp_sched_ext.ko` 和 `/proc/kallsyms` 才能对齐符号。
+本流水线只负责「构建出带 sched_ext 的内核 + 把模块打进包里」，不做逆向；真要扩到别的机型，把这两个文件给我，我再按机型加白名单。
 
 ### 怎么用
 
@@ -431,9 +459,9 @@ bash tools/verify.sh
 
 ## 十三、免责声明与致谢
 
-本项目基于 MIT 许可的上游开源实现完整复刻并改造：工作流改名 `build.yml`、显示名 `Kernel Build Action`、刷入文案与管理器标识换成 HuiMiao 品牌，核心构建逻辑未改。
+本项目是对上游开源实现的完整复刻与改造，**上游版权与作者署名集中在 `CREDITS.md`**（`LICENSE` 保留上游原始版权声明，属许可要求）：工作流改名 `build.yml`、显示名 `Kernel Build Action`、刷入文案与管理器标识换成 HuiMiao 品牌，核心构建逻辑未改。
 
-涉及的上游项目与作者（按项目名记录，不附外链）：SukiSU Nova、SUSFS、KernelSU / KernelSU-Next、AnyKernel3、BBRv3、ntsync、HMBIRD 风驰驱动、DroidSpaces、Re-Kernel、NoMount、ZRAM 附加模块、KPM / KPN 工具。
+涉及的上游项目与作者明细见 `CREDITS.md`：构建脚本与补丁集（Action-Build）、刷机模板（AnyKernel3，原作者 osm0sis）、风驰补丁、LZ4 脚本、清单附录，以及 SukiSU Nova、SUSFS、KernelSU / KernelSU-Next、BBRv3、ntsync、DroidSpaces、Re-Kernel、NoMount、ZRAM 附加模块、KPM / KPN 工具。刷入脚本里的原作者署名行已在构建时删除，署名只保留在 `CREDITS.md`。
 
 内核构建与刷机存在风险，请自行备份、自行承担后果。构建产物仅供个人学习与自用，请遵守你所在地区法律法规与设备保修条款。
 
