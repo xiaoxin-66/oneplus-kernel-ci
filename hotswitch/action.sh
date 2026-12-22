@@ -28,7 +28,7 @@ fi
 mkdir -p "$TMP" || exit 1
 cd "$TMP" || exit 1
 
-# ---------- 1. 定位 boot 分区（自动识别 A/B 槽位） ----------
+# ---------- 1. 定位内核分区（boot 优先，没有内核再试 init_boot；自动识别 A/B 槽位） ----------
 SLOT=$(getprop ro.boot.slot_suffix)
 if [ -z "$SLOT" ]; then
   S=$(getprop ro.boot.slot)
@@ -36,49 +36,49 @@ if [ -z "$SLOT" ]; then
 fi
 [ -z "$SLOT" ] && SLOT=""
 
-BLOCK=""
+CANDS=""
 for d in /dev/block/by-name /dev/block/bootdevice/by-name /dev/block/platform/soc/by-name /dev/block/platform/14700000.ufs/by-name; do
-  if [ -e "$d/boot$SLOT" ]; then BLOCK="$d/boot$SLOT"; break; fi
-done
-if [ -z "$BLOCK" ] && [ -n "$SLOT" ]; then
-  for d in /dev/block/by-name /dev/block/bootdevice/by-name; do
-    if [ -e "$d/boot" ]; then BLOCK="$d/boot"; break; fi
+  for n in "boot$SLOT" "init_boot$SLOT" "boot" "init_boot"; do
+    [ -e "$d/$n" ] || continue
+    case " $CANDS " in *" $d/$n "*) ;; *) CANDS="$CANDS $d/$n";; esac
   done
-fi
-if [ -z "$BLOCK" ]; then
-  log "❌ 找不到 boot 分区，已停止（没有做任何写入）"
-  exit 1
-fi
+done
+[ -z "$CANDS" ] && { log "❌ 找不到 boot / init_boot 分区，已停止（没有做任何写入）"; exit 1; }
+
+# SELinux 状态（Enforcing 下写块设备可能被 avc 拦），分区逐个检查
+ENF=$(getenforce 2>/dev/null || echo Unknown)
+log "SELinux：$ENF"
+
+find_kernel() {  # $1=分区  -> 成功解包出 kernel 返回 0（不写 BLOCK，免得失败也算成功）
+  CAND="$1"
+  rm -f boot.img new-boot.img kernel ramdisk.cpio* dtb extra* second kernel_dtb
+  dd if="$CAND" of="$TMP/boot.img" 2>/dev/null || return 1
+  "$BIN/magiskboot" unpack -h boot.img >/dev/null 2>&1 || "$BIN/magiskboot" unpack boot.img >/dev/null 2>&1 || true
+  [ -f kernel ]
+}
+
+BLOCK=""
+for c in $CANDS; do
+  CTX=$(ls -Z "$c" 2>/dev/null | awk '{$1=$1} {print $1}' || true)
+  log "尝试分区：$c（上下文：${CTX:-读不到}）"
+  if find_kernel "$c"; then BLOCK="$c"; break; fi
+done
+[ -z "$BLOCK" ] && { log "❌ boot / init_boot 里都没解出 kernel，已停止（没有做任何写入）"; exit 1; }
 log "目标分区：$BLOCK（槽位：${SLOT:-A-only}）"
 
-# ---------- SELinux 上下文检查（Enforcing 下写 block 设备可能被 avc 拦） ----------
-ENF=$(getenforce 2>/dev/null || echo Unknown)
-CTX=$(ls -Z "$BLOCK" 2>/dev/null | awk '{$1=$1} {print $1}' || true)
-log "SELinux：$ENF；分区上下文：${CTX:-读不到}"
-
-# ---------- 2. 首次运行时备份当前 boot ----------
+# ---------- 2. 首次运行时备份当前分区 ----------
 if [ ! -f "$TMP/boot-orig.img" ]; then
   if dd if="$BLOCK" of="$TMP/boot-orig.img" bs=1048576 2>/dev/null; then
-    log "已备份当前 boot → $TMP/boot-orig.img"
+    log "已备份当前分区 → $TMP/boot-orig.img"
   else
     log "⚠️ 备份失败，仍继续（请自行确保有 fastboot 刷机条件）"
   fi
 fi
 
-# ---------- 3. 取出当前 boot 并解包 ----------
-rm -f boot.img new-boot.img kernel ramdisk.cpio* dtb extra* second kernel_dtb
-if ! dd if="$BLOCK" of="$TMP/boot.img" 2>/dev/null; then
-  log "❌ 读取 boot 分区失败，已停止（没有做任何写入）"
-  [ "$ENF" = "Enforcing" ] && log "   SELinux 处于 Enforcing，可能是 avc 拦截：换 Magisk 管理器执行，或临时 setenforce 0 后再试"
-  exit 1
-fi
-
-INFO=$("$BIN/magiskboot" unpack -h boot.img 2>&1)
+# ---------- 3. 确认解包结果 ----------
+INFO=$("$BIN/magiskboot" unpack -h "$TMP/boot.img" 2>&1 || true)
 echo "$INFO"
-if [ ! -f kernel ]; then
-  log "❌ 解包后没有 kernel（该机型内核可能不在 boot 分区），已停止（没有做任何写入）"
-  exit 1
-fi
+[ -f kernel ] || { log "❌ 解包后没有 kernel，已停止（没有做任何写入）"; exit 1; }
 
 # ---------- 4. 换成我们的内核（与 AK3 刷入一致：直接放原始 Image） ----------
 cp "$MODDIR/kernel" ./kernel || { log "❌ 写入 kernel 失败，已停止"; exit 1; }
@@ -99,7 +99,7 @@ fi
 # ---------- 6. 写回分区 ----------
 if ! dd if="$TMP/new-boot.img" of="$BLOCK" 2>/tmp/hui_dd.err; then
   ERR=$(cat /tmp/hui_dd.err 2>/dev/null)
-  log "❌ 写入 boot 分区失败${ERR:+：$ERR}"
+  log "❌ 写入 $BLOCK 失败${ERR:+：$ERR}"
   if [ "$ENF" = "Enforcing" ]; then
     log "   当前 SELinux 是 Enforcing，很可能是域权限拦截（avc denial）。两种办法："
     log "   1) 换到 Magisk 管理器里点「执行」（magisk 域一般可写块设备）；"
