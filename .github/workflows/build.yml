@@ -235,7 +235,7 @@ jobs:
         device: ${{ fromJSON(needs.plan.outputs.devices) }}
     runs-on: ubuntu-latest
     env:
-      # ===== 上游依赖仓库（要整体换成你自己的镜像，只改这 6 行） =====
+      # ===== 上游依赖仓库（版权归原作者，署名见 CREDITS.md；要换镜像只改这 6 行） =====
       UP_SRC_ACTIONBUILD: "Numbersf/Action-Build"        # 复刻源：scripts / patches / defconfig_utils
       UP_SRC_AK3: "Numbersf/AnyKernel3"                  # 刷机模板（含 magiskboot、SUSFS 模块安装逻辑）
       UP_SRC_SCHED: "Numbersf/SCHED_PATCH"               # 风驰补丁（mt6991 / sm8735 / sm8750）
@@ -720,15 +720,31 @@ jobs:
           esac
           if [ "$PORT_FILE" = "1" ]; then
             H=1
-            FENGCHI_PORT=1
-            echo "FENGCHI_PORT=1" >> $GITHUB_ENV
-            echo "FENGCHI_PORT_BRANCH=sm8750" >> $GITHUB_ENV
-            [ "${SCHED_ON:-false}" = "true" ] && echo "PRESET_TAG=_AEC5FengchiPort" >> $GITHUB_ENV
+            # scx 直通优先：内核只提供 sched_ext，调度器用设备自带的 oplus_bsp_sched_ext.ko
+            if grep -rqs "config SCHED_CLASS_EXT" \
+                 kernel_workspace/kernel_platform/common/init/Kconfig \
+                 kernel_workspace/kernel_platform/common/kernel/Kconfig.preempt 2>/dev/null; then
+              SCHED_MODE=scx
+              FENGCHI_PORT=0
+              echo "SCHED_MODE=scx" >> $GITHUB_ENV
+              echo "FENGCHI_PORT=0" >> $GITHUB_ENV
+              [ "${SCHED_ON:-false}" = "true" ] && echo "PRESET_TAG=_FENGCHI_SCX" >> $GITHUB_ENV
+              echo "✅ 源码支持 sched_ext → 走 scx 直通（不打补丁，不 fuzz）"
+            else
+              SCHED_MODE=port
+              FENGCHI_PORT=1
+              echo "SCHED_MODE=port" >> $GITHUB_ENV
+              echo "FENGCHI_PORT=1" >> $GITHUB_ENV
+              echo "FENGCHI_PORT_BRANCH=sm8750" >> $GITHUB_ENV
+              [ "${SCHED_ON:-false}" = "true" ] && echo "PRESET_TAG=_AEC5FengchiPort" >> $GITHUB_ENV
+              echo "⚠️ 源码没有 sched_ext，回落到补丁移植路径"
+            fi
           else
             case "$CPU_V" in
               mt6991|sm8735|sm8750) H=$HF;; *) H=0;;
             esac
             echo "FENGCHI_PORT=0" >> $GITHUB_ENV
+            [ "$H" = "1" ] && echo "SCHED_MODE=patch" >> $GITHUB_ENV
             [ "$H" = "1" ] && [ "${SCHED_ON:-false}" = "true" ] && echo "PRESET_TAG=_FENGCHI" >> $GITHUB_ENV
           fi
           if [ "$VL" -ge 5 ]; then U=1; D=1; R=1; G=1; N=1; else U=0; D=0; R=0; G=0; N=0; fi
@@ -741,7 +757,7 @@ jobs:
           sup DROID_SPACES "$D"; mark "DroidSpaces (DROID_SPACES)" "$D" "依赖 ANDROID_KABI 槽位，需 5.x 及以上"
           sup REKERNEL "$R"; mark "Re-Kernel (RE_KERNEL)" "$R" "LKM 源码按 5.x 以上内核编写"
           if [ "$PORT_FILE" = "1" ]; then
-            sup HMBIRD "$H"; mark "风驰驱动（Ace 5 移植版）" "$H" "上游没有 ${FILE_V} 的补丁，自动用 Ace 5 Pro（sm8750）补丁移植：优先 patches/fengchi/${FILE_V}.patch，否则 fuzz 移植"
+            sup HMBIRD "$H"; mark "风驰驱动（Ace 5 自动选择路径）" "$H" "源码有 sched_ext → scx 直通（用设备自带 oplus_bsp_sched_ext.ko，不打补丁）；没有 → 用 Ace 5 Pro 补丁移植到 ${FILE_V}"
           else
             sup HMBIRD "$H"; mark "风驰驱动 (SCHED_HMBIRD)" "$H" "上游 SCHED_PATCH 只有这些机型有补丁：Ace 5 Pro / 13 / 13T / 13S / Pad 2 Pro / Pad 3 / Ace 6 / Ace 5 至尊 / Pad2 天玑 / Turbo 6 / Nord 6（Ace 5 走移植）"
           fi
@@ -1328,6 +1344,14 @@ jobs:
             }
           done
 
+          if [ "${SCHED_MODE:-patch}" = "scx" ]; then
+            echo "===== scx 直通模式：不修改调度器源码 ====="
+            echo "内核只负责提供 sched_ext（CONFIG_SCHED_CLASS_EXT），调度策略由设备自带的"
+            echo "  /vendor_dlkm/lib/modules/oplus_bsp_sched_ext.ko 提供，开机后自动加载。"
+            echo "省掉整棵调度器补丁，风险与工作量都最低。"
+            exit 0
+          fi
+
           PATCH_FILE=""
           if [ "${FENGCHI_PORT:-0}" = "1" ]; then
             # ===== 移植路径（Ace 5 等上游没有分支的平台）=====
@@ -1440,6 +1464,17 @@ jobs:
 
           # Root 管理器公共配置（SukiSU Nova / FinaSU / BaKaSU 都走 KSU 内核层，配置项一致）
           kcfg_set "CONFIG_KSU=y"
+
+          # 风驰 scx 直通（Ace 5 等：源码有 sched_ext，调度器交给设备自带 .ko）
+          if [ "${SCHED_MODE:-}" = "scx" ]; then
+            echo "===== 打开 sched_ext 支持（scx 直通）====="
+            kcfg_set "CONFIG_SCHED_CLASS_EXT=y"
+            kcfg_set "CONFIG_SCHED_CLASS_EXT_SCX=y"
+            kcfg_set "CONFIG_BPF_SYSCALL=y"
+            kcfg_set "CONFIG_BPF_JIT=y"
+            kcfg_set "CONFIG_BPF_JIT_ALWAYS_ON=y"
+            echo "✅ 已注入 sched_ext / BPF 相关配置"
+          fi
 
           # KPM配置
           if [ "${{ github.event.inputs.KPM }}" = "KPM" ] || [ "${{ github.event.inputs.KPM }}" = "N/A" ]; then
@@ -1961,6 +1996,16 @@ jobs:
           fi
           # 改完文案必须过语法：SELinux / 引号类错误在这里拦住
           # ---- 追加：随包安装额外模块（热切换 / ZRAM 等），片段在 scripts/ak3-extra-modules.sh ----
+          # 去掉刷入脚本里原作者署名行（署名统一放仓库 CREDITS.md，不写进产物）
+          sed -i '/osm0sis/d; /xda-developers/d' "$F"
+          for UB in ./AnyKernel3/META-INF/com/google/android/update-binary ./AnyKernel3/tools/ak3-core.sh; do
+            [ -f "$UB" ] || continue
+            sed -i '/^#.*osm0sis/d; /^#.*xda-developers/d' "$UB"
+            # 这一行是 recovery 里真会打印的横幅，必须换掉（不是注释）
+            sed -i 's/AnyKernel3 by osm0sis @ xda-developers/Kernel Installer by HuiMiao/g' "$UB"
+            sed -i 's/osm0sis @ xda-developers/HuiMiao/g' "$UB"
+          done
+
           AK3_EXTRA_SH="${GITHUB_WORKSPACE:-$(pwd)}/scripts/ak3-extra-modules.sh"
           if [ -f "$AK3_EXTRA_SH" ] && ! grep -q 'HuiMiao-extra-modules' "$F"; then
             cat "$AK3_EXTRA_SH" >> "$F"
