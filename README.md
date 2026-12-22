@@ -12,9 +12,9 @@
 
 1. 打开仓库的 **Actions** 页面，左侧选择 **Kernel Build Action**。
 2. 点右上角 **Run workflow**，分支保持 `main`。
-3. 在 `配置文件` 下拉里选你的机型（共 57 个选项），其余参数保持默认即可。
+3. 在 `配置文件` 下拉里选你的机型（共 57 个选项，覆盖一加手机主线与 _b/_v 常用变体），其余参数保持默认即可。
 4. 点绿色 **Run workflow** 开始构建。全程约 40~90 分钟（开了极速构建会更快）。
-5. 构建完成后进入该次运行页面底部 **Artifacts**，下载 `AK3` 刷机包；开了 ZRAM 会多一个 ZRAM 模块包；`HOT_SWITCH` 开着会再多一个 `SWITCH` 内核热切换模块包。
+5. 构建完成后进入该次运行页面底部 **Artifacts**，下载 `AK3` 刷机包；开了 ZRAM 会多一个 ZRAM 模块包；热切换模块内置在刷机包里，不再单独出 `SWITCH` 包。
 
 > 只有你自己仓库的 Actions 才会跑你的构建，产物也只在你自己的 Artifacts 里，不会上传到别处。
 
@@ -28,8 +28,8 @@
 
 | 参数 | 类型 | 默认 | 说明 |
 |---|---|---|---|
-| `BUILD_ALL` | 复选框 | `false` | 一键编译全部机型。勾上后忽略下面的 `FILE`，直接把 57 台全部丢进矩阵并行构建，每台自动跳过自己不支持的功能 |
-| `FILE` | 下拉 | `oneplus_15` | 机型配置，57 个选项覆盖一加手机与平板全系（Nord / Ace / 数字旗舰 / Pad）。`BUILD_ALL=true` 时忽略 |
+| `BUILD_ALL` | 复选框 | `false` | 一键编译全部机型。勾上后忽略下面的 `FILE`，直接把 57 台全部丢进矩阵并行构建（`max-parallel: 8`，全量跑一次很费时间，建议先单机验证），每台自动跳过自己不支持的功能 |
+| `FILE` | 下拉 | `oneplus_15` | 机型配置，57 个选项覆盖一加手机与平板常用机型（含 `_b` / `_v` / `_u` / `_t` / `_s` 变体）（Nord / Ace / 数字旗舰 / Pad）。`BUILD_ALL=true` 时忽略 |
 | `SUFFIX` | 文本 | 空 | 自定义内核后缀。留空自动生成随机伪官方后缀，填 `-1` 关闭后缀 |
 | `RESUBLEVEL` | 文本 | 空 | 自定义内核 SUBLEVEL 等级欺骗 |
 | `BUILD_TIME` | 文本 | `Wed Jul 15 11:18:49 UTC 2026` | 自定义构建时间。填 `F` 使用当前 UTC 时间，填 `-1` 关闭 |
@@ -73,7 +73,7 @@
 
 | 参数 | 类型 | 默认 | 说明 |
 |---|---|---|---|
-| `HOT_SWITCH` | 下拉 | `on` | 额外产出一个「内核热切换」模块，装进管理器后点「执行」就能换内核，不用重刷 zip。详见第六节 |
+| `HOT_SWITCH` | 下拉 | `on` | 把「内核热切换」模块内置进刷机包，刷完点「执行」就能换内核，不用重刷 zip。详见第七节 |
 
 ---
 
@@ -81,9 +81,17 @@
 
 ### AnyKernel3 刷机包
 
-命名格式：`<仓库名>_AK3_<机型显示名>_HuiMiao_<内核版本><后缀>`
+命名格式沿用上游各管理器分支的写法：
 
-例如：`oneplus-kernel-ci_AK3_OnePlus15_HuiMiao_6.6.118-...`
+```
+AnyKernel3_<管理器>_<管理器版本号>_<机型显示名>_Android<大版本>(<内核版本>)<后缀>
+```
+
+- `<管理器>`：`SukiSUNova` / `BakaSU` / `FinaSU` / `KernelSU` / `KernelSUNext`
+- `<管理器版本号>`：该管理器分支的提交数 + 偏移（SukiSUNova `+30996`、BakaSU `+30700`、其余 `+30000`），跟着上游一起涨
+- `<后缀>`：ZRAM 算法、KPM/KPN、BBG、`_ILH`、DroidSpaces、Re-Kernel、LZ4、风驰标记（原版 `_FENGCHI` / 移植 `_AEC5FengchiPort`）
+
+例如：`AnyKernel3_SukiSUNova_31500_OnePlus15_Android16(6.12.58)_LZ4UPD_FENGCHI`
 
 刷入时在管理器里显示的文案（已换成我们自己的标识）：
 
@@ -115,7 +123,7 @@ Magisk 检测、SUSFS 模块安装、音量键选择等交互逻辑保持原样�
 
 安装器识别顺序：`ksud`（`/data/adb/ksud` → `/data/adb/ksu/bin/ksud` → `/data/adb/sukisu/ksud`），都没有则回落 `magisk --install-module`。
 
-`SUSFS 模块`（`ksu_module_susfs_*.zip`）仍走原来的独立询问逻辑，和随包模块互不影响。单独的 `SWITCH` / `ZRAM` 产物依旧会单独上传，想事后补装也行。
+`SUSFS 模块`（`ksu_module_susfs_*.zip`）仍走原来的独立询问逻辑，和随包模块互不影响。ZRAM 模块仍单独产出压缩包；热切换模块只在刷机包内置，不再单独上传。
 
 
 
@@ -188,13 +196,86 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 
 | 变量 | 用途 |
 |---|---|
-| `UP_SRC_ACTIONBUILD` | 复刻源仓库：`scripts/`（defconfig 工具、SUSFS 兼容脚本）、`patches/` |
+| `UP_SRC_ACTIONBUILD` | 复刻源仓库：`scripts/`（defconfig 工具、SUSFS 兼容脚本）、`patches/`。**分支按 `SU_MANAGER` 自动切**（见第六节），所以每个管理器用的都是它自己那一版的脚本与补丁 |
 | `UP_SRC_AK3` | 刷机模板：`anykernel.sh`、`tools/magiskboot`、SUSFS 模块安装 |
 | `UP_SRC_SCHED` | 风驰补丁（`mt6991` / `sm8735` / `sm8750` 三分支） |
 | `UP_SRC_LZ4` | LZ4 升级脚本 |
 | `UP_SRC_APPENDIX` | 清单附录仓库（`owner|repo`），`DYNAMIC_REPO=auto` 时也按它的 owner 走 |
 
 想全部换成自己的镜像，把这 6 行改成你的地址即可，其它代码不用动。`DYNAMIC_REPO` 默认 `auto`，表单上不再出现任何上游账号名。
+
+
+### 清单解析兜底（解析失败不会炸在后面）
+
+`Extract Manifest Info` 需要从清单 XML 的 `revision` 和仓库 README 里解析出 `CPU / ANDROID_VERSION / CPUD / BUILD_METHOD`。上游 README 改格式、清单缺字段时，以前会直接 `exit 1`，或者带着空参数一路跑到 `Build Kernel` 才报错。现在：
+
+| 缺什么 | 兜底从哪来 |
+|---|---|
+| `CPU` / `ANDROID_VERSION` | `tools/device-platforms.tsv`（57 台机型真实平台表，先精确匹配，再退回去掉 `_v/_b/_bak` 的名字） |
+| `CPUD` | 由机型名推导（`oneplus_ace5_b` → `oneplus_ace5`） |
+| `BUILD_METHOD` | 默认 `gki_defconfig` |
+
+- 用了兜底会在日志打 `::warning::`，并在 Job Summary 里记一行，一眼能看出这台用了兜底值。
+- 如果机型表里也查不到该机型，仍然**硬失败**（不会静默产出错包）。
+- 逻辑集中在 `scripts/manifest_fallback.sh`，可以单独跑：`bash scripts/manifest_fallback.sh oneplus_ace5_b cpu`。
+- **只上传 build.yml 也能跑**：`Ensure Helper Scripts` 步骤内嵌了 `scripts/manifest_fallback.sh` 与 `scripts/ak3-extra-modules.sh` 的完整内容，仓库里没有这两个文件时自动写入（日志打 `notice`）；仓库里有就用仓库版本。`tools/verify.sh` 会比对两边是否一致，改了脚本忘记改内嵌会直接报错。
+
+
+### 管理器安装包（保持上游原名，自动取最新）
+
+刷机包根目录里的 apk 是**给你刷完自己装的管理器**，刷入脚本不会自动装它（recovery 里 `pm install` 不可靠）。文件名、版本号完全保持上游原样（如 `SukiSU_Nova_v3.0.1_35204-arm64-v8a-release.apk`），不改名、不改版本串。五个管理器（SukiSU Nova / FinaSU / BaKaSU / KernelSU / KernelSU-Next）走同一套取包逻辑。
+
+- 取包顺序：① 扫该仓库**最近成功的 Actions 运行**（不猜 workflow 文件名，上游改名很勤）→ 取产物里的 apk；② 该分支扫不到就**放宽到全部分支**再扫一次；③ 还不行才退到 release 资产，并在日志打黄色警告说明可能落后于 CI。
+- 上游按 ABI 拆包（`arm64-v8a` / `armeabi-v7a` / `riscv64` / `x86_64`），脚本**优先 arm64**，其次无 ABI 标记的通用包，最后才拿别的；不会把四个 ABI 一起塞进包，也不会误拿 x86 的。
+- 实际用的是哪个文件会打在日志里：`✅ 管理器 APK：xxx.apk（13.5M）→ AnyKernel3/`，Summary 里也记一行来源，方便核对版本。
+
+### 6.12（Android 16 / Kleaf）能不能编
+
+能，但走的是 bazel 而不是 make：
+
+| 项 | 6.12 的行为 |
+|---|---|
+| 清单 | `OnePlusOSS/kernel_manifest` 的 `oneplus/sm8850` 分支，含 `oneplus_15.xml` / `oneplus_15t.xml` / `oneplus_pad_3_pro.xml` / `oneplus_pad_4.xml`；同源镜像仓库有同名分支，内容一致 |
+| 版本 | `android_kernel_common_oneplus_sm8850` 的 `…_16.0.0_oneplus_15` = `6.12.58`，`…_16.0_oneplus_15t` = `6.12.38`；`build.config.constants` 里 `BRANCH=android16-6.12` |
+| 构建 | `FAST_BUILD=true` 的 make 路径在 6.12 上跑不通，已改成**检测到 6.12 自动回落**官方 bazel（`build_with_bazel.py -t canoe perf`） |
+| 变体脚本 | `oplus/bazel/oplus_modules_variant.sh` 在 sm8850 树里不存在，已改成**有才调**，不会再因为 `No such file` 直接失败 |
+| 双保险 | bazel 失败会自动用 `oplus/build/oplus_build_kernel.sh` 重试 |
+| 自动跳过 | ZRAM 模块（补丁只到 6.6）、风驰（`SCHED_PATCH` 无 sm8850）、BBRv3（补丁只到 6.6） |
+
+### 向前兼容（Android 17 / 新内核不用改代码）
+
+所有版本判断都改成了数值比较，不再写死某个 KMI：
+
+| 机制 | 变量 | 例子 |
+|---|---|---|
+| 内核版本数值 | `KERNEL_MM` = 主×100 + 次 | `5.10→510`、`6.6→606`、`6.12→612`、`6.17→617` |
+| 系统大版本 | `KMI_ANDROID` | `android17-6.17 → 17` |
+
+判断规则：`>= 612` 一律按 Kleaf/Bazel 处理（FAST 快编译跳过、SUSFS 走 `SusfsCompat` 预处理、ntsync 删除并补 `put_ipc_ns` 导出、不写 `CONFIG_TCP_CONG_BBR3`、不写 `CONFIG_BPF_STREAM_PARSER`）。
+
+**功能是否可用改成看补丁在不在**，而不是看版本号：
+
+- BBRv3：存在 `patches/bbrv3/0001-net-tcp-backport-BBRv3-to-<KMI>.patch` 才开 → 上游哪天补了 android17 的补丁，自动就生效。
+- ZRAM：`SukiSU_patch/other/zram/zram_patch/<内核版本>/` 目录存在才开。
+- SUSFS：依次尝试 `gki-<KMI>` → `gki-<KMI>-dev` → `gki-<内核版本>`，全都没有就**跳过 SUSFS 继续编译**（新系统常见），不再 `git clone` 一句失败把整条流水线带走。
+
+低版本不受影响：`< 6.1` 仍走向下兼容（不改版本串、`Image.gz`、关 LZ4 升级），5.10/5.15 的 `fix_5.15.legacy`、`unicode_6.1-`、`vfs_statx` 适配全部保留。
+
+### Android 17 与高低版本兼容
+
+**现状（2026-12）**：上游还没有 Android 17 的清单。`OnePlusOSS/kernel_manifest` 目前 13 个分支、74 个机型 xml，最新 revision 是 `_b_16.0.0_*`（6.12）；清单附录仓库只有 10 条 mtk oneplus 分支。所以 17 的源码一放出来，本流水线**不用改代码**就能接。
+
+已做的版本无关化：
+
+| 机制 | 作用 |
+|---|---|
+| `KERNEL_MM` 数值比较（5.10=510 / 6.12=612 / 6.17=617 / 7.0=700） | 所有「6.12 及以上」的判断都走数值，17 的 6.17 / 7.x 自动命中，不需要再改条件 |
+| KMI 推导兜底 | 清单里 `build.config` 没有 `BRANCH=` 时，用 `Makefile` 的 `VERSION/PATCHLEVEL` + 清单 Android 版本拼出 `android17-6.17`，不会因为少一行 BRANCH 就空跑 |
+| 功能门控按版本收缩 | BBRv3 / ZRAM 只在 5.10 / 5.15 / 6.1 / 6.6 出现；风驰只在有上游补丁的机型出现；LZ4 只到 6.12（更高版本未验证，自动跳过而不是打补丁硬失败） |
+| 低版本兼容 `LEGACY_COMPAT` | 内核 < 6.1 自动开：不改内核版本串、镜像按 `Image.gz` 交包、关 LZ4 升级，避免 `vendor_dlkm` vermagic 不匹配卡开机 |
+| 机型表兜底 | 57 台机型的平台 / Android 大版本都在 `tools/device-platforms.tsv`，清单解析失败也能继续；查不到才硬失败 |
+
+给 Android 17 机型刷的时候按这个顺序来：先 `KPM=N/A` + 全部补丁关，确认能开机，再逐项加。
 
 ## 六、Root 管理器（五选一：SukiSU Nova / FinaSU / BaKaSU / KernelSU / KernelSU-Next）
 
@@ -207,6 +288,14 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 | `BaKaSU` | `Baka-SU/BaKaSU` | 内置分支是 `builtin-new` 时**不带参数**（取最新 tag），否则传分支 | 布局不同，找不到就保留上游原串并提示 |
 | `KernelSU` | `tiann/KernelSU` | `setup.sh <内置分支>`（主分支 `main`） | 同 Nova |
 | `KernelSU-Next` | `KernelSU-Next/KernelSU-Next` | `setup.sh <内置分支>`（默认分支是 `dev`，`master` 也有） | 同 Nova |
+
+### 管理器版本集成（每个管理器取它自己那一版脚本）
+
+上游的构建脚本仓库是按管理器分分支维护的：`SukiSU-Nova`（默认）/ `BakaSU` / `FinaSU` / `KernelSU` / `KernelSU-Next`。这条流水线会按你选的 `SU_MANAGER` 自动去对应分支取 `scripts/` 和 `patches/`，所以你编哪个管理器，用的就是那个管理器调好的补丁集，不会拿 SukiSU 的脚本去编 BaKaSU。
+
+- 分支映射：`SukiSU Nova→SukiSU-Nova`、`BaKaSU→BakaSU`、`FinaSU→FinaSU`、`KernelSU→KernelSU`、`KernelSU-Next→KernelSU-Next`
+- 取不到该分支（改名 / 网络）会打黄色警告并回退到本仓库里的副本，不会整条挂掉
+- 每次构建日志会打印实际用的分支和最新提交（`git log -1`），产物名里的管理器版本号也是按这条分支的提交数算的
 
 ### 集成顺序（三级回落，不会因为一步失败就整包报废）
 
@@ -226,25 +315,28 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 
 | 想要 | 怎么填 |
 |---|---|
-| SukiSU Nova（推荐） | `SU_MANAGER=SukiSU Nova`、`KSU_META=main/builtin/HuiMiao/` |
-| FinaSU | `SU_MANAGER=FinaSU`、`KSU_META` 的分支名改成 FinaSU 仓库里真实存在的分支 |
-| BaKaSU | `SU_MANAGER=BaKaSU`、内置分支填 `builtin-new` 即取最新 tag |
-| KernelSU（官方） | `SU_MANAGER=KernelSU`、分支一般填 `main` |
-| KernelSU-Next | `SU_MANAGER=KernelSU-Next`、分支填 `master`（稳定）或 `dev`（跟随默认分支） |
+| 任意管理器（推荐） | `KSU_META` 保持默认 `auto/auto/HuiMiao/`：管理器分支、内置分支都自动取各仓库**当前默认分支**，永远是拉到最新的 |
+| SukiSU Nova | `SU_MANAGER=SukiSU Nova` |
+| FinaSU | `SU_MANAGER=FinaSU` |
+| BaKaSU | `SU_MANAGER=BaKaSU`，内置分支想要最新 tag 就填 `builtin-new` |
+| KernelSU（官方） | `SU_MANAGER=KernelSU` |
+| KernelSU-Next | `SU_MANAGER=KernelSU-Next`，想跟默认分支就留 `auto` |
+
+> 管理器的内核层和安装包都按「最新」取：分支名 `auto` → 仓库默认分支的最新提交；APK 扫该仓库最近成功的 Actions 运行。想锁旧版本，把 `KSU_META` 的分支或第 4 段 hash 填死即可。
 | 不想管分支 | `KSU_META=auto/auto/HuiMiao/` —— 管理器和内置分支全自动识别 |
 
 内核热切换模块和五个管理器都兼容，装在哪个管理器里都能点「执行」。
 
 ## 七、内核热切换（HOT_SWITCH）
 
-构建时会多产出一个**内核热切换模块**：装进管理器后，在模块页面点一下「执行」，就把这次构建的内核写进当前槽位的 `boot` 分区，重启即生效。不用重刷 zip、不用进 recovery、不用连电脑。
+热切换模块**内置在刷机包里**（`modules/hotswitch.zip`），刷内核时强制安装、不询问、不可跳过，所以**不再单独产出 `_SWITCH_` 模块压缩包**。装好后在管理器模块页面点一下「执行」，就把这次构建的内核写进当前槽位的 `boot` 分区，重启即生效。不用重刷 zip、不用进 recovery、不用连电脑。
 
-**产物名**：`<仓库名>_SWITCH_<机型显示名>_HuiMiao_<内核版本><后缀>`
+**它从哪来**：`HOT_SWITCH=on` 时构建会把内核镜像 + `action.sh` 打成 `modules/hotswitch.zip` 塞进 AK3；刷入阶段用 `ksud module install`（找不到就 `magisk --install-module`）装进去，失败则把 zip 复制到 `/sdcard/Download/` 供你手动装。
 
 **使用步骤**
 
-1. **第一次必须先刷一次 AK3**（`.zip` 刷机包），把 boot 分区的 AVB 校验处理好；只装热切换模块、从没刷过 AK3 的机器不要直接用。
-2. 下载 `SWITCH` 包，在管理器「模块」页面安装。
+1. **先刷一次 AK3**（`.zip` 刷机包），boot 分区的 AVB 校验和热切换模块在这一步一起处理好。
+2. 刷完进管理器「模块」页面，确认 `hotswitch` 已在列表里（刷入时自动装的）。
 3. 安装完不要重启，直接在该模块上点「执行」（SukiSU Nova / FinaSU / BaKaSU / KernelSU / KernelSU-Next / Magisk 的模块「执行」按钮）。
 4. 脚本会打印 `目标分区`、`已备份当前 boot`、`✅ 内核已切换：<版本>`。
 5. 手动重启生效。首次开机会比平时久。
@@ -264,7 +356,7 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 
 **切回旧内核**
 
-- 装另一个版本构建出的 `SWITCH` 包，同样点「执行」；或
+- 刷另一个版本的刷机包（热切换模块随包自动更新），同样点「执行」；或
 - 进 fastboot：`fastboot flash boot <设备上的 boot-orig.img>`（先把备份拷出来）。
 
 **限制**（说清楚，免得白折腾）
