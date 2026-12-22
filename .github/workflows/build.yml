@@ -273,7 +273,29 @@ jobs:
           REMOVE_ANDROID: 'true'
           REMOVE_HASKELL: 'true'
           REMOVE_CODEQL: 'true'
-        run: bash scripts/maximize-build-space.sh
+        run: |
+          set -euo pipefail
+          # 扩卷脚本会把一块新的空 ext4 卷挂到 $GITHUB_WORKSPACE 上。
+          # 挂载后原来 checkout 出来的仓库（.github / patches / scripts / devices.json ...）全被盖住、看不见，
+          # 之前就是这样导致「仓库缺 scripts/*.sh」「仓库缺 patches/fengchi/xxx.patch」——不是没传，是挂载盖掉了。
+          # 所以先把整个工作区（含 .git、隐藏文件、可执行位）暂存到 /tmp，扩完卷、挂上之后再原样搬回来。
+          STASH="$(mktemp -d /tmp/repo-stash.XXXXXX)"
+          cp -a "$GITHUB_WORKSPACE/." "$STASH/"
+          echo "暂存仓库文件：$(ls -1 "$GITHUB_WORKSPACE" | wc -l) 项 → $STASH"
+          # 扩卷脚本自己也在仓库里，从暂存副本里跑，避免挂载后被盖住
+          bash "$STASH/scripts/maximize-build-space.sh"
+          cp -a "$STASH/." "$GITHUB_WORKSPACE/"
+          rm -rf "$STASH"
+          # 搬回后立刻自证：关键文件必须都在，缺了当场报错，绝不带着空工作区往下跑
+          MISS=""
+          for f in .github patches scripts devices.json; do
+            [ -e "$GITHUB_WORKSPACE/$f" ] || MISS="$MISS $f"
+          done
+          if [ -n "$MISS" ]; then
+            echo "::error title=工作区恢复失败::扩卷后仓库文件不见了：$MISS（后续步骤会找不到补丁和脚本）"
+            exit 1
+          fi
+          echo "✅ 扩卷后仓库文件已恢复：$(ls -1 "$GITHUB_WORKSPACE" | wc -l) 项（含 patches/ scripts/）"
 
       - name: Configure Git
         env:
