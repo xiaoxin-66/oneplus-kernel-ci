@@ -3,7 +3,9 @@
 上游 SCHED_PATCH（署名见仓库根目录 `CREDITS.md`）只提供 `mt6991` / `sm8735` / `sm8750` 三条 CPU 分支，
 一加 Ace 5（非 Pro，sm8650）没有对应补丁，走「移植」路径。
 
-工作流 `AEC5_FENGCHI=ace5` 时的查找顺序：
+已提供 `oneplus_ace5_b.patch`（按 6.1.141 / sm8650 手工移植，基线是上游 `fengchi_oneplus_13_global`，零模糊可打、无 reject）。
+
+查找顺序（有本机型补丁时**优先走 port**，不再被「源码里有 sched_ext」短路成 scx 直通）：
 
 1. **本目录下的 `<机型>.patch`**（优先）
    例如 `oneplus_ace5_b.patch`，即针对 Ace 5 源码手工调整好的风驰补丁。
