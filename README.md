@@ -225,9 +225,25 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 
 刷机包根目录里的 apk 是**给你刷完自己装的管理器**，刷入脚本不会自动装它（recovery 里 `pm install` 不可靠）。文件名、版本号完全保持上游原样（如 `SukiSU_Nova_v3.0.1_35204-arm64-v8a-release.apk`），不改名、不改版本串。五个管理器（SukiSU Nova / FinaSU / BaKaSU / KernelSU / KernelSU-Next）走同一套取包逻辑。
 
-- 取包顺序：① 扫该仓库**最近成功的 Actions 运行**（不猜 workflow 文件名，上游改名很勤）→ 取产物里的 apk；② 该分支扫不到就**放宽到全部分支**再扫一次；③ 还不行才退到 release 资产，并在日志打黄色警告说明可能落后于 CI。
-- 上游按 ABI 拆包（`arm64-v8a` / `armeabi-v7a` / `riscv64` / `x86_64`），脚本**优先 arm64**，其次无 ABI 标记的通用包，最后才拿别的；不会把四个 ABI 一起塞进包，也不会误拿 x86 的。
-- 实际用的是哪个文件会打在日志里：`✅ 管理器 APK：xxx.apk（13.5M）→ AnyKernel3/`，Summary 里也记一行来源，方便核对版本。
+- 取包方式：**完全照上游五个分支的写法，没有第二套逻辑**：
+  ```bash
+  # 仓库 / workflow 文件 / 产物名，按管理器一一对应（与上游分支原文相同）
+  SukiSU Nova → SukiSU-Nova/SukiSU-Nova + build-manager.yml    + Manager
+  FinaSU      → LyraVoid/FinaSU        + build-manager.yml    + manager
+  BaKaSU      → Baka-SU/BaKaSU         + build-manager.yml    + Manager-release
+  KernelSU    → tiann/KernelSU         + build-manager.yml    + manager
+  KernelSU-Next → KernelSU-Next/KernelSU-Next + build-manager-ci.yml + manager
+
+  RUN_ID=$(gh api "repos/$REPO/actions/workflows/$WF/runs?branch=$BR&status=success&event=push&per_page=1" --jq '.workflow_runs[0].id')
+  ART_URL=$(gh api "repos/$REPO/actions/runs/$RUN_ID/artifacts" --jq ".artifacts[] | select(.name == \"$ART\") | .archive_download_url" | head -n1)
+  curl -fL -H "Authorization: token $GITHUB_TOKEN" -o "${ART}.zip" "$ART_URL"
+  unzip -j -o "${ART}.zip" "*.apk" -d ./AnyKernel3/
+  ```
+- 拿不到就照上游原句收工，不改道、不扫别的分支、不猜产物名、不碰 release：
+  - `No successful workflow run found on branch <分支>. Skipping download.`
+  - `No artifact '<产物名>' found in run <id>. Skipping download.`
+- 内核层同理：`curl -LSs "https://raw.githubusercontent.com/<repo>/${KSU_MANAGER_BRANCH}/kernel/setup.sh" | bash -s "$KSU_BUILTIN_BRANCH"`（KernelSU / KernelSU-Next 的 URL 带上游那个 `refs/heads/`），`KSUVER` = 该仓库 `git rev-list --count` + 固定偏移（Nova 30996 / BaKaSU 30700 / 其余 30000）。
+- 关于版本：编进内核的 `KSUVER` 和包里 apk 的名字都由各自上游算出来，不再做额外比对（上游怎么做就怎么做）；如果两边不同步，日志里能看到实际取到的包名和 `KSUVER`，自行判断。
 
 ### 6.12（Android 16 / Kleaf）能不能编
 
