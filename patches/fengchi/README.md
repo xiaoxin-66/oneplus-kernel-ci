@@ -29,3 +29,11 @@
   于是 `kernel/sched/core.c` 里 `#ifdef CONFIG_HMBIRD_SCHED` 内的调用报
   `call to undeclared function 'hmbird_set_sched_prop'`。现已把该块整体搬到 `task_nice()` 函数体之后
   （注释闭合之后），`#ifdef CONFIG_HMBIRD_SCHED` 与 `#endif` 成对，仍 73 文件、零 reject。
+
+- **hmbird.c（v4）**：`set_cpus_allowed_hmbird` 仍是 6.6 的二参签名
+  `(struct task_struct *p, struct affinity_context *ctx)`，而 6.1 的调度类接口是
+  `(struct task_struct *p, const struct cpumask *new_mask, u32 flags)`，两处编译报错：
+  `hmbird.c:2910: too few arguments to function call, expected 3, have 2` 和
+  `hmbird.c:3406: incompatible function pointer types`。现改为 6.1 三参签名并转发
+  `set_cpus_allowed_common(p, new_mask, flags)`，与 6.1 的 `set_cpus_allowed_scx` 写法一致。
+  已用 6.1.141 源码实编 `kernel/sched/build_policy.o` 通过（`CONFIG_HMBIRD_SCHED=y`，零 error），仍 73 文件、零 reject。
