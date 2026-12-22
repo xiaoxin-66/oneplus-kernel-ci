@@ -341,7 +341,7 @@ EOF
   [ "$(rm_t KernelSU no_such_branch/builtin/HuiMiao/)" = "0" ] || { MFAIL=1; bad "分支写错时未回落成功"; }
   grep -q 'no_such_branch' "$RB/t/out" && grep -q '分支回落\|改用 main' "$RB/t/out" || { MFAIL=1; bad "分支回落未提示"; }
   [ "$(rm_t KernelSU-Next master/builtin/HuiMiao/)" = "0" ] || { MFAIL=1; bad "KernelSU-Next 集成失败"; }
-  grep -q 'KernelSU-Next/KernelSU-Next' "$RB/t/out" || { MFAIL=1; bad "KernelSU-Next 仓库地址错误"; }
+  grep -q 'pershoot/KernelSU-Next' "$RB/t/out" || { MFAIL=1; bad "KernelSU-Next 源码仓库应跟上游一样用 pershoot/KernelSU-Next（CI 仍在 KernelSU-Next 组织）"; }
   # auto：管理器分支走仓库默认分支，内置分支自动挑 builtin-new
   [ "$(rm_t KernelSU auto/auto/HuiMiao/)" = "0" ] || { MFAIL=1; bad "auto 分支模式执行失败"; }
   grep -q 'SETUP_ARGS=\[builtin-new\]' "$RB/t/setup.log" || { MFAIL=1; bad "auto 模式未把自动识别的内置分支传下去"; }
@@ -532,6 +532,41 @@ grep -q 'patch -p1 -F 0 --dry-run' "$WF" || { bad "ZRAM 补丁没有 dry-run 严
 grep -q 'exit 15' "$WF" || { bad "OGKI 转换补丁失败没有中止构建"; FZ=1; }
 grep -q 'Suffix Vermagic Warning' "$WF" || { bad "自定义后缀没有 vermagic 警告（6.x 也要警告，不只是 5.x）"; FZ=1; }
 [ "$FZ" -eq 0 ] && ok "补丁严格化：全部 0 fuzz（ZRAM 先 dry-run、OGKI 失败直接停）、后缀改版本串对 6.x 也警告" || bad "补丁严格化不完整"
+# ---------- 5h-d0. 管理器 APK：完全上游写法（无任何自定义兜底） ----------
+UP=0
+python3 - "$WF" <<'PYEOF' || UP=1
+import sys, yaml
+wf = yaml.safe_load(open(sys.argv[1], encoding='utf-8'))
+steps = wf['jobs']['build']['steps']
+env = wf['jobs']['build']['env']
+apk = [s for s in steps if s.get('name') == 'Download Latest Manager APK'][0]['run']
+errs = []
+# 上游五分支三件套
+for wfname, art in (('build-manager.yml', 'Manager'), ('build-manager-ci.yml', 'manager'), ('Manager-release', '')):
+    if wfname not in apk: errs.append(f'缺上游三件套参数：{wfname}')
+for tok in ('actions/workflows/$WF/runs?branch=$BR&status=success&event=push&per_page=1',
+            '.workflow_runs[0].id',
+            'actions/runs/$RUN_ID/artifacts',
+            '.name == \\"$ART\\"',
+            'archive_download_url',
+            'Authorization: token $GITHUB_TOKEN',
+            'unzip -j -o \"${ART}.zip\" \"*.apk\" -d ./AnyKernel3/'):
+    if tok not in apk: errs.append(f'APK 步骤缺上游原样写法：{tok}')
+if 'No successful workflow run found on branch' not in apk: errs.append('缺上游原文提示（拿不到 run 时）')
+if "No artifact '$ART' found in run" not in apk: errs.append('缺上游原文提示（拿不到产物时）')
+# 自定义兜底必须一个不剩
+for tok in ('scan_forgejo', 'scan_runs', 'scan_upstream', 'APK_FALLBACK', 'MISMATCH_FILE',
+            'pick_apk', 'install_pick', '/api/v1/repos/', 'releases/latest', 'UP_WORKFLOW', 'UP_ARTIFACT'):
+    if tok in apk: errs.append(f'仍有自定义取包残留：{tok}')
+if 'UP_SRC_FORGEJO' in env: errs.append('env 里还留着 UP_SRC_FORGEJO')
+if 'shirkneko' in str(env) or 'nya.shirkneko' in open(sys.argv[1], encoding='utf-8').read():
+    errs.append('文件里还留着自建站域名')
+if 'pershoot/KernelSU-Next' not in [s for s in steps if s.get('name') == 'Add Root Manager'][0]['run']:
+    errs.append('KernelSU-Next 的 setup.sh 源没按上游用 pershoot/KernelSU-Next')
+if errs: print(*errs, sep=chr(10)); sys.exit(1)
+PYEOF
+[ "$UP" -eq 0 ] && ok "管理器 APK：只有上游那一套（repo + workflow 文件 + 精确产物名 + 上游原文提示），自定义兜底与自建站已全部删除" || bad "管理器 APK 尚未回到纯上游写法"
+
 [ "$MGI" -eq 0 ] && ok "管理器版本集成：五个管理器各取对应上游分支，KSUVER 按提交数+偏移，AK3 命名对齐上游 AnyKernel3_<管理器>_<版本>_<机型>(<内核>)<后缀>" || bad "管理器版本集成 / AK3 命名不对"
 
 
@@ -595,51 +630,30 @@ PYEOF
 
 # ---------- 5j. 管理器 APK：保持上游原名 + 自动取最新 + arm64 优先（真跑选择逻辑） ----------
 python3 - "$WF" <<'PYEOF'
-import sys, yaml, os, shutil, subprocess, tempfile
+import sys, yaml
 d = yaml.safe_load(open(sys.argv[1], encoding='utf-8'))
 st = [s for s in d['jobs']['build']['steps'] if s.get('name') == 'Download Latest Manager APK'][0]['run']
 errs = []
 # 不许改名
-for bad in ('APK_NAME', 'Manager-HuiMiao', './AnyKernel3/manager.apk', 'cp apk_out/*.apk ./AnyKernel3/'):
+for bad in ('APK_NAME', 'Manager-HuiMiao', 'manager.apk', 'pick_apk', 'apk_out'):
     if bad in st:
-        errs.append(f'仍在改名/批量拷贝：{bad}')
-if 'cp "$src" ./AnyKernel3/' not in st:
-    errs.append('没有按上游原文件名落盘')
-# 不许猜 workflow 文件名；必须扫运行、且有全分支放宽
-if 'build-manager.yml' in st:
-    errs.append('仍在猜 workflow 文件名')
-if 'actions/runs?$Q' not in st or 'scan_runs "branch=$BR"' not in st:
-    errs.append('缺少按分支扫最近运行')
-if 'scan_runs "branch=$BR"' not in st or 'scan_runs ""' not in st:
-    errs.append('缺少「分支没取到就放宽到全部分支」的二次扫描')
-# 五个管理器都要能映射到仓库
-for k in ('SukiSU Nova', 'FinaSU', 'BaKaSU', 'KernelSU-Next', 'tiann/KernelSU'):
+        errs.append(f'仍在改名/自定义挑选：{bad}')
+if 'unzip -j -o "${ART}.zip" "*.apk" -d ./AnyKernel3/' not in st:
+    errs.append('不是上游那样直接解到 AnyKernel3')
+if 'ls -lh ./AnyKernel3/*.apk' not in st:
+    errs.append('没打印落盘结果')
+# 五个管理器都要能映射到仓库 + workflow + 产物名
+for k in ('SukiSU-Nova/SukiSU-Nova', 'LyraVoid/FinaSU', 'Baka-SU/BaKaSU', 'tiann/KernelSU', 'KernelSU-Next/KernelSU-Next'):
     if k not in st:
         errs.append(f'管理器映射缺 {k}')
-# 真跑 pick_apk
-i = st.index('pick_apk() {'); depth = 0
-for j in range(i, len(st)):
-    if st[j] == '{': depth += 1
-    elif st[j] == '}':
-        depth -= 1
-        if depth == 0: break
-tmp = tempfile.mkdtemp()
-open(f'{tmp}/pick.sh', 'w').write(st[i:j+1] + '\npick_apk\n')
-for files, want in ((['X-armeabi-v7a.apk','X-arm64-v8a.apk','X-x86_64.apk'], 'arm64-v8a'),
-                    (['X-x86_64.apk','X_universal.apk'], 'universal'),
-                    ([], None)):
-    shutil.rmtree(f'{tmp}/apk_out', ignore_errors=True); os.makedirs(f'{tmp}/apk_out')
-    for f in files: open(f'{tmp}/apk_out/{f}', 'w').close()
-    r = subprocess.run(['bash','-c',f'cd {tmp} && bash pick.sh'], capture_output=True, text=True)
-    got = r.stdout.strip().split('/')[-1]
-    if want and want not in got: errs.append(f'ABI 选择不对：{files} → {got or "空"}')
-    if not want and got: errs.append('空目录不该选出文件')
-shutil.rmtree(tmp, ignore_errors=True)
+for wfname in ('build-manager.yml', 'build-manager-ci.yml'):
+    if wfname not in st:
+        errs.append(f'缺上游 workflow 文件名 {wfname}')
 if errs:
     for e in errs: print('ERROR ' + e)
     sys.exit(1)
 PYEOF
-if [ "$?" -ne 0 ]; then bad "管理器 APK 检查未通过（见上方 ERROR）"; else ok "管理器 APK：保持上游原文件名、五管理器统一自动取最新（分支扫不到自动放宽全分支）、多 ABI 优先 arm64（真跑选择函数）"; fi
+if [ "$?" -ne 0 ]; then bad "管理器 APK 检查未通过（见上方 ERROR）"; else ok "管理器 APK：五管理器映射齐全、按上游原文件名直接解压进 AnyKernel3（无改名、无自定义挑选）"; fi
 
 
 # ---------- 5k. 热切换模块只内置、不再单独出 _SWITCH_ 产物 ----------
@@ -774,6 +788,7 @@ fi
   echo "| 风驰模式 | Ace 5：有 sched_ext 走 scx 直通（不打补丁），否则回落移植 / Ace 5 Pro 原版 / 无补丁机型不显示 |"
   echo "| Root 管理器 | SukiSU Nova / FinaSU / BaKaSU 集成参数 + 兜底路径 |"
   echo "| 热切换 | 模块打包 e2e + action.sh 三种场景 |"
+  echo "| 管理器取包 | 完全上游写法：workflow 文件 + 精确产物名 + 上游原文提示（无自定义兜底） |"
   echo "| cleanup | 名字填错 / 填对两条路径 |"
   echo
   if [ "$FAIL" -gt 0 ]; then echo "## 失败项"; echo; cat "$W/issues"; echo; else echo "## 失败项"; echo; echo "无。"; echo; fi
