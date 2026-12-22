@@ -205,15 +205,21 @@ PY3
   run_guard android15-6.6 6.6 sm8650 true oneplus_ace5_b >/dev/null
   [ "$(supof HMBIRD)" = "1" ] && grep -q '^SCHED_MODE=port$' "$W/env.txt" && grep -q '^PRESET_TAG=_FENGCHI_PORT$' "$W/env.txt" \
     && grep -q '^FENGCHI_PORT=1$' "$W/env.txt" || { FP=1; bad "Ace 5 有移植补丁时应走 port（SCHED_MODE=port / FENGCHI_PORT=1 / 标签 PORT）"; }
-  # 不管源码有没有 sched_ext，一律 port：不再出现 scx 直通
+  # 有移植补丁时要落 FENGCHI_LOCAL_PATCH，供打补丁步骤直接用（用上面那次「有补丁」的 env）
+  grep -q '^FENGCHI_LOCAL_PATCH=' "$W/env.txt" && ok "风驰移植：前置检查确认仓库补丁存在并导出 FENGCHI_LOCAL_PATCH" || { FP=1; bad "没导出 FENGCHI_LOCAL_PATCH"; }
+  # 源码有 sched_ext + 没有移植补丁 -> 仍不得回落 scx，而是前置硬失败（exit 13）
   mv "$ROOT/patches/fengchi/oneplus_ace5_b.patch" "$W/ace5.patch.off" 2>/dev/null
-  run_guard android15-6.6 6.6 sm8650 true oneplus_ace5_b >/dev/null
-  [ "$(supof HMBIRD)" = "1" ] && grep -q '^SCHED_MODE=port$' "$W/env.txt" && ! grep -q '^SCHED_MODE=scx$' "$W/env.txt" \
-    || { FP=1; bad "Ace 5 即使源码有 sched_ext 也应走 port，不得回 scx"; }
-  # 没有移植补丁且源码无 sched_ext -> 回落 port（拿上游补丁 fuzz）
   rm -rf "$PWD/kernel_workspace"
-  run_guard android15-6.6 6.6 sm8650 true oneplus_ace5_b >/dev/null
-  [ "$(supof HMBIRD)" = "1" ] && grep -q '^SCHED_MODE=port$' "$W/env.txt" && grep -q '^PRESET_TAG=_FENGCHI_PORT$' "$W/env.txt" || { FP=1; bad "无补丁且无 sched_ext 时应回落移植"; }
+  mkdir -p "$PWD/kernel_workspace/kernel_platform/common/init"
+  printf 'config SCHED_CLASS_EXT\n\tbool "sched ext"\n' > "$PWD/kernel_workspace/kernel_platform/common/init/Kconfig"
+  rc=$(run_guard android15-6.6 6.6 sm8650 true oneplus_ace5_b)
+  { [ "$rc" = "13" ] && ! grep -q '^SCHED_MODE=scx$' "$W/env.txt"; } \
+    && ok "风驰移植：源码有 sched_ext 但缺移植补丁时也不回落 scx（前置硬失败）" \
+    || { FP=1; bad "Ace 5 缺补丁时仍在走 scx 或没前置失败（rc=$rc）"; }
+  # 缺补丁 -> 前置检查必须几秒内失败（退出码 13），不再回落「上游 Ace 5 Pro 补丁 fuzz」白跑一整轮编译
+  [ "$rc" = "13" ] && grep -q '仓库缺风驰移植补丁' "$W/guard.out" && grep -q 'patches/fengchi/oneplus_ace5_b.patch' "$W/guard.out" \
+    && ok "风驰移植：仓库缺补丁时前置检查直接失败（exit 13，源码同步后立刻停，不进入编译，并给出要传的文件名）" \
+    || { FP=1; bad "缺补丁时未按预期前置失败（rc=$rc）"; }
   mv "$W/ace5.patch.off" "$ROOT/patches/fengchi/oneplus_ace5_b.patch" 2>/dev/null
   run_guard android15-6.6 6.6 sm8750 true oneplus_ace5_pro_b >/dev/null
   [ "$(supof HMBIRD)" = "1" ] && grep -q '^FENGCHI_PORT=0$' "$W/env.txt" && grep -q '^PRESET_TAG=_FENGCHI$' "$W/env.txt" || { FP=1; bad "Ace 5 Pro 应走原版风驰（HMBIRD=1 / FENGCHI_PORT=0）"; }
@@ -221,7 +227,7 @@ PY3
   [ "$(supof HMBIRD)" = "0" ] && grep -q '^FENGCHI_PORT=0$' "$W/env.txt" || { FP=1; bad "无补丁机型不应显示风驰（mt6983）"; }
   run_guard android15-6.6 6.6 sm8750 false oneplus_ace5_pro_b >/dev/null
   ! grep -q '^PRESET_TAG=' "$W/env.txt" || { FP=1; bad "未勾选风驰时不应写 PRESET_TAG"; }
-  [ "$FP" -eq 0 ] && ok "风驰自动识别正确：Ace 5 一律走 port（有补丁用仓库内、没有用上游 fuzz）/ Ace 5 Pro 原版 / 无补丁机型不显示 / 未勾选不打标签 / 不再有 scx 直通"
+  [ "$FP" -eq 0 ] && ok "风驰自动识别正确：Ace 5 一律走 port（只认仓库内补丁，缺补丁前置失败）/ Ace 5 Pro 原版 / 无补丁机型不显示 / 未勾选不打标签 / 不再有 scx 直通"
 
   grep -q 'AEC5_FENGCHI' "$WF" && bad "工作流里还残留 AEC5_FENGCHI 选项" || ok "AEC5_FENGCHI 选项已彻底移除（输入数 25，含新增 SU_MANAGER）"
 fi
@@ -1016,6 +1022,11 @@ else
 fi
 grep -q 'LOCAL_PORT_HINT' "$WF" && ok "接线：有本机型移植补丁时优先走 port（不再被 sched_ext 短路成 scx）" || bad "port 优先逻辑缺失"
 grep -q 'patches/fengchi/${CLEAN_FILE}.patch' "$WF" && ok "接线：补丁查找包含仓库内 patches/fengchi" || bad "补丁查找路径未包含仓库目录"
+if grep -q '用 Ace 5 Pro 原版补丁做移植' "$WF"; then
+  bad "打补丁步骤仍保留「上游 Ace 5 Pro 补丁 fuzz」必败回落"
+else
+  ok "风驰移植：已删除「上游 Ace 5 Pro 补丁 fuzz」必败回落（缺补丁直接报错，不产半残内核）"
+fi
 
 # ---------- 7. 报告 ----------
 {
