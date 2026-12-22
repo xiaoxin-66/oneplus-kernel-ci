@@ -886,21 +886,33 @@ else:
 if errs: print(*errs, sep=chr(10)); sys.exit(1)
 PYEOF
 [ "$SYMG" -eq 0 ] && ok "符号冲突守卫：编译前按 EXPORT_SYMBOL 改名、编译后复查 Image 且把 release 串写进 summary" || bad "符号冲突守卫/复查不完整"
-# 真跑改名（造一个带 EXPORT_SYMBOL 的假源码树）
-SYMT=$(mktemp -d); mkdir -p "$SYMT/kernel_workspace/kernel_platform/common/kernel/sched"
-printf 'int test_task_ux;\nEXPORT_SYMBOL_GPL(test_task_ux);\nstatic void f(void){test_task_ux=1;}\n' \
-  > "$SYMT/kernel_workspace/kernel_platform/common/kernel/sched/t.c"
+# 真跑改名（造一个带 EXPORT_SYMBOL 的假源码树，并覆盖「调用方在别的文件」这种真实形态）
+SYMT=$(mktemp -d)
+mkdir -p "$SYMT/kernel_workspace/kernel_platform/common/block" \
+         "$SYMT/kernel_workspace/kernel_platform/common/fs/f2fs" \
+         "$SYMT/kernel_workspace/kernel_platform/common/include/linux"
+printf 'bool test_task_ux(struct task_struct *t){return false;}\nEXPORT_SYMBOL_GPL(test_task_ux);\n' \
+  > "$SYMT/kernel_workspace/kernel_platform/common/block/blk-mq.c"
+printf 'extern bool test_task_ux(struct task_struct *t);\nint y = test_task_ux(0);\n' \
+  > "$SYMT/kernel_workspace/kernel_platform/common/block/blk-core.c"
+printf 'if (test_task_ux(current)) { }\n' \
+  > "$SYMT/kernel_workspace/kernel_platform/common/fs/f2fs/checkpoint.c"
+printf 'bool test_task_ux(struct task_struct *t);\nbool test_task_ux_depth(int d);\n' \
+  > "$SYMT/kernel_workspace/kernel_platform/common/include/linux/blk-mq.h"
 python3 - "$W_YML" > "$SYMT/step.sh" <<'PYKV'
 import sys, yaml
 wf = yaml.safe_load(open(sys.argv[1], encoding='utf-8'))
 print([s for s in wf['jobs']['build']['steps'] if s.get('name','').startswith('Symbol Conflict Guard')][0]['run'])
 PYKV
 ( cd "$SYMT" && KERNEL_REPOS=kernel/common bash "$SYMT/step.sh" ) >/dev/null 2>&1
-if ! grep -q 'test_task_ux' "$SYMT/kernel_workspace/kernel_platform/common/kernel/sched/t.c" \
-   && grep -q 'test_task_uy' "$SYMT/kernel_workspace/kernel_platform/common/kernel/sched/t.c"; then
-  ok "符号冲突守卫：真跑改名成功（声明 / 导出 / 引用三处一起改）"
+SYC="$SYMT/kernel_workspace/kernel_platform/common"
+LEFTOVER=$(grep -rn '\btest_task_ux\b' "$SYC" 2>/dev/null | grep -v test_task_ux_depth | wc -l | tr -d ' ')
+CALLERS=$(grep -rc 'test_task_uy' "$SYC/block/blk-core.c" "$SYC/fs/f2fs/checkpoint.c" "$SYC/include/linux/blk-mq.h" | awk -F: '{s+=$2} END{print s+0}')
+DEPTH=$(grep -c 'test_task_ux_depth' "$SYC/include/linux/blk-mq.h")
+if [ "$LEFTOVER" = "0" ] && [ "${CALLERS:-0}" -ge 4 ] && [ "${DEPTH:-0}" -ge 1 ]; then
+  ok "符号冲突守卫：真跑改名成功（导出 + 跨文件调用方 block/fs/头文件一起改，_depth 不受影响）"
 else
-  bad "符号冲突守卫真跑没改名"
+  bad "符号冲突守卫真跑异常（残留 $LEFTOVER / 调用方 $CALLERS / _depth $DEPTH）"
 fi
 rm -rf "$SYMT"
 

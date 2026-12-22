@@ -12,7 +12,14 @@
 - 其余 50 台没有专属风驰补丁（走 scx 直通或风驰不支持），源码里也不会引入该符号。
 - **但这条静态推导已经被实机推翻**：朋友那台 Ace 5 刷原包卡住、把 `Image` 里 `test_task_ux` 的最后一个字节 `x`(0x78) 改成 `y`(0x79) 后正常开机，证明该符号**确实在这台机的 Image 里**。
 - 结论修正：这个符号不是从风驰补丁来的，而是从**一加 vendor 侧的调度代码**（`vendor/oplus/... sched` 一类，进 `Image` 时带 `EXPORT_SYMBOL`）来的——这部分不在 `OnePlusOSS` 的 common 内核树里，所以只搜 `kernel/`、`include/` 会漏检。原厂之所以不冲突，是那部分在官方镜像里以模块形式存在，本流水线编进了内核。
-- 因此「全机型有没有」不能靠补丁表推断，只能靠**逐台产物自证 + 自动修**（下两节）。`Symbol Conflict Guard`（源码层按 `EXPORT_SYMBOL` 改名）对这类符号是无效的，因为源码根本不在我们打补丁的那几棵树里。
+- **最终取证（已定位到具体文件行号）**：这个导出就在 `OnePlusOSS/android_kernel_common_oneplus_sm8650` 的 `oneplus/sm8650_b_16.0.0_ace_5` 分支里，`block/blk-mq.c`：
+  - `bool test_task_ux(struct task_struct *task)`（定义）
+  - `EXPORT_SYMBOL_GPL(test_task_ux)`（导出）
+  - 整段包在 `#ifdef CONFIG_BLK_MQ_USE_LOCAL_THREAD` 内，而这个 config 在 `block/Kconfig` 里是 `bool` + `select BLOCKIO_UX_OPT` + **`default y`**，即默认就编进去、跟我们任何开关无关。
+  - 引用方：`block/blk-core.c`（两处调用）、`fs/f2fs/checkpoint.c`（一处调用）、`include/linux/blk-mq.h`（`extern` 声明 + `#else` 分支的 `static inline` 版本）。函数体内部调 `dm_bufio_shrink_scan_bypass()`，由 vendor 侧模块提供。
+- 因此冲突链是：**这条 OS 源码默认导出 `test_task_ux` + OTA（16.0.7.200）的 vendor_dlkm 里有同名导出模块** → 两处重复导出。原厂出厂镜像不是用这条 OSS 分支现编的，所以碰不上；我们一编就撞。风驰/KSU/SUSFS/ZRAM/后缀全都不参与。
+- 因为引用方散在 4 个文件里，源码层改名必须**先定位导出文件、再把所有引用该符号的 `.c/.h` 一起改**，只改 `blk-mq.c` 会直接编不过（守卫已按此改，见 `build.yml`）。
+- 因此「全机型有没有」不能靠补丁表推断，只能靠**逐台产物自证 + 自动修**（下两节）。`Symbol Conflict Guard`（源码层按 `EXPORT_SYMBOL` 改名）现在已经能覆盖这一例（源码就在 common 树里），但对**只存在于 vendor 模块、源码不在 common 树**的同名导出仍然无效，那种只能靠产物层改名。
 
 > 注：Ace 5（`oneplus_ace5_b`）走 scx 直通、不打风驰补丁，所以在**打补丁这一层**查不到它；它的符号来自 vendor 调度代码，这也是为什么按补丁表推「没有」是错的。
 
