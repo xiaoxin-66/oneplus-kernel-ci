@@ -130,9 +130,11 @@ GUARD=$(ls "$STEPS"/*Feature_Compatibility_Guard*.sh 2>/dev/null | head -1)
 # ---------- 3/4. 全机型 × 6 KMI + 功能开关 ----------
 run_guard() {  # $1=KMI $2=kernel $3=cpu $4=fengchi_mode  -> 打印支持的功能名，ENV 写 $W/env.txt
   : > "$W/env.txt"; : > "$W/sum.md"
+  mkdir -p "$W/ws"   # 守卫会用 ${GITHUB_WORKSPACE}/kernel_workspace/...，指到临时沙箱，别写进仓库
+  [ -e "$W/ws/patches" ] || ln -s "$ROOT/patches" "$W/ws/patches"   # 补丁仍指向真实仓库，检测的是「有没有补丁」
   KMI="$1" KERNEL_VERSION="$2" VERSIONLEVEL="${2%%.*}" PATCHLEVEL="${2##*.}" CPU="$3" SCHED_ON="$4" FILE="$5" \
   LEGACY_COMPAT=$( [ "${2%%.*}" -lt 6 ] && echo 1 || echo 0 ) \
-  GITHUB_ENV="$W/env.txt" GITHUB_STEP_SUMMARY="$W/sum.md" RUNNER_TEMP="$W" \
+  GITHUB_ENV="$W/env.txt" GITHUB_STEP_SUMMARY="$W/sum.md" RUNNER_TEMP="$W" GITHUB_WORKSPACE="$W/ws" \
   bash "$GUARD" > "$W/guard.out" 2>&1
   echo $?
 }
@@ -200,8 +202,8 @@ PY3
   # 风驰自动路径：Ace 5 移植 / Ace 5 Pro 原版 / 其它机型不支持 / 未勾选时不打标签
   FP=0
   # Ace 5：仓库里有移植补丁 -> 优先 port（真打风驰补丁），不再被 sched_ext 短路成 scx
-  mkdir -p "$PWD/kernel_workspace/kernel_platform/common/init"
-  printf 'config SCHED_CLASS_EXT\n\tbool "sched ext"\n' > "$PWD/kernel_workspace/kernel_platform/common/init/Kconfig"
+  mkdir -p "$W/ws/kernel_workspace/kernel_platform/common/init"
+  printf 'config SCHED_CLASS_EXT\n\tbool "sched ext"\n' > "$W/ws/kernel_workspace/kernel_platform/common/init/Kconfig"
   run_guard android15-6.6 6.6 sm8650 true oneplus_ace5_b >/dev/null
   [ "$(supof HMBIRD)" = "1" ] && grep -q '^SCHED_MODE=port$' "$W/env.txt" && grep -q '^PRESET_TAG=_FENGCHI_PORT$' "$W/env.txt" \
     && grep -q '^FENGCHI_PORT=1$' "$W/env.txt" || { FP=1; bad "Ace 5 有移植补丁时应走 port（SCHED_MODE=port / FENGCHI_PORT=1 / 标签 PORT）"; }
@@ -209,9 +211,9 @@ PY3
   grep -q '^FENGCHI_LOCAL_PATCH=' "$W/env.txt" && ok "风驰移植：前置检查确认仓库补丁存在并导出 FENGCHI_LOCAL_PATCH" || { FP=1; bad "没导出 FENGCHI_LOCAL_PATCH"; }
   # 源码有 sched_ext + 没有移植补丁 -> 仍不得回落 scx，而是前置硬失败（exit 13）
   mv "$ROOT/patches/fengchi/oneplus_ace5_b.patch" "$W/ace5.patch.off" 2>/dev/null
-  rm -rf "$PWD/kernel_workspace"
-  mkdir -p "$PWD/kernel_workspace/kernel_platform/common/init"
-  printf 'config SCHED_CLASS_EXT\n\tbool "sched ext"\n' > "$PWD/kernel_workspace/kernel_platform/common/init/Kconfig"
+  rm -rf "$W/ws/kernel_workspace"
+  mkdir -p "$W/ws/kernel_workspace/kernel_platform/common/init"
+  printf 'config SCHED_CLASS_EXT\n\tbool "sched ext"\n' > "$W/ws/kernel_workspace/kernel_platform/common/init/Kconfig"
   rc=$(run_guard android15-6.6 6.6 sm8650 true oneplus_ace5_b)
   { [ "$rc" = "13" ] && ! grep -q '^SCHED_MODE=scx$' "$W/env.txt"; } \
     && ok "风驰移植：源码有 sched_ext 但缺移植补丁时也不回落 scx（前置硬失败）" \
@@ -1036,6 +1038,21 @@ if grep -q '用 Ace 5 Pro 原版补丁做移植' "$WF"; then
 else
   ok "风驰移植：已删除「上游 Ace 5 Pro 补丁 fuzz」必败回落（缺补丁直接报错，不产半残内核）"
 fi
+
+# ---------- 6.10b 编译失败要能自己说出是哪个文件挂了 ----------
+FASTLOG=$(python3 - "$W_YML" <<'PYF'
+import sys, yaml
+wf = yaml.safe_load(open(sys.argv[1], encoding='utf-8'))
+print([s for s in wf['jobs']['build']['steps'] if s.get('name') == 'Build Kernel FAST'][0]['run'])
+PYF
+)
+if printf '%s' "$FASTLOG" | grep -q 'build_kernel.log' && printf '%s' "$FASTLOG" | grep -q 'ERRORS_PLACEHOLDER\|error:|错误：' \
+   && printf '%s' "$FASTLOG" | grep -q 'GITHUB_STEP_SUMMARY'; then
+  ok "FAST 构建：编译日志落盘，失败时把真正的 error: 行写进 Annotation 与 Summary（不再只剩 Makefile:2080 通用报错）"
+else
+  bad "FAST 构建失败时没有抓真正的 error: 行"
+fi
+printf '%s' "$FASTLOG" | grep -q -- '--output-sync=target' && ok "FAST 构建：make 加了 --output-sync=target（并行日志不再互相插队，报错和出错文件挨着）" || bad "make 没加 --output-sync"
 
 # ---------- 6.11 扩卷（Maximize Build Space）后工作区必须恢复 ----------
 # 踩过的坑：maximize-build-space.sh 会把新的空 ext4 卷挂到 $GITHUB_WORKSPACE 上，
