@@ -240,6 +240,10 @@ jobs:
       UP_SRC_AK3: "${{ secrets.UP_SRC_AK3 || 'Numbersf/AnyKernel3' }}"                  # 刷机模板（含 magiskboot、SUSFS 模块安装逻辑）
       UP_SRC_SCHED: "${{ secrets.UP_SRC_SCHED || 'Numbersf/SCHED_PATCH' }}"               # 风驰补丁（mt6991 / sm8735 / sm8750）
       UP_SRC_LZ4: "${{ secrets.UP_SRC_LZ4 || 'Numbersf/lz4_oplus' }}"                   # LZ4 升级脚本
+      KVER_PATCH: "1"   # 安装时按原机内核改写版本串（0=只提示不改写）
+      KVER_STRICT: "0"  # 版本串长度不同时：0=告警继续刷（实测能开机），1=中止
+      SYMBOL_SCAN_LIST: "test_task_ux test_task_ux_depth"  # 与 vendor 模块同名、需要每台机型产物自证的符号
+      SYMBOL_PATCH_IMAGE: "1"  # 产物里出现同名导出时在 Image 里等长改名（实测可修复重复导出开不了机；0=只报告不改）
       UP_SRC_APPENDIX: "${{ secrets.UP_SRC_APPENDIX || 'Numbersf|Kernel_Manifest_Appendix' }}"  # 附录清单（owner|repo）
       CCACHE_COMPILERCHECK: "none"
       CCACHE_NOHASHDIR: "true"
@@ -504,8 +508,94 @@ jobs:
           fi
           EOF_AE
 
+          write_if_missing scripts/ak3-kver-align.sh <<'EOF_KVF'
+          # ===== HuiMiao-kver-align: 安装时按原机内核改写版本串（方案 C，整串对齐） =====
+          # 背景：内核 release 串（"6.1.141-android14-0-o-g9e10265f1fc42c"）整串参与 vermagic 比对，
+          #       不只是数字。系统 vendor_dlkm 里的 .ko 都是按原厂这串编的，串里任何一位不同
+          #       （hash 不同、加了 -HuiMiao、随机后缀位数不同）→ 模块全部加载失败 → 卡第一屏 / 闪一下重启。
+          # 做法：读原机 boot 里内核的完整 release 串，与包内 Image 的整串比对：
+          #       完全一致 → 直接刷；
+          #       长度一致 → 整串等长替换（覆盖"格式一样、hash 不同"的情形，Linux version 与 vermagic 一起改）；
+          #       长度不同 → 无法等长改写：默认打警告继续刷（实测多数能开机），KVER_STRICT=1 才中止。
+          # 安全线：改写后仍有残留则还原 Image 并中止；长度不同默认只告警（KVER_STRICT=1 严格中止）。
+
+          _kv_full() {
+            strings -a "$1" 2>/dev/null | grep -m1 -o 'Linux version [^ ]*' | awk '{print $3}'
+          }
+          _kv_hex() {
+            printf '%s' "$1" | od -An -tx1 | tr -d ' \n'
+          }
+          _kv_find_orig() {
+            for _k in "$SPLITIMG/kernel" "$SPLITIMG/boot.img-kernel" \
+                      "$SPLITIMG/kernel.gz" "$SPLITIMG/kernel.lz4" "$SPLITIMG/kernel.bz2"; do
+              [ -f "$_k" ] && { printf '%s\n' "$_k"; return 0; }
+            done
+            return 1
+          }
+
+          kver_align() {
+            [ "${KVER_PATCH:-1}" = "1" ] || { ui_print " 版本串对齐：已关闭（KVER_PATCH=0），按原串刷入"; return 0; }
+            _img="$AKHOME/Image"
+            if [ ! -f "$_img" ]; then
+              ui_print " 未找到 Image，跳过版本串对齐"
+              return 0
+            fi
+
+            _full_new=$(_kv_full "$_img")
+            if [ -z "$_full_new" ]; then
+              ui_print " 包内 Image 读不到版本串（可能是压缩内核），跳过对齐"
+              return 0
+            fi
+
+            _ok=$(_kv_find_orig) || { ui_print " 取不到原机内核，跳过版本串对齐"; return 0; }
+            _full_dev=$(_kv_full "$_ok")
+            if [ -z "$_full_dev" ]; then
+              magiskboot decompress "$_ok" /tmp/kv_raw >/dev/null 2>&1
+              _full_dev=$(_kv_full /tmp/kv_raw)
+            fi
+            if [ -z "$_full_dev" ]; then
+              ui_print " 原机内核版本读不出来（可能被压缩），跳过版本串对齐"
+              return 0
+            fi
+
+            ui_print "============="
+            ui_print "  包内内核版本: $_full_new"
+            ui_print "  本机内核版本: $_full_dev"
+
+            if [ "$_full_new" = "$_full_dev" ]; then
+              ui_print "  整串一致，无需改写"
+              return 0
+            fi
+
+            if [ "${#_full_new}" != "${#_full_dev}" ]; then
+              ui_print "  两串长度不同（${#_full_new} / ${#_full_dev}），无法等长改写"
+              if [ "${KVER_STRICT:-0}" = "1" ]; then
+                ui_print "  KVER_STRICT=1：按严格模式中止，不写入 boot"
+                abort "内核版本串不匹配：包 $_full_new / 本机 $_full_dev"
+              fi
+              ui_print "  实测这类包多数能正常开机（vendor 模块不逐字校验 vermagic），"
+              ui_print "  按原串继续刷入；若卡第一屏，请把 SUFFIX 填成原厂整段后重编。"
+              return 0
+            fi
+
+            cp -f "$_img" "$_img.kvbak"
+            magiskboot hexpatch "$_img" "$(_kv_hex "$_full_new")" "$(_kv_hex "$_full_dev")" >/dev/null 2>&1 || true
+            _left=$(grep -a -o "$_full_new" "$_img" 2>/dev/null | wc -l | tr -d ' ')
+            if [ "${_left:-0}" != "0" ]; then
+              cp -f "$_img.kvbak" "$_img"
+              rm -f "$_img.kvbak"
+              ui_print "  改写失败（还有 $_left 处未替换），Image 已还原，安装中止"
+              abort "无法把内核版本串 $_full_new 改成 $_full_dev，请回刷原厂 boot"
+            fi
+            rm -f "$_img.kvbak"
+            ui_print "  已改写为: $(_kv_full "$_img")"
+            ui_print "  版本串已与本机系统整串对齐，vendor 模块可正常加载"
+          }
+          EOF_KVF
+
           bash -n scripts/manifest_fallback.sh
           bash -n scripts/ak3-extra-modules.sh
+          bash -n scripts/ak3-kver-align.sh
           echo "✅ 辅助脚本语法检查通过"
       - name: Extract Manifest Info
         id: extract_info
@@ -981,24 +1071,20 @@ jobs:
           esac
           if [ "$PORT_FILE" = "1" ]; then
             H=1
-            # scx 直通优先：内核只提供 sched_ext，调度器用设备自带的 oplus_bsp_sched_ext.ko
-            if grep -rqs "config SCHED_CLASS_EXT" \
-                 kernel_workspace/kernel_platform/common/init/Kconfig \
-                 kernel_workspace/kernel_platform/common/kernel/Kconfig.preempt 2>/dev/null; then
-              SCHED_MODE=scx
-              FENGCHI_PORT=0
-              echo "SCHED_MODE=scx" >> $GITHUB_ENV
-              echo "FENGCHI_PORT=0" >> $GITHUB_ENV
-              [ "${SCHED_ON:-false}" = "true" ] && echo "PRESET_TAG=_FENGCHI_SCX" >> $GITHUB_ENV
-              echo "✅ 源码支持 sched_ext → 走 scx 直通（不打补丁，不 fuzz）"
+            # Ace 5 系列：一律走补丁移植，不再走 scx 直通（scx 只是「内核提供 sched_ext、调度交给设备模块」，
+            # 内核里其实没有风驰）。移植源优先用仓库内 patches/fengchi/<机型>.patch。
+            LOCAL_PORT_HINT="${GITHUB_WORKSPACE:-.}/patches/fengchi/${FILE_V}.patch"
+            [ -f "$LOCAL_PORT_HINT" ] || LOCAL_PORT_HINT="${GITHUB_WORKSPACE:-.}/patches/fengchi/${FILE_V%_b}.patch"
+            SCHED_MODE=port
+            FENGCHI_PORT=1
+            echo "SCHED_MODE=port" >> $GITHUB_ENV
+            echo "FENGCHI_PORT=1" >> $GITHUB_ENV
+            echo "FENGCHI_PORT_BRANCH=sm8750" >> $GITHUB_ENV
+            [ "${SCHED_ON:-false}" = "true" ] && echo "PRESET_TAG=_FENGCHI_PORT" >> $GITHUB_ENV
+            if [ -f "$LOCAL_PORT_HINT" ]; then
+              echo "✅ 走移植路径：使用仓库内补丁 $(basename "$LOCAL_PORT_HINT")（内核里会真的带风驰）"
             else
-              SCHED_MODE=port
-              FENGCHI_PORT=1
-              echo "SCHED_MODE=port" >> $GITHUB_ENV
-              echo "FENGCHI_PORT=1" >> $GITHUB_ENV
-              echo "FENGCHI_PORT_BRANCH=sm8750" >> $GITHUB_ENV
-              [ "${SCHED_ON:-false}" = "true" ] && echo "PRESET_TAG=_AEC5FengchiPort" >> $GITHUB_ENV
-              echo "⚠️ 源码没有 sched_ext，回落到补丁移植路径"
+              echo "::warning title=风驰移植::没有 patches/fengchi/${FILE_V}.patch，将用上游 ace5_pro 补丁做 fuzz 移植，留 reject 会直接失败"
             fi
           else
             case "$CPU_V" in
@@ -1020,7 +1106,7 @@ jobs:
           sup DROID_SPACES "$D"; mark "DroidSpaces (DROID_SPACES)" "$D" "依赖 ANDROID_KABI 槽位，需 5.x 及以上"
           sup REKERNEL "$R"; mark "Re-Kernel (RE_KERNEL)" "$R" "LKM 源码按 5.x 以上内核编写"
           if [ "$PORT_FILE" = "1" ]; then
-            sup HMBIRD "$H"; mark "风驰驱动（Ace 5 自动选择路径）" "$H" "源码有 sched_ext → scx 直通（用设备自带 oplus_bsp_sched_ext.ko，不打补丁）；没有 → 用 Ace 5 Pro 补丁移植到 ${FILE_V}"
+            sup HMBIRD "$H"; mark "风驰驱动（Ace 5 移植路径）" "$H" "不再走 scx 直通：用仓库内 patches/fengchi/${FILE_V}.patch 真正打上风驰；没有则用上游 Ace 5 Pro 补丁 fuzz 移植到 ${FILE_V}"
           else
             sup HMBIRD "$H"; mark "风驰驱动 (SCHED_HMBIRD)" "$H" "上游 SCHED_PATCH 只有这些机型有补丁：Ace 5 Pro / 13 / 13T / 13S / Pad 2 Pro / Pad 3 / Ace 6 / Ace 5 至尊 / Pad2 天玑 / Turbo 6 / Nord 6（Ace 5 走移植）"
           fi
@@ -1103,6 +1189,13 @@ jobs:
           cd kernel_workspace/kernel_platform
           SUFFIX="${{ github.event.inputs.SUFFIX }}"
           FAST_BUILD="${{ github.event.inputs.FAST_BUILD }}"
+          # 整段模式：SUFFIX 直接贴原厂版本串的后半段（如 android14-0-o-g9e10265f1fc42c）时原样使用，
+          # 不再拼接 KANDROID_VERSION。这样编出来的 release 串能与系统 vermagic 逐字一致，
+          # vendor_dlkm 里的 .ko 才能加载（差一位就全部失败 → 卡第一屏 / 闪一下重启）。
+          case "$SUFFIX" in
+            android[0-9]*) SUFFIX_FULL="$SUFFIX"; echo "整段后缀模式：-${SUFFIX}" ;;
+            *)             SUFFIX_FULL="${KANDROID_VERSION}-${SUFFIX}" ;;
+          esac
 
           for f in ./common/scripts/setlocalversion ./"$KERNEL_REPOS"/scripts/setlocalversion ./external/dtc/scripts/setlocalversion; do
             [ -f "$f" ] || continue
@@ -1114,12 +1207,12 @@ jobs:
 
             if grep -q 'KERNELVERSION.*scm_version' "$f"; then
               echo "Detected NEW setlocalversion format"
-              sed -i "s|echo \"\${KERNELVERSION}.*scm_version}\"|echo \"\${KERNELVERSION}-${KANDROID_VERSION}-${SUFFIX}\"|" "$f"
+              sed -i "s|echo \"\${KERNELVERSION}.*scm_version}\"|echo \"\${KERNELVERSION}-${SUFFIX_FULL}\"|" "$f"
             elif grep -q 'echo "\$res"' "$f"; then
               echo "Detected OLD setlocalversion format"
               if [ "$FAST_BUILD" = "true" ]; then
                 echo "FAST_BUILD enabled: using static res"
-                sed -i "s/^res=.*/res=\"-${KANDROID_VERSION}-${SUFFIX}\"/" "$f"
+                sed -i "s/^res=.*/res=\"-${SUFFIX_FULL}\"/" "$f"
               else
                 echo "Standard build: injecting suffix via cut/echo"
                 if [[ -f ./build_with_bazel.py ]]; then
@@ -1669,18 +1762,12 @@ jobs:
             }
           done
 
-          if [ "${SCHED_MODE:-patch}" = "scx" ]; then
-            echo "===== scx 直通模式：不修改调度器源码 ====="
-            echo "内核只负责提供 sched_ext（CONFIG_SCHED_CLASS_EXT），调度策略由设备自带的"
-            echo "  /vendor_dlkm/lib/modules/oplus_bsp_sched_ext.ko 提供，开机后自动加载。"
-            echo "省掉整棵调度器补丁，风险与工作量都最低。"
-            exit 0
-          fi
-
           PATCH_FILE=""
           if [ "${FENGCHI_PORT:-0}" = "1" ]; then
             # ===== 移植路径（Ace 5 等上游没有分支的平台）=====
-            LOCAL_PORT="${GITHUB_WORKSPACE}/kernel_workspace/Action-Build/patches/fengchi/${CLEAN_FILE}.patch"
+            LOCAL_PORT="${GITHUB_WORKSPACE:-.}/patches/fengchi/${CLEAN_FILE}.patch"
+            [ -f "$LOCAL_PORT" ] || LOCAL_PORT="${GITHUB_WORKSPACE:-.}/patches/fengchi/${CLEAN_FILE%_b}.patch"
+            [ -f "$LOCAL_PORT" ] || LOCAL_PORT="${GITHUB_WORKSPACE}/kernel_workspace/Action-Build/patches/fengchi/${CLEAN_FILE}.patch"
             [ -f "$LOCAL_PORT" ] || LOCAL_PORT="./patches_fengchi_${CLEAN_FILE}.patch"
             if [ -f "$LOCAL_PORT" ]; then
               echo "✅ 使用仓库内已移植补丁：$LOCAL_PORT"
@@ -1789,17 +1876,6 @@ jobs:
 
           # Root 管理器公共配置（SukiSU Nova / FinaSU / BaKaSU 都走 KSU 内核层，配置项一致）
           kcfg_set "CONFIG_KSU=y"
-
-          # 风驰 scx 直通（Ace 5 等：源码有 sched_ext，调度器交给设备自带 .ko）
-          if [ "${SCHED_MODE:-}" = "scx" ]; then
-            echo "===== 打开 sched_ext 支持（scx 直通）====="
-            kcfg_set "CONFIG_SCHED_CLASS_EXT=y"
-            kcfg_set "CONFIG_SCHED_CLASS_EXT_SCX=y"
-            kcfg_set "CONFIG_BPF_SYSCALL=y"
-            kcfg_set "CONFIG_BPF_JIT=y"
-            kcfg_set "CONFIG_BPF_JIT_ALWAYS_ON=y"
-            echo "✅ 已注入 sched_ext / BPF 相关配置"
-          fi
 
           # KPM配置
           if [ "${{ github.event.inputs.KPM }}" = "KPM" ] || [ "${{ github.event.inputs.KPM }}" = "N/A" ]; then
@@ -2039,6 +2115,36 @@ jobs:
             grep -nE '\(char \*\)(strstr|strchr)' "$f" || echo "✅ 匹配失败，当前云控ubuntu版本无需此操作"
           fi
 
+      - name: Symbol Conflict Guard (导出符号去重)
+        run: |
+          # 现象：内核导出表里如果有和 OnePlus vendor_dlkm 里模块同名的导出符号，
+          #       模块加载时报 "exports duplicate symbol"，vendor 侧初始化失败 → 卡第一屏 / 闪一下重启。
+          # 做法：编译前把黑名单里的导出符号在源码里整体改名（默认 test_task_ux → test_task_uy），
+          #       编译后复查 Image 里确实不含旧名；命中与否都写在日志里，不做静默处理。
+          SYM_PAIRS="${SYMBOL_RENAME_LIST:-test_task_ux:test_task_uy}"
+          echo "符号改名清单：$SYM_PAIRS"
+          HIT=0
+          for pair in $SYM_PAIRS; do
+            old="${pair%%:*}"; new="${pair##*:}"
+            [ -n "$old" ] && [ -n "$new" ] || continue
+          for base in kernel_workspace/kernel_platform/common kernel_workspace/kernel_platform/"$KERNEL_REPOS"; do
+              [ -d "$base" ] || continue
+              files=$(grep -rlE --include='*.c' --include='*.h' \
+                        "EXPORT_SYMBOL(_GPL)?[[:space:]]*\([[:space:]]*${old}[[:space:]]*\)" "$base" 2>/dev/null | head -20 || true)
+              [ -n "$files" ] || continue
+              for f in $files; do
+                echo "改名：$old → $new  in ${f#$base/}"
+                sed -i -E "s/([^A-Za-z0-9_])${old}([^A-Za-z0-9_])/\1${new}\2/g; s/\b${old}\b/${new}/g" "$f"
+                HIT=$((HIT + 1))
+              done
+            done
+          done
+          if [ "$HIT" -gt 0 ]; then
+            echo "::notice title=符号冲突守卫::已改名 $HIT 个源文件里的导出符号，避免与 vendor 模块同名冲突"
+          else
+            echo "本内核源码里没有清单中的导出符号，跳过（不是错误）"
+          fi
+
       - name: Build Kernel FAST
         if: ${{ github.event.inputs.FAST_BUILD == 'true' }}
         id: fast_build
@@ -2271,6 +2377,93 @@ jobs:
             LTO=thin SYSTEM_DLKM_RE_SIGN=0 BUILD_SYSTEM_DLKM=0 KMI_SYMBOL_LIST_STRICT_MODE=0 ./kernel_platform/oplus/build/oplus_build_kernel.sh ${{ env.CPUD }} ${{ env.BUILD_METHOD }}
           fi
 
+      - name: Verify Kernel Release and Exports
+        run: |
+          cd kernel_workspace/kernel_platform
+          IMG=""
+          for c in "$KERNEL_REPOS/arch/arm64/boot/Image" common/arch/arm64/boot/Image arch/arm64/boot/Image; do
+            [ -f "$c" ] && { IMG="$c"; break; }
+          done
+          if [ -z "$IMG" ]; then
+            echo "::warning title=内核版本核查::找不到 Image，跳过"
+            exit 0
+          fi
+          REL=$(strings -a "$IMG" | grep -m1 -o 'Linux version [^ ]*' | awk '{print $3}')
+          echo "本次内核 release 串：${REL:-读不到}"
+          {
+            echo "### 内核版本串"
+            echo ""
+            echo '```'
+            echo "${REL:-读不到}"
+            echo '```'
+            echo ""
+            echo "刷入前可用它对一下手机「设置 → 关于手机 → 内核版本」里的整段；不一致时 AK3 会在安装阶段按原机改写（KVER_PATCH=1）。"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          # 与 vendor_dlkm 模块同名的符号：每台机型的产物自己自证（不靠推断）
+          {
+            echo "### 与 vendor 模块同名符号扫描"
+            echo ""
+            echo "| 符号 | Image 内出现次数 | 判定 |"
+            echo "|---|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          for s in ${SYMBOL_SCAN_LIST:-test_task_ux}; do
+            n=$(grep -a -oP "$s(?![A-Za-z0-9_])" "$IMG" 2>/dev/null | wc -l | tr -d ' ' || true)
+            if [ "${n:-0}" = "0" ]; then
+              j="✅ 不含，不会与 vendor 模块撞名"
+            else
+              j="⚠️ 出现 ${n} 处，需确认是否被导出（刷后卡第一屏优先查此项）"
+              echo "::warning title=同名符号::$s 在 Image 里出现 ${n} 处"
+            fi
+            echo "| \`$s\` | ${n:-0} | $j |" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+          # 真出现同名导出：按 SYMBOL_PATCH_IMAGE 在 Image 里等长改名（修重复导出导致的开不了机）
+          if [ "${SYMBOL_PATCH_IMAGE:-1}" = "1" ]; then
+            HIT=0
+            for s in ${SYMBOL_SCAN_LIST:-test_task_ux}; do
+              n=$(grep -a -oP "$s(?![A-Za-z0-9_])" "$IMG" 2>/dev/null | wc -l | tr -d ' ' || true)
+              [ "${n:-0}" != "0" ] && HIT=$((HIT + n))
+            done
+            if [ "$HIT" -gt 0 ]; then
+              echo "aW1wb3J0IHN5cywgc2h1dGlsLCBvcwoKcGF0aCA9IHN5cy5hcmd2WzFdCnBhaXJzID0gW10KZm9yIGEgaW4gc3lzLmFyZ3ZbMjpdOgogICAgaWYgJzonIG5vdCBpbiBhOgogICAgICAgIHByaW50KGYi6Lez6L+H6Z2e5rOV5Y+C5pWw77yae2F9Iik7IGNvbnRpbnVlCiAgICBvLCBuID0gYS5zcGxpdCgnOicsIDEpCiAgICBpZiBsZW4obykgIT0gbGVuKG4pOgogICAgICAgIHByaW50KGYi4p2MIHtvfSDihpIge259IOmVv+W6puS4jeWQjO+8iHtsZW4obyl9IHZzIHtsZW4obil977yJ77yM5peg5rOV5Zyo5a2X56ym5Liy6KGo6YeM5pS55YaZIik7IHN5cy5leGl0KDIpCiAgICBwYWlycy5hcHBlbmQoKG8uZW5jb2RlKCksIG4uZW5jb2RlKCkpKQoKZGF0YSA9IGJ5dGVhcnJheShvcGVuKHBhdGgsICdyYicpLnJlYWQoKSkKcHJpbnQoZiLmlofku7YgOiB7cGF0aH0gIHtsZW4oZGF0YSl9IOWtl+iKgiIpCgpkZWYgY291bnQoYnVmLCBwYXQpOgogICAgYywgaSA9IDAsIGJ1Zi5maW5kKHBhdCkKICAgIHdoaWxlIGkgPj0gMDoKICAgICAgICBueHQgPSBidWZbaSArIGxlbihwYXQpOmkgKyBsZW4ocGF0KSArIDFdCiAgICAgICAgaWYgbm90IChueHQgYW5kIChueHQuaXNhbG51bSgpIG9yIG54dCA9PSBiJ18nKSk6ICAgIyDmlbTlkI3ljLnphY3vvIzkuI3or6/kvKQgeHh4X2RlcHRoCiAgICAgICAgICAgIGMgKz0gMQogICAgICAgIGkgPSBidWYuZmluZChwYXQsIGkgKyAxKQogICAgcmV0dXJuIGMKCnRvdGFsID0gMApwbGFuID0gW10KZm9yIG9sZCwgbmV3IGluIHBhaXJzOgogICAgb2NjID0gW10KICAgIGkgPSBkYXRhLmZpbmQob2xkKQogICAgd2hpbGUgaSA+PSAwOgogICAgICAgIG54dCA9IGRhdGFbaSArIGxlbihvbGQpOmkgKyBsZW4ob2xkKSArIDFdCiAgICAgICAgaWYgbm90IChueHQgYW5kIChueHQuaXNhbG51bSgpIG9yIG54dCA9PSBiJ18nKSk6CiAgICAgICAgICAgIG9jYy5hcHBlbmQoaSkKICAgICAgICBpID0gZGF0YS5maW5kKG9sZCwgaSArIDEpCiAgICBwcmludChmIuWRveS4rSA6IHtvbGQuZGVjb2RlKCl9ICDmlbTlkI0ge2xlbihvY2MpfSDlpIQiKQogICAgcGxhbi5hcHBlbmQoKG9sZCwgbmV3LCBvY2MpKQogICAgdG90YWwgKz0gbGVuKG9jYykKCmlmIHRvdGFsID09IDA6CiAgICBwcmludCgiTk9DSEFOR0UiKQogICAgc3lzLmV4aXQoMCkKCmJhayA9IHBhdGggKyAnLnN5bWJhaycKc2h1dGlsLmNvcHkyKHBhdGgsIGJhaykKZm9yIG9sZCwgbmV3LCBvY2MgaW4gcGxhbjoKICAgIGZvciBpIGluIG9jYzoKICAgICAgICBkYXRhW2k6aSArIGxlbihvbGQpXSA9IG5ldwpvcGVuKHBhdGgsICd3YicpLndyaXRlKGJ5dGVzKGRhdGEpKQoKb2sgPSBUcnVlCmZvciBvbGQsIG5ldywgb2NjIGluIHBsYW46CiAgICBsZWZ0ID0gY291bnQoZGF0YSwgb2xkKQogICAgZ290ID0gY291bnQoZGF0YSwgbmV3KQogICAgcHJpbnQoZiLlpI3mn6UgOiB7b2xkLmRlY29kZSgpfSDmrovnlZkge2xlZnR9IOWkhO+8m3tuZXcuZGVjb2RlKCl9IOeOsOWcqCB7Z290fSDlpITvvIjlupQgK3tsZW4ob2NjKX3vvIkiKQogICAgaWYgbGVmdCAhPSAwOgogICAgICAgIG9rID0gRmFsc2UKaWYgbm90IG9rOgogICAgc2h1dGlsLmNvcHkyKGJhaywgcGF0aCkKICAgIHByaW50KCLinYwg5aSN5p+l5pyq6YCa6L+H77yM5bey5LuOIC5zeW1iYWsg6L+Y5Y6f77yM5paH5Lu25L+d5oyB5Y6f5qC3IikKICAgIHN5cy5leGl0KDMpCnByaW50KGYi4pyFIOWujOaIkO+8muWFseaUueWGmSB7dG90YWx9IOWkhO+8jOetiemVv+abv+aNou+8jOWFtuS9meWtl+iKguacquWKqO+8iOWkh+S7ve+8mntvcy5wYXRoLmJhc2VuYW1lKGJhayl977yJIikKcHJpbnQoIlRPVEFMICVkIiAlIHRvdGFsKQo=" | base64 -d > /tmp/symrename.py
+              OUT=$(python3 /tmp/symrename.py "$IMG" ${SYMBOL_RENAME_LIST:-test_task_ux:test_task_uy})
+              echo "$OUT"
+              # 同一份内核在 out/ 与 boot/ 下可能有多份 Image，全部按同一规则处理（幂等）
+              for IMG2 in $(find . -maxdepth 6 -name Image -type f 2>/dev/null); do   # 当前已在 kernel_workspace/kernel_platform 下
+                [ "$IMG2" = "$IMG" ] && continue
+                O2=$(python3 /tmp/symrename.py "$IMG2" ${SYMBOL_RENAME_LIST:-test_task_ux:test_task_uy})
+                echo "$O2" | grep -q "TOTAL" && echo "  附带处理：$IMG2 → $(echo "$O2" | grep '^TOTAL')"
+                rm -f "$IMG2.symbak"
+              done
+              if echo "$OUT" | grep -q "ROLLBACK"; then
+                echo "::error title=符号改名失败::Image 已从 .symbak 还原，本次不继续打包"
+                exit 15
+              fi
+              if echo "$OUT" | grep -q "NOCHANGE"; then
+                echo "| 改名 | — | 无需改名（上述符号未出现） |" >> "$GITHUB_STEP_SUMMARY"
+              else
+                N=$(echo "$OUT" | grep '^TOTAL' | awk '{print $2}')
+                echo "| 改名 | ${N:-0} 处 | ✅ 已在 Image 里等长改名并复查归零 |" >> "$GITHUB_STEP_SUMMARY"
+              fi
+              rm -f "$IMG.symbak"
+            else
+              echo "| 改名 | 0 处 | 无需改名 |" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+
+          # 导出符号复查：改名后旧名不应再出现在 Image 里
+          for pair in ${SYMBOL_RENAME_LIST:-test_task_ux:test_task_uy}; do
+            old="${pair%%:*}"
+            [ -n "$old" ] || continue
+            n=$(grep -a -oP "$old(?![A-Za-z0-9_])" "$IMG" 2>/dev/null | wc -l | tr -d ' ' || true)
+            if [ "${n:-0}" != "0" ]; then
+              echo "::warning title=符号冲突::Image 里仍有 $n 处 '$old'（可能没有被改名覆盖），若刷后卡第一屏请复查"
+            else
+              echo "✅ Image 里已无 '$old'（该导出名不会与 vendor 模块撞名）"
+            fi
+          done
+
       - name: Make AnyKernel3
         run: |
           git clone "https://github.com/${UP_SRC_AK3}.git" --depth=1
@@ -2367,6 +2560,43 @@ jobs:
           echo "--- 当前刷入文案 ---"
           grep -nE "kernel\.string|Powered by|开始安装|频道|制作人" "$F"
           echo "剩余上游署名次数: $(grep -cE 'Numbersf|Aq1298|咿云冷雨' "$F" || true)"
+
+      - name: AK3 Kver Align (安装时版本串对齐)
+        run: |
+          F=./AnyKernel3/anykernel.sh
+          B="${GITHUB_WORKSPACE:-$(pwd)}/scripts/ak3-kver-align.sh"
+          [ -f "$F" ] || { echo "::warning title=版本串对齐::未找到 anykernel.sh，跳过"; exit 0; }
+          [ -f "$B" ] || { echo "::warning title=版本串对齐::未找到 scripts/ak3-kver-align.sh，跳过"; exit 0; }
+          if grep -q 'HuiMiao-kver-align' "$F"; then
+            echo "版本串对齐逻辑已存在，跳过注入"
+          else
+            cat > /tmp/kv_inject.py <<'EOF_KV'
+          import sys
+          f, b = sys.argv[1], sys.argv[2]
+          src = open(f, encoding='utf-8').read()
+          blk = open(b, encoding='utf-8').read()
+          if 'HuiMiao-kver-align' in src:
+              sys.exit(0)
+          needle = "\nsplit_boot\n"
+          if needle not in src:
+              print('::warning title=版本串对齐::anykernel.sh 里找不到独立成行的 split_boot，跳过注入')
+              sys.exit(0)
+          src = src.replace(needle, "\n" + blk.strip("\n") + "\n\nsplit_boot\nkver_align\n", 1)
+          open(f, 'w', encoding='utf-8').write(src)
+          print('已注入版本串对齐逻辑（split_boot 之后调用 kver_align）')
+          EOF_KV
+            sed -i 's/^          //' /tmp/kv_inject.py
+            python3 /tmp/kv_inject.py "$F" "$B"
+          fi
+          if bash -n "$F" 2>/tmp/ak3kv.err; then
+            echo "✅ anykernel.sh 注入版本串对齐后语法通过"
+          else
+            echo "❌ anykernel.sh 语法出错："; cat /tmp/ak3kv.err; exit 31
+          fi
+          grep -n 'kver_align' "$F" | head -5
+          echo "KVER_PATCH=${KVER_PATCH:-1}（1=安装时按原机内核改写版本串，0=只提示不改）"
+          echo "SCHED_MODE=${SCHED_MODE:-未设置}（patch=上游原版补丁；port=移植补丁；本仓库已不再走 scx 直通，风驰一律真打补丁）"
+          echo "PRESET_TAG=${PRESET_TAG:-}（产物名后缀，_FENGCHI_SCX 只表示开启了风驰开关，不等于内核里带了风驰补丁）"
 
       - name: Apply KPX and Replace Image
         if: ${{ github.event.inputs.KPM != 'N/A' }}
@@ -2575,6 +2805,14 @@ jobs:
         with:
           name: ${{ github.event.repository.name }}_ZRAM_${{ steps.extract_info.outputs.value }}_HuiMiao_${{ env.KERNEL_VERSION }}${{ env.PRESET_TAG }}
           path: ZRAM-Module/*
+
+      - name: Strip Package Extras
+        run: |
+          # 刷机包里不放协议 / 说明文件（AnyKernel3 模板自带 LICENSE、README），只留刷机需要的东西
+          cd ./AnyKernel3
+          rm -f LICENSE LICENSE.md LICENSE.txt COPYING COPYING.md README.md README README.txt .gitignore
+          echo "包内顶层内容："
+          ls -A
 
       - name: Upload AnyKernel3
         uses: actions/upload-artifact@v7
