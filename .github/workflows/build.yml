@@ -248,9 +248,8 @@ jobs:
       CCACHE_MAXSIZE: 6G
       CCACHE_COMPRESS: "true"
       CCACHE_COMPRESSLEVEL: "1"
-      CCACHE_SLOPPINESS: "file_stat_matches,time_macros,include_file_ctime,include_file_mtime,locale,modules"
+      CCACHE_SLOPPINESS: "file_stat_matches,time_macros,include_file_ctime,include_file_mtime,locale"
       CCACHE_BASEDIR: "${{ github.workspace }}"
-      CCACHE_NODIRECT: "false"
     steps:
       - name: Checkout
         uses: actions/checkout@v7
