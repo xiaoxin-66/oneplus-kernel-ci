@@ -1,6 +1,6 @@
 # 风驰（HMBIRD）移植补丁目录
 
-上游 SCHED_PATCH（署名见仓库根目录 `CREDITS.md`）只提供 `mt6991` / `sm8735` / `sm8750` 三条 CPU 分支，
+上游 SCHED_PATCH 只提供 `mt6991` / `sm8735` / `sm8750` 三条 CPU 分支，
 一加 Ace 5（非 Pro，sm8650）没有对应补丁，走「移植」路径。
 
 已提供 `oneplus_ace5_b.patch`（按 6.1.141 / sm8650 手工移植，基线是上游 `fengchi_oneplus_13_global`，零模糊可打、无 reject）。
@@ -15,3 +15,11 @@
    这时把 reject 内容按 Ace 5 源码改好、导出成本目录的 `oneplus_ace5_b.patch` 再跑即可。
 
 命名规则：`fengchi_<FILE>.patch`，`FILE` 就是表单里选的机型值（`_bak` 会被去掉）。
+
+## 修正记录
+
+- **msm_drv.c（v2）**：初版从上游 6.6 抄来的那段在 `IS_ERR(priv->event_thread[i].worker)` 分支里写了
+  `hmbird_set_sched_prop(ev_thread->worker->task, SCHED_PROP_DEADLINE_LEVEL3)`，而 6.1 的 `msm_drm_init()`
+  里**没有 `ev_thread` 这个变量**（那是 6.6 的写法），会直接编译失败；而且放在错误分支里 worker 必为 NULL。
+  现已改成在 `sched_set_fifo(priv->event_thread[i].worker->task)` 之后、用
+  `priv->event_thread[i].worker->task` 设置。补丁仍是 `patch -p1 -F 0` 零模糊、无 reject（73 个文件）。
