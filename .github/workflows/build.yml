@@ -1091,10 +1091,11 @@ jobs:
           fi
 
       # 自定义内核后缀
-      - name: Legacy Suffix Warning
-        if: ${{ github.event.inputs.SUFFIX != '' && github.event.inputs.SUFFIX != '-1' && env.LEGACY_COMPAT == '1' }}
+      - name: Suffix Vermagic Warning
+        if: ${{ github.event.inputs.SUFFIX != '' && github.event.inputs.SUFFIX != '-1' }}
         run: |
-          echo "::warning title=旧内核自定义后缀::你在 ${VERSIONLEVEL}.${PATCHLEVEL} 旧内核上填了自定义后缀 '${{ github.event.inputs.SUFFIX }}'。后缀会改内核版本串，可能让 vendor_dlkm 里的厂商模块 vermagic 不匹配而卡开机。若刷入不开机，请把 SUFFIX 留空或填 -1 重跑。"
+          echo "::warning title=自定义后缀改版本串::你在 ${VERSIONLEVEL}.${PATCHLEVEL}.${SUBLEVEL:-x} 上填了后缀 '${{ github.event.inputs.SUFFIX }}'。后缀会改内核 release 串（vermagic 的一部分），设备上 vendor_dlkm / vendor 里预编译的厂商模块可能加载失败，表现是卡第一屏、黑屏或没有 WiFi/触控。要改版本号请用 RESUBLEVEL 以外的方式，或留空 SUFFIX。"
+          echo "::warning title=自定义后缀改版本串::若刷入后卡开机，回刷原厂 boot 即可恢复，然后把 SUFFIX 留空重跑。"
 
       - name: Custom Kernel Suffix if set
         if: ${{ github.event.inputs.SUFFIX != '' && github.event.inputs.SUFFIX != '-1' }}
@@ -1197,7 +1198,7 @@ jobs:
             FinaSU)    SREPO="LyraVoid/FinaSU";    SDK_VER="2.1.1";;
             BaKaSU)    SREPO="Baka-SU/BaKaSU";     SDK_VER="1.0.0";;
             KernelSU)  SREPO="tiann/KernelSU";     SDK_VER="1.0.0";;
-            KernelSU-Next) SREPO="KernelSU-Next/KernelSU-Next"; SDK_VER="1.0.0";;
+            KernelSU-Next) SREPO="pershoot/KernelSU-Next"; SDK_VER="1.0.0";;
             *) echo "❌ 未知的 Root 管理器：$SU_MANAGER（只支持 SukiSU Nova / FinaSU / BaKaSU / KernelSU / KernelSU-Next）"; exit 20;;
           esac
           echo "SU_REPO=$SREPO" >> $GITHUB_ENV
@@ -1499,8 +1500,14 @@ jobs:
           done
           sed -i '1iobj-y += hmbird_patch.o' drivers/Makefile
           echo "正在打OGKI转换GKI补丁"
-          patch -p1 -F 3 < "${PATCH_DIR}/hmbird_patch.patch" || true
-          echo "OGKI转换GKI_patch完成"
+          # 严格应用：0 fuzz。fuzz 虽然能"成功"，但插错位置的内核能编过、开机能过、跑起来崩
+          if patch -p1 -F 0 < "${PATCH_DIR}/hmbird_patch.patch"; then
+            echo "OGKI转换GKI_patch完成（0 fuzz）"
+          else
+            echo "❌ OGKI 转换补丁在 $(cat VERSION 2>/dev/null).$(cat PATCHLEVEL 2>/dev/null).$(cat SUBLEVEL 2>/dev/null) 上对不齐（源码与本补丁版本不同步）"
+            echo "   不做模糊匹配，避免编出能开机但调度坏掉的内核。可把 SCHED_HMBIRD 关掉重跑。"
+            exit 15
+          fi
           source $REJ_CHECKER
           check_rejects .
 
@@ -1630,12 +1637,21 @@ jobs:
           if [[ "$KERNEL_VERSION" == "5.10" && "${CPU}" == mt* ]]; then
             sed -i 's/select CRYPTO_LZO/depends on CRYPTO_LZO/' ./mm/oplus_mm/hybridswap_zram/Kconfig
           fi
+          # 严格应用（0 fuzz）：dry-run 先验，对不齐就整段跳过，绝不模糊硬塞
+          apply_strict() {
+            local f="$1" label="$2"
+            [ -f "$f" ] || { echo "::warning title=$label::补丁文件不存在，跳过"; return 1; }
+            if patch -p1 -F 0 --dry-run < "$f" >/tmp/lz4try.log 2>&1; then
+              patch -p1 -F 0 < "$f" >/dev/null && { echo "✅ ${label} 严格打上（0 fuzz）"; return 0; }
+            fi
+            echo "::warning title=${label}::${label} 与本内核源码对不齐，已跳过（不做 fuzz，避免编出坏内核）"
+            tail -5 /tmp/lz4try.log || true
+            return 1
+          }
           echo "正在打lz4kd补丁"
-          patch -p1 -F 3 < "${PATCH_DIR}/lz4kd.patch" || true
-          echo 'lz4kd_patch完成'
+          apply_strict "${PATCH_DIR}/lz4kd.patch" "lz4kd" || echo "::warning title=ZRAM 未生效::本内核没打上 lz4kd，单独刷 ZRAM 模块不会生效（不会影响开机）"
           echo "正在打lz4k_oplus补丁"
-          patch -p1 -F 3 < "${PATCH_DIR}/lz4k_oplus.patch" || true
-          echo 'lz4k_oplus_patch完成'
+          apply_strict "${PATCH_DIR}/lz4k_oplus.patch" "lz4k_oplus" || true
           source $REJ_CHECKER
           check_rejects .
 
@@ -1683,7 +1699,7 @@ jobs:
             fi
             dos2unix ./fengchi_port.patch
             echo "正在移植风驰补丁到 ${CLEAN_FILE} ..."
-            patch -p1 -F 3 --forward < ./fengchi_port.patch 2>&1 | tee fengchi_port.log || true
+            patch -p1 -F 0 --forward < ./fengchi_port.patch 2>&1 | tee fengchi_port.log || true
             grep -c "with fuzz" fengchi_port.log 2>/dev/null || true
             if find . -name '*.rej' | grep -q .; then
               echo "::warning title=风驰移植未完成::以下文件存在 reject，需要在仓库 patches/fengchi/${CLEAN_FILE}.patch 放一份针对本机型源码手工修改好的补丁"
@@ -1704,7 +1720,7 @@ jobs:
           if [[ -f "fengchi_${CLEAN_FILE}.patch" ]]; then
             echo "正在打风驰补丁"
             dos2unix "fengchi_${CLEAN_FILE}.patch"
-            patch -p1 -F 3 < "fengchi_${CLEAN_FILE}.patch"
+            patch -p1 -F 0 < "fengchi_${CLEAN_FILE}.patch"
             echo "fengchi_patch完成"
             source $REJ_CHECKER
             check_rejects .
@@ -2401,99 +2417,38 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set -u
+          # 完全采用上游分支的取包写法：登记 仓库 / workflow 文件 / 产物名，查最近一次成功运行，按名字取产物，解出 apk。
           case "${SU_MANAGER_NAME:-SukiSU Nova}" in
-            "SukiSU Nova") REPO="SukiSU-Nova/SukiSU-Nova";;
-            FinaSU)        REPO="LyraVoid/FinaSU";;
-            BaKaSU)        REPO="Baka-SU/BaKaSU";;
-            KernelSU)      REPO="tiann/KernelSU";;
-            KernelSU-Next) REPO="KernelSU-Next/KernelSU-Next";;
-            *)             REPO="";;
+            "SukiSU Nova") REPO="SukiSU-Nova/SukiSU-Nova"; WF="build-manager.yml";    ART="Manager";;
+            FinaSU)        REPO="LyraVoid/FinaSU";        WF="build-manager.yml";    ART="manager";;
+            BaKaSU)        REPO="Baka-SU/BaKaSU";         WF="build-manager.yml";    ART="Manager-release";;
+            KernelSU)      REPO="tiann/KernelSU";         WF="build-manager.yml";    ART="manager";;
+            KernelSU-Next) REPO="KernelSU-Next/KernelSU-Next"; WF="build-manager-ci.yml"; ART="manager";;
+            *)             echo "未知管理器，跳过 APK 下载"; exit 0;;
           esac
-          if [ -z "$REPO" ]; then echo "未知管理器，跳过 APK 下载"; exit 0; fi
+
           BR="${KSU_MANAGER_BRANCH:-main}"
+          echo "Using branch: $BR"
+          echo "Downloading artifact: $ART"
 
-          # 上游按 ABI 拆成多个 apk（arm64-v8a / armeabi-v7a / riscv64 / x86_64），手机只该拿 arm64 那个。
-          # 文件名保持上游原样，不重命名。
-          pick_apk() {
-            local f
-            for f in apk_out/*.apk; do
-              [ -e "$f" ] || continue
-              case "$f" in *arm64*|*aarch64*) echo "$f"; return 0;; esac
-            done
-            for f in apk_out/*.apk; do
-              [ -e "$f" ] || continue
-              case "$f" in *armeabi*|*v7a*|*riscv*|*x86*) continue;; esac
-              echo "$f"; return 0
-            done
-            for f in apk_out/*.apk; do
-              [ -e "$f" ] || continue
-              echo "$f"; return 0
-            done
-            return 1
-          }
-          install_pick() {
-            local src
-            src=$(pick_apk) || return 1
-            [ -n "$src" ] || return 1
-            cp "$src" ./AnyKernel3/
-            echo "✅ 管理器 APK：$(basename "$src")（$(du -h "$src" | cut -f1)）→ AnyKernel3/"
-            echo "MANAGER_APK_SRC=$(basename "$src")" >> "${GITHUB_ENV:-/dev/null}"
-            return 0
-          }
+          RUN_ID=$(gh api "repos/$REPO/actions/workflows/$WF/runs?branch=$BR&status=success&event=push&per_page=1" \
+                   --jq '.workflow_runs[0].id' 2>/dev/null || true)
+          if [ -z "$RUN_ID" ]; then
+            echo "No successful workflow run found on branch $BR. Skipping download."
+            exit 0
+          fi
 
-          # 1) GitHub Actions 产物：不猜 workflow 文件名（上游改名很勤），直接扫最近成功的运行取最新
-          scan_runs() {
-            local Q="$1" TRIED=0 RID RNAME ARTS AID ANAME LOW
-            RUNS=$(gh api "repos/$REPO/actions/runs?$Q&per_page=40" \
-                   --jq '.workflow_runs[] | select(.status=="completed" and .conclusion=="success") | "\(.id)\t\(.name)"' 2>/dev/null || true)
-            while IFS="$(printf '\t')" read -r RID RNAME; do
-              [ -n "${RID:-}" ] || continue
-              TRIED=$((TRIED + 1)); [ "$TRIED" -gt 10 ] && break
-              ARTS=$(gh api "repos/$REPO/actions/runs/$RID/artifacts" \
-                     --jq '.artifacts[] | select(.expired==false) | "\(.id)\t\(.name)"' 2>/dev/null || true)
-              [ -n "$ARTS" ] || continue
-              while IFS="$(printf '\t')" read -r AID ANAME; do
-                [ -n "${AID:-}" ] || continue
-                LOW=$(echo "$ANAME" | tr 'A-Z' 'a-z')
-                case "$LOW" in
-                  *manager*|*apk*|*release*) ;;
-                  *) continue;;
-                esac
-                curl -fsSL -H "Authorization: token ${GITHUB_TOKEN:-}" -o /tmp/mgr.zip \
-                  "https://api.github.com/repos/$REPO/actions/artifacts/$AID/zip" || continue
-                rm -rf apk_out && mkdir -p apk_out
-                unzip -o -j /tmp/mgr.zip "*.apk" -d apk_out >/dev/null 2>&1 || true
-                if install_pick; then
-                  echo "来源：$RNAME（run $RID）/ 产物 $ANAME"
-                  echo "MANAGER_APK_SRC_FULL=$RNAME / $ANAME" >> "${GITHUB_ENV:-/dev/null}"
-                  return 0
-                fi
-              done <<< "$ARTS"
-            done <<< "${RUNS:-}"
-            [ "$TRIED" -gt 0 ] && echo "扫过 $TRIED 个运行，没找到可用的管理器 APK 产物"
-            return 1
-          }
+          ART_URL=$(gh api "repos/$REPO/actions/runs/$RUN_ID/artifacts" \
+                    --jq ".artifacts[] | select(.name == \"$ART\") | .archive_download_url" 2>/dev/null | head -n1 || true)
+          if [ -z "$ART_URL" ]; then
+            echo "No artifact '$ART' found in run $RUN_ID. Skipping download."
+            exit 0
+          fi
 
-          scan_runs "branch=$BR" && exit 0
-          # 该分支没有就放宽到全部分支，仍取最新的
-          echo "该分支没取到，放宽到全部分支再扫一次"
-          scan_runs "" && exit 0
-
-          # 2) 兜底：release 资产，同样优先 arm64，别抓通用大包（文件名保持上游原样）
-          REL=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null \
-                | jq -r '.assets[]?.browser_download_url' | grep -i '\.apk$' || true)
-          for pat in 'arm64' 'aarch64' 'universal' ''; do
-            U=$(echo "${REL:-}" | grep -i "$pat" | head -n1 || true)
-            [ -n "$U" ] || continue
-            rm -rf apk_out && mkdir -p apk_out
-            curl -fsSL -o "apk_out/$(basename "$U")" "$U" || continue
-            if install_pick; then
-              echo "::warning title=APK 来源::CI 产物没取到，用的是 release 里的 $(basename "$U")，可能落后于 CI"
-              exit 0
-            fi
-          done
-          echo "::notice title=APK::$REPO 暂无可用 CI/Release APK，产物里不含管理器安装包（自己装管理器即可，不影响刷入开机）"
+          echo "Downloading from: $ART_URL"
+          curl -fL -H "Authorization: token $GITHUB_TOKEN" -o "${ART}.zip" "$ART_URL"
+          unzip -j -o "${ART}.zip" "*.apk" -d ./AnyKernel3/
+          ls -lh ./AnyKernel3/*.apk 2>/dev/null || echo "压缩包里没有 apk"
 
       - name: Set zip Suffix
         id: suffix
