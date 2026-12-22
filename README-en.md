@@ -63,6 +63,13 @@ No local toolchain needed. Pick a device on the GitHub Actions page, press Run, 
 | `SPACE_NOCLEAN` | boolean | off | Skip workspace cleanup (for debugging) |
 | `BUILD_NOCACHE` | boolean | off | Ignore and skip caches for this run |
 
+**Extras (added by this fork)**
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `HOT_SWITCH` | choice | `on` | Also build a manager-side hot-switch module: install it, tap **Action**, and the embedded kernel replaces the one in the current `boot` slot. No re-flash, no recovery, no PC |
+| `AEC5_FENGCHI` | choice | `off` | Fengchi driver: `off`, `pro` (Ace 5 Pro, upstream `sm8750` patch) or `ace5` (Ace 5 non-Pro, ported from the Pro patch) |
+
 ---
 
 ## Artifacts
@@ -78,6 +85,10 @@ Text shown in the flash UI (rebranded, interaction logic unchanged):
 
 **ZRAM module zip** — `<repo>_ZRAM_<Device Name>_HuiMiao_<kernel version>`, only produced when `ZRAM` starts with `1`. Flash it after the main zip.
 
+**Hot-switch module** — `<repo>_SWITCH_<Device Name>_HuiMiao_<version><suffix>`, produced when `HOT_SWITCH=on`. Flash our AK3 zip once first (that handles AVB), then install this module, open the module page in your manager and tap **Action**: it dumps the current `boot`, swaps in the bundled `kernel` with `magiskboot`, repacks, size-checks and writes it back to the active slot. The first run backs the original up to `/data/local/tmp/hui_hot_switch/boot-orig.img`; any failure aborts before writing. Only works when the kernel lives in `boot` — if no `kernel` is found after unpacking, it exits without writing.
+
+**AEC5 Fengchi** — `pro` requires `oneplus_ace5_pro_b` and applies the upstream `sm8750` patch; `ace5` requires `oneplus_ace5_b` and ports the Pro patch (repo-local `patches/fengchi/oneplus_ace5_b.patch` wins, otherwise fuzz-port; any `.rej` aborts the build). With `AEC5_FENGCHI=on`, `FILE` must be `oneplus_ace5_pro_b` (otherwise the run stops with exit 31), the Fengchi driver patch is always applied, and artifacts get `_FENGCHI` / `_AEC5Fengchi`.
+
 **Manager version string** — with the default `KSU_META`, the manager shows `v3.0.0-HuiMiao@builtin-new[commit]`.
 
 ---
@@ -89,16 +100,16 @@ Text shown in the flash UI (rebranded, interaction logic unchanged):
 .github/workflows/cleanup.yml    run and cache cleanup
 patches/                         bbrv3, ntsync, susfs, kpm/patch_linux, kpn/, hmbird, unicode bypass, ...
 scripts/                         SusfsCompat.kts, SusfsContext.kts, defconfig_utils.sh, maximize-build-space.sh, ...
+hotswitch/                       hot-switch module template (action.sh, customize.sh, module.prop.tpl)
 lib/ccache                       bundled ccache binary
 ZRAM.zip                         ZRAM module sources, unpacked and built by the workflow
-pic/                             images
 ```
 
 ---
 
 ## Notes
 
-- **25 inputs is a hard limit** for `workflow_dispatch`. Exceeding it invalidates the whole workflow. We use 23 — merge new features into existing inputs instead of adding more.
+- **25 inputs is a hard limit** for `workflow_dispatch`. Exceeding it invalidates the whole workflow. We are at exactly 25 — merge any new feature into existing inputs instead of adding more.
 - **Enable write permissions**: Settings → Actions → General → Workflow permissions → Read and write, otherwise artifact upload and releases fail.
 - **`ZRAM.zip` must be committed**; a `*.zip` rule in `.gitignore` silently breaks the ZRAM step.
 - **`cleanup.yml` matches by display name** — pass `Kernel Build Action` as `workflow_name`.
@@ -106,6 +117,31 @@ pic/                             images
 - **Back up your stock `boot` / `init_boot`** before flashing. First boot is slow; flash the stock image to recover from a bootloop.
 
 ---
+
+## Legacy kernels (5.10 / 5.15)
+
+Kernels older than 6.1 automatically get a compatibility profile:
+
+- **No version-string change** — the random pseudo-official suffix step is skipped, so `setlocalversion` stays untouched. On 5.10/5.15 the vendor modules in `vendor_dlkm` carry a fixed vermagic; changing the release string makes them refuse to load and the device hangs on boot. This is the most common cause of "flashes fine, never boots".
+- **`LZ4_UPDATE` disabled** — upstream LZ4 relies on newer kernel APIs.
+- **`Image` delivered as `Image.gz`** — smaller footprint, matching stock boot layout; a warning is raised if it is still over 32 MB.
+
+If you set `SUFFIX` yourself it is still honoured, but a warning is emitted. Kernels 6.1+ are unaffected.
+
+**Debug order when a legacy build does not boot:** run the minimal build first (`KPM=N/A`, `SUSFS_CI=N/A`, all patch switches off, `ZRAM=0/...`, `SUFFIX` empty), then add `KPM`, then `SUSFS_CI`, then BBG / NETFILTER / CCM one at a time. The step where it stops booting is the incompatible one. Logs: `adb shell cat /proc/last_kmsg` or `/sys/fs/pstore/console-ramoops`; recovery via fastboot flashing the stock `boot`.
+
+This profile lowers the risk; it cannot guarantee a boot on every device.
+
+## Supported features per device
+
+The `Run workflow` form is static — GitHub cannot hide inputs per device. The filtering happens at build time instead: unsupported features never run, never show up in the log, and are omitted from the Job Summary, which lists only what this device actually supports.
+
+- **5.10 / 5.15**: BBRv3 (`CCM`), ZRAM module, Unicode bypass, DroidSpaces, Re-Kernel, BBG, NoMount, KPM / KPN, hot switch
+- **6.1**: all of the above plus LZ4 update (`LZ4_UPDATE`)
+- **6.6**: all of the above plus the Fengchi driver (`SCHED_HMBIRD`; `AEC5_FENGCHI` preset for Ace 5 Pro)
+- **6.12**: Unicode bypass, DroidSpaces, Re-Kernel, LZ4 update, BBG, NoMount, KPM / KPN, hot switch, Fengchi driver (limited to sm8750 / mt6991 platforms)
+
+The Fengchi driver only exists for **`sm8750` (Snapdragon 8 Elite, incl. Ace 5 Pro), `mt6991` (Dimensity 9400) and `sm8735`** — it is hidden everywhere else.
 
 ## Credits and disclaimer
 
