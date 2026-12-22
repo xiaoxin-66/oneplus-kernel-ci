@@ -1083,8 +1083,18 @@ jobs:
             [ "${SCHED_ON:-false}" = "true" ] && echo "PRESET_TAG=_FENGCHI_PORT" >> $GITHUB_ENV
             if [ -f "$LOCAL_PORT_HINT" ]; then
               echo "✅ 走移植路径：使用仓库内补丁 $(basename "$LOCAL_PORT_HINT")（内核里会真的带风驰）"
+              echo "FENGCHI_LOCAL_PATCH=$LOCAL_PORT_HINT" >> $GITHUB_ENV
+              ls -l "$LOCAL_PORT_HINT" | sed 's/^/    /'
             else
-              echo "::warning title=风驰移植::没有 patches/fengchi/${FILE_V}.patch，将用上游 ace5_pro 补丁做 fuzz 移植，留 reject 会直接失败"
+              echo "::error title=仓库缺风驰移植补丁::没找到 patches/fengchi/${FILE_V}.patch。上游没有 Ace 5 补丁，用 Ace 5 Pro 补丁 fuzz 一定会留 reject 编不下去，所以这里直接停（源码同步后立刻停，不进入 30~40 分钟的编译）。"
+              echo "把仓库 zip 里的 patches/fengchi/ 整个目录传上去即可（至少这两个文件）："
+              echo "  patches/fengchi/oneplus_ace5_b.patch"
+              echo "  patches/fengchi/README.md"
+              echo "当前仓库根目录内容："
+              ls -1 "${GITHUB_WORKSPACE:-.}" | head -40 || true
+              echo "当前 patches/ 下内容："
+              ls -R "${GITHUB_WORKSPACE:-.}/patches" 2>/dev/null | head -40 || echo "  （patches/ 不存在）"
+              exit 13
             fi
           else
             case "$CPU_V" in
@@ -1773,16 +1783,11 @@ jobs:
               echo "✅ 使用仓库内已移植补丁：$LOCAL_PORT"
               cp "$LOCAL_PORT" ./fengchi_port.patch
             else
-              echo "仓库内没有 ${CLEAN_FILE}.patch，用 Ace 5 Pro 原版补丁做移植"
-              git clone --depth 1 -b "${FENGCHI_PORT_BRANCH:-sm8750}" "https://github.com/${UP_SRC_SCHED}.git" SCHED_PATCH_port || {
-                echo "❌ 拉取 SCHED_PATCH 移植源失败"; exit 11; }
-              SRC_P="SCHED_PATCH_port/fengchi_oneplus_ace5_pro_b.patch"
-              [ -f "$SRC_P" ] || SRC_P=$(ls SCHED_PATCH_port/fengchi_oneplus_ace5_pro*.patch 2>/dev/null | head -n1)
-              if [ -z "$SRC_P" ] || [ ! -f "$SRC_P" ]; then
-                echo "❌ 移植源补丁不存在（fengchi_oneplus_ace5_pro*.patch）"; exit 12
-              fi
-              echo "移植源：$SRC_P"
-              cp "$SRC_P" ./fengchi_port.patch
+              # 不再回落「上游 Ace 5 Pro 补丁 fuzz」：那份补丁对 6.1 源码必然留 reject，
+              # 只会把失败拖到编译末尾。缺补丁就在前置检查里报错。
+              echo "::error title=仓库缺风驰移植补丁::${CLEAN_FILE}.patch 不在仓库里，无法移植"
+              echo "需要：patches/fengchi/${CLEAN_FILE}.patch（仓库 zip 内已附）"
+              exit 12
             fi
             dos2unix ./fengchi_port.patch
             echo "正在移植风驰补丁到 ${CLEAN_FILE} ..."
