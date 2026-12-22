@@ -1,1 +1,15 @@
+# 风驰（HMBIRD）移植补丁目录
 
+上游 `Numbersf/SCHED_PATCH` 只提供 `mt6991` / `sm8735` / `sm8750` 三条 CPU 分支，
+一加 Ace 5（非 Pro，sm8650）没有对应补丁，走「移植」路径。
+
+工作流 `AEC5_FENGCHI=ace5` 时的查找顺序：
+
+1. **本目录下的 `<机型>.patch`**（优先）
+   例如 `oneplus_ace5_b.patch`，即针对 Ace 5 源码手工调整好的风驰补丁。
+   放进来就会被直接用，`patch -p1 -F 3` 应用后若有 reject 会直接失败，不会产出半残内核。
+2. 没有本机型补丁时，退回用 `fengchi_oneplus_ace5_pro_b.patch`（Ace 5 Pro 原版）做 fuzz 移植，
+   能完整应用视为移植成功；留下 reject 就停在那一步并列出 `.rej` 文件，
+   这时把 reject 内容按 Ace 5 源码改好、导出成本目录的 `oneplus_ace5_b.patch` 再跑即可。
+
+命名规则：`fengchi_<FILE>.patch`，`FILE` 就是表单里选的机型值（`_bak` 会被去掉）。
