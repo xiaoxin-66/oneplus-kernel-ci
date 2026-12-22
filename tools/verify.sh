@@ -199,15 +199,22 @@ PY3
 
   # 风驰自动路径：Ace 5 移植 / Ace 5 Pro 原版 / 其它机型不支持 / 未勾选时不打标签
   FP=0
+  # Ace 5：源码里有 sched_ext -> scx 直通（不打补丁）
+  mkdir -p "$PWD/kernel_workspace/kernel_platform/common/init"
+  printf 'config SCHED_CLASS_EXT\n\tbool "sched ext"\n' > "$PWD/kernel_workspace/kernel_platform/common/init/Kconfig"
   run_guard android15-6.6 6.6 sm8650 true oneplus_ace5_b >/dev/null
-  [ "$(supof HMBIRD)" = "1" ] && grep -q '^FENGCHI_PORT=1$' "$W/env.txt" && grep -q '^PRESET_TAG=_AEC5FengchiPort$' "$W/env.txt" || { FP=1; bad "Ace 5 应自动走移植风驰（HMBIRD=1 / FENGCHI_PORT=1 / 标签 Port）"; }
+  [ "$(supof HMBIRD)" = "1" ] && grep -q '^SCHED_MODE=scx$' "$W/env.txt" && grep -q '^PRESET_TAG=_FENGCHI_SCX$' "$W/env.txt" || { FP=1; bad "Ace 5 有 sched_ext 时应走 scx 直通（SCHED_MODE=scx / 标签 SCX）"; }
+  # 没 sched_ext 的源码 -> 回落补丁移植
+  rm -rf "$PWD/kernel_workspace"
+  run_guard android15-6.6 6.6 sm8650 true oneplus_ace5_b >/dev/null
+  [ "$(supof HMBIRD)" = "1" ] && grep -q '^SCHED_MODE=port$' "$W/env.txt" && grep -q '^PRESET_TAG=_AEC5FengchiPort$' "$W/env.txt" || { FP=1; bad "Ace 5 无 sched_ext 时应回落移植（SCHED_MODE=port / 标签 Port）"; }
   run_guard android15-6.6 6.6 sm8750 true oneplus_ace5_pro_b >/dev/null
   [ "$(supof HMBIRD)" = "1" ] && grep -q '^FENGCHI_PORT=0$' "$W/env.txt" && grep -q '^PRESET_TAG=_FENGCHI$' "$W/env.txt" || { FP=1; bad "Ace 5 Pro 应走原版风驰（HMBIRD=1 / FENGCHI_PORT=0）"; }
   run_guard android14-6.1 6.1 mt6983 true oneplus_nord_3_b >/dev/null
   [ "$(supof HMBIRD)" = "0" ] && grep -q '^FENGCHI_PORT=0$' "$W/env.txt" || { FP=1; bad "无补丁机型不应显示风驰（mt6983）"; }
   run_guard android15-6.6 6.6 sm8750 false oneplus_ace5_pro_b >/dev/null
   ! grep -q '^PRESET_TAG=' "$W/env.txt" || { FP=1; bad "未勾选风驰时不应写 PRESET_TAG"; }
-  [ "$FP" -eq 0 ] && ok "风驰自动识别正确：Ace 5 移植 / Ace 5 Pro 原版 / 无补丁机型不显示 / 未勾选不打标签"
+  [ "$FP" -eq 0 ] && ok "风驰自动识别正确：Ace 5 有 sched_ext 走 scx 直通、没有则回落移植 / Ace 5 Pro 原版 / 无补丁机型不显示 / 未勾选不打标签"
 
   grep -q 'AEC5_FENGCHI' "$WF" && bad "工作流里还残留 AEC5_FENGCHI 选项" || ok "AEC5_FENGCHI 选项已彻底移除（输入数 25，含新增 SU_MANAGER）"
 fi
@@ -358,14 +365,21 @@ RBSTEP=$(ls "$STEPS"/*Rebrand_Flash_Text*.sh 2>/dev/null | head -1)
 AK3F=""
 for c in "${AK3_DIR:-}" /tmp/ak3; do [ -n "$c" ] && [ -f "$c/anykernel.sh" ] && { AK3F="$c/anykernel.sh"; break; }; done
 if [ -n "$RBSTEP" ] && [ -n "$AK3F" ]; then
-  RW="$W/rb"; mkdir -p "$RW/AnyKernel3"; cp "$AK3F" "$RW/AnyKernel3/anykernel.sh"
+  RW="$W/rb"; mkdir -p "$RW/AnyKernel3"; cp -r "$(dirname "$AK3F")/." "$RW/AnyKernel3/" 2>/dev/null || cp "$AK3F" "$RW/AnyKernel3/anykernel.sh"
   ( cd "$RW" && bash "$RBSTEP" > "$RW/out" 2>&1 )
   ROK=0
   bash -n "$RW/AnyKernel3/anykernel.sh" || ROK=1
   grep -q 'kernel.string=OnePlus Kernel by HuiMiao' "$RW/AnyKernel3/anykernel.sh" || ROK=1
   grep -q '/data/adb/ksu/bin/ksud' "$RW/AnyKernel3/anykernel.sh" || ROK=1
+  # 这里是"要清理的目标串"本身，必须保留
   grep -q 'Numbersf' "$RW/AnyKernel3/anykernel.sh" && ROK=1
-  [ "$ROK" -eq 0 ] && ok "改文案后 anykernel.sh 语法正确、品牌替换干净、ksud 路径含 KernelSU 回落"                     || bad "改文案后 anykernel.sh 有问题（语法/品牌/ksud 回落）"
+  # 原作者署名行也一并清掉
+  grep -qiE 'osm0sis|xda-developers' "$RW/AnyKernel3/anykernel.sh" && ROK=1
+  # update-binary 里那条真会打印的横幅也要换掉（除 LICENSE 外全包不得残留）
+  grep -q 'Kernel Installer by HuiMiao' "$RW/AnyKernel3/META-INF/com/google/android/update-binary" || ROK=1
+  LEAK=$(grep -rli 'osm0sis\|xda-developers' "$RW/AnyKernel3" 2>/dev/null | grep -v '/LICENSE$')
+  [ -z "$LEAK" ] || { ROK=1; echo "  残留：$LEAK" >&2; }
+  [ "$ROK" -eq 0 ] && ok "改文案后：语法正确、品牌替换到横幅（update-binary 的 AnyKernel3 by … 已换成 HuiMiao）、除 LICENSE 外全包无原作者字样、ksud 路径含 KernelSU 回落"                     || bad "改文案后 anykernel.sh 有问题（语法/品牌/ksud 回落）"
 else
   echo "SKIP  刷入文案步骤实测（未找到 AnyKernel3 源，可设 AK3_DIR 指定）"
 fi
@@ -430,6 +444,14 @@ B=$(_mm_case KEY_VOLUMEUP);   B_N=$(echo "$B"|head -1); B_H=$(echo "$B"|tail -1)
 [ "$B_N" -ge 1 ] && [ "$B_H" = "HOT_OK" ] || { bad "音量上跳过可选模块时热切换仍必须安装，实得 $B_N / $B_H"; EM=1; }
 [ "$EM" -eq 0 ] && ok "随包模块：热切换强制安装（音量上跳过可选模块也照装），ZRAM 等按音量键可选，ksud→magisk 兜底"
 
+# ---------- 5f. 上游名的出现范围（删除 or 署名） ----------
+ALLOWED="./CREDITS.md ./LICENSE ./.github/workflows/build.yml ./tools/verify.sh"
+BAD_FILES=""
+for f in $(grep -rl "Numbersf" --exclude-dir=.git . 2>/dev/null); do
+  case " $ALLOWED " in *" $f "*) ;; *) BAD_FILES="$BAD_FILES $f";; esac
+done
+[ -z "$BAD_FILES" ] && ok "上游名只出现在署名（CREDITS.md）/ 许可（LICENSE）/ 依赖声明（build.yml）/ 自检串里，其它文件已清空" || bad "这些文件仍带上游名且未署名：$BAD_FILES"
+
 # ---------- 6. cleanup 脚本 ----------
 CS="$ROOT/scripts/cleanup-runs.sh"
 if [ -f "$CS" ]; then
@@ -469,7 +491,7 @@ fi
   echo "| 脚本语法 | 每段 run 脚本 bash -n |"
   echo "| 机型决策 | 57 机型 × 5 种 KMI = 285 次兼容守卫 |"
   echo "| 功能开关 | 10 个功能的 SUP_* 输出 |"
-  echo "| 风驰模式 | Ace 5 自动移植 / Ace 5 Pro 原版 / 无补丁机型不显示 |"
+  echo "| 风驰模式 | Ace 5：有 sched_ext 走 scx 直通（不打补丁），否则回落移植 / Ace 5 Pro 原版 / 无补丁机型不显示 |"
   echo "| Root 管理器 | SukiSU Nova / FinaSU / BaKaSU 集成参数 + 兜底路径 |"
   echo "| 热切换 | 模块打包 e2e + action.sh 三种场景 |"
   echo "| cleanup | 名字填错 / 填对两条路径 |"
