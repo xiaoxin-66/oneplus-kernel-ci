@@ -2433,7 +2433,7 @@ jobs:
         run: |
           cd kernel_workspace/kernel_platform
           IMG=""
-          for c in "$KERNEL_REPOS/arch/arm64/boot/Image" common/arch/arm64/boot/Image arch/arm64/boot/Image; do
+          for c in "$KERNEL_REPOS/arch/arm64/boot/Image" common/out/arch/arm64/boot/Image out/arch/arm64/boot/Image common/arch/arm64/boot/Image arch/arm64/boot/Image; do
             [ -f "$c" ] && { IMG="$c"; break; }
           done
           if [ -z "$IMG" ]; then
@@ -2659,9 +2659,11 @@ jobs:
           OUT_DIR="${GITHUB_WORKSPACE}/kernel_workspace/kernel_platform/out/Final-Image-Find"
           cd "${OUT_DIR}"
           if [ "${{ github.event.inputs.KPM }}" = "KPM" ]; then
-            cp "${KPM_DIR}/patch_linux" .
-            chmod +x patch_linux
-            ./patch_linux
+            # 当前 patch_linux 编译时内嵌 kpimg 为空（kpimg version 0 / 0x10 字节），会把内核入口分支指到文件外（卡第一屏）。
+            # 改为与它内部相同的 kptools 直打，保留 -s 123。
+            cp "${KPM_DIR}/kptools-linux" "${KPM_DIR}/kpimg" .
+            chmod +x ./kptools-linux
+            ./kptools-linux -p -s 123 -i ./Image -k ./kpimg -o ./oImage
           else
             cp "${KPN_DIR}/kptools-linux" "${KPN_DIR}/kpimg-linux" .
             chmod +x ./kptools-linux
