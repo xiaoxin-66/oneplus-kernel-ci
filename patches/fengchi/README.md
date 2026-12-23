@@ -72,3 +72,19 @@
   `VFS: Unable to mount root fs`（与正常可控镜像一致）；`nm -n vmlinux` 确认调度类顺序
   `stop → dl → rt → fair → hmbird → ext → idle`。补丁现为 41 个文件、零 reject
   （比 v6 少 33 个是因为不再删除 sched_ext 的文档/工具/头文件，并恢复了 `MAINTAINERS`）。
+
+- **设备模块符号兼容（v8）**：真机加载 `oplus_bsp_sched_ext.ko` 时 dmesg 报 9 个
+  `Unknown symbol`：`__scx_ops_enabled`、`__tracepoint_android_vh_hmbird_update_load`、
+  `__tracepoint_android_vh_hmbird_init_task`、
+  `__tracepoint_android_vh_hmbird_update_load_enable`、`__tracepoint_android_vh_get_util`、
+  `task_is_scx`、`scx_get_md_info`、`non_ext_task`、`hmbird_dir`。v8 补齐这些导出：
+  - `kernel/sched/ext.c`：导出 `__scx_ops_enabled`，新增并导出 `task_is_scx()`
+    （`p->sched_class == &ext_sched_class`）与 `scx_get_md_info()`（返回 4KB 零页填充的
+    BTF `md_info_t` 缓冲区），新增 `non_ext_task`（sched_ext 启用时置 0、禁用时置 1）；
+  - `include/trace/hooks/sched.h` / `kernel/sched/vendor_hooks.c`：补 4 个 hmbird/Android
+    供应商 tracepoint hook 并导出；
+  - `kernel/sched/hmbird/hmbird_sched_proc.c`：`hmbird_dir` 改成全局并导出，去掉
+    `hmbird_proc_init()` 的 `HMBIRD_OGKI_VERSION` 门控（否则 `/proc/hmbird_sched` 不建）。
+  已实编 6.1.141 全量 `Image`（rc=0，`__ksymtab_*`/`__kstrtab*` 已用 `llvm-nm` 确认），
+  QEMU 正常启动到 VFS panic；KernelPatch 注入后的 Image 也已在 QEMU 启动到 VFS panic。
+  补丁现为 43 个文件、零 reject。
