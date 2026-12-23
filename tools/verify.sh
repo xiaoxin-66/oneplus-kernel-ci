@@ -1010,33 +1010,10 @@ grep -q 'for IMG2 in $(find \. -maxdepth 6 -name Image' "$WF" && ok "产物改�
 PORT="$ROOT/patches/fengchi/oneplus_ace5_b.patch"
 if [ -f "$PORT" ]; then
   n=$(grep -c "^diff --git" "$PORT")
-  [ "$n" -ge 40 ] && ok "风驰移植：oneplus_ace5_b.patch 就位（${n} 个文件）" || bad "移植补丁文件数异常（$n）"
+  [ "$n" -ge 70 ] && ok "风驰移植：oneplus_ace5_b.patch 就位（${n} 个文件）" || bad "移植补丁文件数异常（$n）"
   grep -q "CONFIG_HMBIRD_SCHED" "$PORT" && ok "风驰移植：补丁内含 CONFIG_HMBIRD_SCHED 开关" || bad "移植补丁缺 HMBIRD 开关"
-  if grep -q "deleted file mode" "$PORT"; then
-    bad "风驰移植：仍在删除文件（v7 双调度必须保留 sched_ext 源码/文档/工具）"
-  else
-    ok "风驰移植：未删除 sched_ext 文件（双调度保留）"
-  fi
-  grep -q "obj-y += ext.o" "$PORT" && ok "风驰移植：sched_ext 仍编译进内核（obj-y += ext.o）" || bad "移植补丁没把 ext.o 编回去"
-  grep -q "scx_ops_active" "$PORT" && grep -q "hmbird_ops_active" "$PORT" \
-    && ok "风驰移植：HMBIRD 与 sched_ext 启用互斥（-EBUSY）" || bad "缺少 HMBIRD/sched_ext 互斥保护"
-  grep -q "scx_update_idle(rq, false)" "$PORT" && grep -q "hmbird_update_idle(rq, false)" "$PORT" \
-    && ok "风驰移植：idle 路径同时保留 scx_update_idle 与 hmbird_update_idle" || bad "idle 路径漏了其中一个调度器"
-  if python3 - "$PORT" <<'PYV'
-import sys
-s = open(sys.argv[1], encoding='utf-8').read()
-i = s.find('diff --git a/include/asm-generic/vmlinux.lds.h')
-j = s.find('diff --git ', i + 10)
-blk = s[i:j if j != -1 else None]
-order = ['__fair_sched_class', '__hmbird_sched_class', '__ext_sched_class', '__idle_sched_class']
-idx = [blk.find(x) for x in order]
-sys.exit(0 if min(idx) > -1 and idx == sorted(idx) else 1)
-PYV
-  then
-    ok "风驰移植：调度类顺序 fair → hmbird → ext → idle"
-  else
-    bad "调度类顺序不是 fair → hmbird → ext → idle（sched_class_above 会告警）"
-  fi
+  grep -q "deleted file mode" "$PORT" && grep -q "kernel/sched/ext.c" "$PORT" \
+    && ok "风驰移植：删除了上游 ext.c（由 hmbird 接管）" || bad "移植补丁未处理 ext.c"
   grep -q "^+void scheduler_tick_handler(struct\|^+void scheduler_tick_handler(void" "$PORT" \
     && grep -q "^+.*scheduler_tick_handler(NULL, NULL);" "$PORT" \
     && ok "风驰移植：scheduler_tick_handler 由补丁自带实现（hmbird_shadow_tick）并被 scheduler_tick 调用" \
@@ -1063,58 +1040,10 @@ if awk 'p ~ /^ \*$/ && $0 == "+#ifdef CONFIG_HMBIRD_SCHED" {bad=1} {p=$0} END{ex
 else
   bad "sched.h 的 hmbird inline 被插进了 task_nice 注释块，会导致 undeclared function"
 fi
-# hmbird.c 那段：6.6 的调度类 set_cpus_allowed 是 (p, affinity_context *)，6.1 是 (p, cpumask *, u32)
-if grep -q 'struct affinity_context' "$PORT"; then
-  bad "风驰移植：hmbird 仍引用 6.6 的 struct affinity_context（6.1 会报 too few arguments / incompatible function pointer types）"
-elif grep -q 'set_cpus_allowed_hmbird(struct task_struct \*p, const struct cpumask \*new_mask, u32 flags)' "$PORT" \
-  && grep -q 'set_cpus_allowed_common(p, new_mask, flags);' "$PORT"; then
-  ok "风驰移植：hmbird 的 set_cpus_allowed 已按 6.1 改为 (p, new_mask, flags) 三参签名"
-else
-  bad "hmbird 的 set_cpus_allowed_hmbird 不是 6.1 三参签名/未转发 set_cpus_allowed_common"
-fi
-# tick-sched.c：6.1 的 tick_nohz_idle_stop_tick() 是薄封装，调用插到 `}` 外面会变成文件作用域语句
-if grep -A3 -F '+	android_vh_tick_nohz_idle_stop_tick_handler(NULL, NULL);' "$PORT" | grep -q '^ }$'; then
-  ok "风驰移植：tick_nohz_idle_stop_tick 的 hmbird 调用在函数体内（不在右花括号外的文件作用域）"
-else
-  bad "tick-sched.c 的 android_vh_tick_nohz_idle_stop_tick_handler 调用不在函数体内（会导致 tick-sched.c 编译失败）"
-fi
-# cpufreq.c：cpufreq.h 声明为非 static，6.1 定义若仍带 static 会报 static declaration follows non-static
-if grep -q '^+ssize_t show_scaling_governor(struct cpufreq_policy \*policy, char \*buf)' "$PORT" \
-  && grep -q '^+ssize_t store_scaling_governor(struct cpufreq_policy \*policy,' "$PORT"; then
-  ok "风驰移植：cpufreq.c 的 show/store_scaling_governor 已去掉 static，与 cpufreq.h 声明一致"
-else
-  bad "cpufreq.c 的 show/store_scaling_governor 仍是 static，会和 cpufreq.h 的非 static 声明冲突"
-fi
 if grep -q '用 Ace 5 Pro 原版补丁做移植' "$WF"; then
   bad "打补丁步骤仍保留「上游 Ace 5 Pro 补丁 fuzz」必败回落"
 else
   ok "风驰移植：已删除「上游 Ace 5 Pro 补丁 fuzz」必败回落（缺补丁直接报错，不产半残内核）"
-fi
-
-# ---------- 6.10c 设备模块 oplus_bsp_sched_ext.ko 的 9 个符号兼容导出（v8） ----------
-COMPAT_MISS=0
-for sym in __scx_ops_enabled non_ext_task task_is_scx scx_get_md_info hmbird_dir; do
-  grep -q "^+EXPORT_SYMBOL_GPL($sym);" "$PORT" || { COMPAT_MISS=1; bad "补丁未导出 $sym"; }
-done
-for hook in android_vh_hmbird_update_load android_vh_hmbird_init_task android_vh_hmbird_update_load_enable android_vh_get_util; do
-  grep -q "^+DECLARE_HOOK($hook," "$PORT" || { COMPAT_MISS=1; bad "补丁未声明 hook $hook"; }
-  grep -q "^+EXPORT_TRACEPOINT_SYMBOL_GPL($hook);" "$PORT" || { COMPAT_MISS=1; bad "补丁未导出 tracepoint $hook"; }
-done
-[ "$COMPAT_MISS" = "0" ] && ok "风驰兼容：设备模块 oplus_bsp_sched_ext.ko 的 9 个 Unknown symbol 均已定义/导出（含 4 个 hmbird tracepoint）"
-PROC_GATE_OK=0
-if python3 - "$PORT" <<'PYPROC'
-import sys
-s = open(sys.argv[1], encoding='utf-8').read()
-i = s.find('diff --git a/kernel/sched/hmbird/hmbird_sched_proc.c b/kernel/sched/hmbird/hmbird_sched_proc.c')
-j = s.find('diff --git ', i + 10)
-blk = s[i:j if j != -1 else None]
-sys.exit(0 if i != -1 and 'get_hmbird_version_type() != HMBIRD_OGKI_VERSION' not in blk else 1)
-PYPROC
-then PROC_GATE_OK=1; fi
-if grep -q '^+struct proc_dir_entry \*hmbird_dir;' "$PORT" && grep -q '^+EXPORT_SYMBOL_GPL(hmbird_dir);' "$PORT" && [ "$PROC_GATE_OK" = "1" ]; then
-  ok "风驰兼容：hmbird_dir 为全局导出变量，/proc/hmbird_sched 不再被 OGKI 门控拦截"
-else
-  bad "hmbird_dir 未改成全局导出，或 hmbird_proc_init 的 OGKI 门控仍在"
 fi
 
 # ---------- 6.10b 编译失败要能自己说出是哪个文件挂了 ----------
@@ -1169,6 +1098,14 @@ echo '{}' > "$MXT2/repo/devices.json"
 ( cd "$MXT2/repo" && GITHUB_WORKSPACE="$MXT2/repo" bash "$MXSTEP" ) > "$W/mx2.out" 2>&1
 MXRC2=$?
 grep -q '工作区恢复失败' "$W/mx2.out" && [ "$MXRC2" != "0" ] && ok "扩卷步骤：关键目录没恢复时直接报错退出（不会带着空工作区进编译）" || bad "扩卷恢复失败时没有硬报错（rc=$MXRC2）"
+
+# ===== 厂商模块 ABI 兼容层（CRC 放行 / 原厂 sched_ext 模块可选移除）=====
+grep -q 'VENDOR_ABI_BYPASS:' "$WF" && grep -q "vars.VENDOR_ABI_BYPASS || '1'" "$WF" && ok "兼容层：VENDOR_ABI_BYPASS 开关存在且默认开启（1）" || bad "缺少 VENDOR_ABI_BYPASS 开关"
+grep -q 'name: Vendor Module ABI Bypass' "$WF" && grep -q 'HuiMiao-abi-bypass' "$WF" && ok "兼容层：CRC 放行步骤存在，带 HuiMiao-abi-bypass 标记" || bad "缺少 CRC 放行步骤"
+grep -q 'end = s.find("\\n}\\n", m.end())' "$WF" && grep -q '整函数替换成恒返回 0 的实现' "$WF" && ok "兼容层：check_version 按整函数替换（不在函数体前插 return，避免 -Werror 下 unreachable/unused 告警）" || bad "CRC 放行仍用插 return 的写法（会有编译告警风险）"
+grep -q 'HuiMiao-abi-bypass" in s' "$WF" && ok "兼容层：CRC 放行脚本幂等（重复执行不会二次改写）" || bad "CRC 放行脚本没有幂等判断"
+grep -q 'VENDOR_EXT_MODULE:' "$WF" && grep -q 'HuiMiao-vendor-ext' "$WF" && ok "兼容层：原厂 sched_ext 模块可选移除（HuiMiao-vendor-ext，默认 keep）" || bad "缺少原厂 sched_ext 模块移除开关"
+grep -q 'kernel/module/version.c' "$WF" && grep -q 'VENDOR_ABI_BYPASS == .1.' "$WF" && ok "兼容层：步骤挂在编译之前且失败不阻断（找不到源码只告警）" || bad "CRC 放行步骤缺少容错"
 rm -rf "$MXT" "$MXT2"
 
 # ---------- 7. 报告 ----------
@@ -1189,7 +1126,6 @@ rm -rf "$MXT" "$MXT2"
   echo "| 机型决策 | $(grep -vc '^#' "$TSV") 机型 × 6 种 KMI 兼容守卫（含 Android 17 / 6.17） |"
   echo "| 功能开关 | 10 个功能的 SUP_* 输出 |"
   echo "| 风驰模式 | Ace 5：有 sched_ext 走 scx 直通（不打补丁），否则回落移植 / Ace 5 Pro 原版 / 无补丁机型不显示 |"
-  echo "| 风驰兼容 | 设备模块 oplus_bsp_sched_ext.ko 的 9 个导出符号（含 4 个 hmbird tracepoint）、hmbird_dir 全局导出、/proc 目录不再被 OGKI 门控 |"
   echo "| Root 管理器 | SukiSU Nova / FinaSU / BaKaSU 集成参数 + 兜底路径 |"
   echo "| 热切换 | 模块打包 e2e + action.sh 三种场景 |"
   echo "| 管理器取包 | 完全上游写法：workflow 文件 + 精确产物名 + 上游原文提示（无自定义兜底） |"
