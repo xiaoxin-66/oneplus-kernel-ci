@@ -10,9 +10,8 @@
 1. **本目录下的 `<机型>.patch`**（优先）
    例如 `oneplus_ace5_b.patch`，即针对 Ace 5 源码手工调整好的风驰补丁。
    放进来就会被直接用，`patch -p1 -F 3` 应用后若有 reject 会直接失败，不会产出半残内核。
-2. 没有本机型补丁时，退回用 `fengchi_oneplus_ace5_pro_b.patch`（Ace 5 Pro 原版）做 fuzz 移植，
-   能完整应用视为移植成功；留下 reject 就停在那一步并列出 `.rej` 文件，
-   这时把 reject 内容按 Ace 5 源码改好、导出成本目录的 `oneplus_ace5_b.patch` 再跑即可。
+2. 没有本机型补丁时，Feature Compatibility Guard 直接报错停止（exit 13），不再拿 Ace 5 Pro
+   原版补丁做 fuzz 移植。
 
 命名规则：`fengchi_<FILE>.patch`，`FILE` 就是表单里选的机型值（`_bak` 会被去掉）。
 
@@ -55,3 +54,21 @@
   现给补丁新增 `drivers/cpufreq/cpufreq.c` 的 hunk，去掉这两处 `static`，让 hmbird 能跨文件调用。
   已实编 `drivers/cpufreq/cpufreq.o` 通过；`nm` 显示两个符号为全局 `T`，`build_policy.o` 里为 `U`。
   补丁现为 74 个文件、零 reject。
+
+- **sched_ext 与风驰并存（v7）**：v1–v6 的移植把上游 `sched_ext` 整套删掉了
+  （`kernel/sched/ext.c`、`kernel/sched/ext.h`、`include/linux/sched/ext.h`、
+  `Documentation/scheduler/sched-ext.*`、`tools/sched_ext/` 等），只留下 HMBIRD，
+  于是设备模块依赖的 `scx` 调度模式（`CONFIG_SCHED_CLASS_EXT`）消失。v7 改成
+  **HMBIRD + sched_ext 并存**：
+  - 恢复 sched_ext 全部源码、文档、工具和核心钩子；`CONFIG_SCHED_CLASS_EXT=y` 与
+    `CONFIG_HMBIRD_SCHED=y` 同时开启，`kernel/sched/Makefile` 重新编 `ext.o`；
+  - 调度类顺序合并为 `stop → dl → rt → fair → hmbird → ext → idle`，
+    `next_active_class` / `for_balance_class_range` 同时跳过未启用的那一套；
+  - 运行时互斥：`hmbird_ops_enable()` 在 sched_ext 非 DISABLED 时返回 `-EBUSY`，
+    `scx_ops_enable()` 在 HMBIRD 非 DISABLED 时返回 `-EBUSY`，两套调度器不会同时接管；
+  - `SCHED_HMBIRD` 与 `SCHED_EXT` 同为策略号 7，`__setscheduler_prio` / `__task_prio` /
+    `prio_less` 按当前调度类分别走 HMBIRD 或 sched_ext。
+  已实编 6.1.141 全量 `vmlinux`（零 error）和 `Image`，QEMU 正常启动到
+  `VFS: Unable to mount root fs`（与正常可控镜像一致）；`nm -n vmlinux` 确认调度类顺序
+  `stop → dl → rt → fair → hmbird → ext → idle`。补丁现为 41 个文件、零 reject
+  （比 v6 少 33 个是因为不再删除 sched_ext 的文档/工具/头文件，并恢复了 `MAINTAINERS`）。
