@@ -1010,10 +1010,33 @@ grep -q 'for IMG2 in $(find \. -maxdepth 6 -name Image' "$WF" && ok "产物改�
 PORT="$ROOT/patches/fengchi/oneplus_ace5_b.patch"
 if [ -f "$PORT" ]; then
   n=$(grep -c "^diff --git" "$PORT")
-  [ "$n" -ge 70 ] && ok "风驰移植：oneplus_ace5_b.patch 就位（${n} 个文件）" || bad "移植补丁文件数异常（$n）"
+  [ "$n" -ge 40 ] && ok "风驰移植：oneplus_ace5_b.patch 就位（${n} 个文件）" || bad "移植补丁文件数异常（$n）"
   grep -q "CONFIG_HMBIRD_SCHED" "$PORT" && ok "风驰移植：补丁内含 CONFIG_HMBIRD_SCHED 开关" || bad "移植补丁缺 HMBIRD 开关"
-  grep -q "deleted file mode" "$PORT" && grep -q "kernel/sched/ext.c" "$PORT" \
-    && ok "风驰移植：删除了上游 ext.c（由 hmbird 接管）" || bad "移植补丁未处理 ext.c"
+  if grep -q "deleted file mode" "$PORT"; then
+    bad "风驰移植：仍在删除文件（v7 双调度必须保留 sched_ext 源码/文档/工具）"
+  else
+    ok "风驰移植：未删除 sched_ext 文件（双调度保留）"
+  fi
+  grep -q "obj-y += ext.o" "$PORT" && ok "风驰移植：sched_ext 仍编译进内核（obj-y += ext.o）" || bad "移植补丁没把 ext.o 编回去"
+  grep -q "scx_ops_active" "$PORT" && grep -q "hmbird_ops_active" "$PORT" \
+    && ok "风驰移植：HMBIRD 与 sched_ext 启用互斥（-EBUSY）" || bad "缺少 HMBIRD/sched_ext 互斥保护"
+  grep -q "scx_update_idle(rq, false)" "$PORT" && grep -q "hmbird_update_idle(rq, false)" "$PORT" \
+    && ok "风驰移植：idle 路径同时保留 scx_update_idle 与 hmbird_update_idle" || bad "idle 路径漏了其中一个调度器"
+  if python3 - "$PORT" <<'PYV'
+import sys
+s = open(sys.argv[1], encoding='utf-8').read()
+i = s.find('diff --git a/include/asm-generic/vmlinux.lds.h')
+j = s.find('diff --git ', i + 10)
+blk = s[i:j if j != -1 else None]
+order = ['__fair_sched_class', '__hmbird_sched_class', '__ext_sched_class', '__idle_sched_class']
+idx = [blk.find(x) for x in order]
+sys.exit(0 if min(idx) > -1 and idx == sorted(idx) else 1)
+PYV
+  then
+    ok "风驰移植：调度类顺序 fair → hmbird → ext → idle"
+  else
+    bad "调度类顺序不是 fair → hmbird → ext → idle（sched_class_above 会告警）"
+  fi
   grep -q "^+void scheduler_tick_handler(struct\|^+void scheduler_tick_handler(void" "$PORT" \
     && grep -q "^+.*scheduler_tick_handler(NULL, NULL);" "$PORT" \
     && ok "风驰移植：scheduler_tick_handler 由补丁自带实现（hmbird_shadow_tick）并被 scheduler_tick 调用" \
