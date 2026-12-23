@@ -1091,6 +1091,32 @@ else
   ok "风驰移植：已删除「上游 Ace 5 Pro 补丁 fuzz」必败回落（缺补丁直接报错，不产半残内核）"
 fi
 
+# ---------- 6.10c 设备模块 oplus_bsp_sched_ext.ko 的 9 个符号兼容导出（v8） ----------
+COMPAT_MISS=0
+for sym in __scx_ops_enabled non_ext_task task_is_scx scx_get_md_info hmbird_dir; do
+  grep -q "^+EXPORT_SYMBOL_GPL($sym);" "$PORT" || { COMPAT_MISS=1; bad "补丁未导出 $sym"; }
+done
+for hook in android_vh_hmbird_update_load android_vh_hmbird_init_task android_vh_hmbird_update_load_enable android_vh_get_util; do
+  grep -q "^+DECLARE_HOOK($hook," "$PORT" || { COMPAT_MISS=1; bad "补丁未声明 hook $hook"; }
+  grep -q "^+EXPORT_TRACEPOINT_SYMBOL_GPL($hook);" "$PORT" || { COMPAT_MISS=1; bad "补丁未导出 tracepoint $hook"; }
+done
+[ "$COMPAT_MISS" = "0" ] && ok "风驰兼容：设备模块 oplus_bsp_sched_ext.ko 的 9 个 Unknown symbol 均已定义/导出（含 4 个 hmbird tracepoint）"
+PROC_GATE_OK=0
+if python3 - "$PORT" <<'PYPROC'
+import sys
+s = open(sys.argv[1], encoding='utf-8').read()
+i = s.find('diff --git a/kernel/sched/hmbird/hmbird_sched_proc.c b/kernel/sched/hmbird/hmbird_sched_proc.c')
+j = s.find('diff --git ', i + 10)
+blk = s[i:j if j != -1 else None]
+sys.exit(0 if i != -1 and 'get_hmbird_version_type() != HMBIRD_OGKI_VERSION' not in blk else 1)
+PYPROC
+then PROC_GATE_OK=1; fi
+if grep -q '^+struct proc_dir_entry \*hmbird_dir;' "$PORT" && grep -q '^+EXPORT_SYMBOL_GPL(hmbird_dir);' "$PORT" && [ "$PROC_GATE_OK" = "1" ]; then
+  ok "风驰兼容：hmbird_dir 为全局导出变量，/proc/hmbird_sched 不再被 OGKI 门控拦截"
+else
+  bad "hmbird_dir 未改成全局导出，或 hmbird_proc_init 的 OGKI 门控仍在"
+fi
+
 # ---------- 6.10b 编译失败要能自己说出是哪个文件挂了 ----------
 FASTLOG=$(python3 - "$W_YML" <<'PYF'
 import sys, yaml
@@ -1163,6 +1189,7 @@ rm -rf "$MXT" "$MXT2"
   echo "| 机型决策 | $(grep -vc '^#' "$TSV") 机型 × 6 种 KMI 兼容守卫（含 Android 17 / 6.17） |"
   echo "| 功能开关 | 10 个功能的 SUP_* 输出 |"
   echo "| 风驰模式 | Ace 5：有 sched_ext 走 scx 直通（不打补丁），否则回落移植 / Ace 5 Pro 原版 / 无补丁机型不显示 |"
+  echo "| 风驰兼容 | 设备模块 oplus_bsp_sched_ext.ko 的 9 个导出符号（含 4 个 hmbird tracepoint）、hmbird_dir 全局导出、/proc 目录不再被 OGKI 门控 |"
   echo "| Root 管理器 | SukiSU Nova / FinaSU / BaKaSU 集成参数 + 兜底路径 |"
   echo "| 热切换 | 模块打包 e2e + action.sh 三种场景 |"
   echo "| 管理器取包 | 完全上游写法：workflow 文件 + 精确产物名 + 上游原文提示（无自定义兜底） |"
