@@ -239,6 +239,9 @@ jobs:
       UP_SRC_ACTIONBUILD: "${{ secrets.UP_SRC_ACTIONBUILD || 'Numbersf/Action-Build' }}"        # 复刻源：scripts / patches / defconfig_utils
       UP_SRC_AK3: "${{ secrets.UP_SRC_AK3 || 'Numbersf/AnyKernel3' }}"                  # 刷机模板（含 magiskboot、SUSFS 模块安装逻辑）
       UP_SRC_SCHED: "${{ secrets.UP_SRC_SCHED || 'Numbersf/SCHED_PATCH' }}"               # 风驰补丁（mt6991 / sm8735 / sm8750）
+      HMBIRD_ENABLE: "${{ vars.HMBIRD_ENABLE || '1' }}"                                    # 0=对照构建（补丁保留，不启用 hmbird）
+      VENDOR_ABI_BYPASS: "${{ vars.VENDOR_ABI_BYPASS || '1' }}"                            # 1=放行厂商模块 __versions CRC（自编译内核 CRC 必然与原厂不同）
+      VENDOR_EXT_MODULE: "${{ vars.VENDOR_EXT_MODULE || 'keep' }}"                         # keep/remove：内核内置风驰时，remove 会在刷入后删掉原厂 oplus_bsp_sched_ext.ko
       UP_SRC_LZ4: "${{ secrets.UP_SRC_LZ4 || 'Numbersf/lz4_oplus' }}"                   # LZ4 升级脚本
       KVER_PATCH: "1"   # 安装时按原机内核改写版本串（0=只提示不改写）
       KVER_STRICT: "0"  # 版本串长度不同时：0=告警继续刷（实测能开机），1=中止
@@ -1822,6 +1825,14 @@ jobs:
               exit 14
             fi
             echo "✅ 移植补丁已完整应用（无 reject，fuzz 见上）"
+            # 对照开关：HMBIRD_ENABLE=0 时补丁全留、只关掉 CONFIG_HMBIRD_SCHED。
+            # 用来一次性判定“不开机”是不是 hmbird 运行时代码导致（同一份补丁、同一条编译链，只差一个配置）
+            if [ "${HMBIRD_ENABLE:-1}" = "0" ]; then
+              for f in arch/arm64/configs/gki_defconfig arch/arm64/configs/defconfig; do
+                [ -f "$f" ] && sed -i 's/^CONFIG_HMBIRD_SCHED=y/# CONFIG_HMBIRD_SCHED is not set/' "$f"
+              done
+              echo "::notice title=对照构建::HMBIRD_ENABLE=0：风驰补丁保留但 CONFIG_HMBIRD_SCHED 已关闭，用于判定不开机是否由 hmbird 引起"
+            fi
             source $REJ_CHECKER
             check_rejects .
             exit 0
@@ -1842,6 +1853,65 @@ jobs:
             echo "❌ 未匹配到补丁，风驰内核暂未支持你的机型，请关闭后重试"
             exit 12
           fi
+
+      - name: Vendor Module ABI Bypass
+        if: ${{ env.VENDOR_ABI_BYPASS == '1' }}
+        run: |
+          set -u
+          KC_ROOT=""
+          for d in kernel_workspace/kernel_platform/common kernel_workspace/kernel_platform; do
+            [ -d "$d/kernel/module" ] && KC_ROOT="$d" && break
+          done
+          if [ -z "$KC_ROOT" ]; then
+            echo "::warning title=厂商模块CRC放行::没找到 kernel/module 目录，跳过（不影响编译，但厂商模块可能被 CRC 拒载）"
+            exit 0
+          fi
+          cd "$KC_ROOT"
+          # 背景：原厂 vendor_dlkm 里的 .ko 带 __versions（CONFIG_MODVERSIONS=y），
+          #       每条导入符号都有 CRC（例 oplus_bsp_sched_ext.ko 有 127 条）。
+          #       自编译内核哪怕源码一致，module_layout 等 CRC 也会变 → 模块全部拒载
+          #       → 开机早期 minidump / sched-walt / sched_assist 起不来 → 卡第一屏、闪一下重启。
+          # 做法：check_version() 恒返回 0 放行 CRC；vermagic 仍由 AK3 安装时整串对齐校验，不放宽。
+          cat > /tmp/abi_bypass.py <<'PYEOF'
+          import glob, re, sys
+          if glob.glob("kernel/module/*.c") == []:
+              print("::warning title=厂商模块CRC放行::kernel/module 下没有源码，跳过")
+              sys.exit(0)
+          hit = None
+          for p in ["kernel/module/version.c"] + sorted(glob.glob("kernel/module/*.c")):
+              try:
+                  s = open(p, encoding="utf-8", errors="replace").read()
+              except OSError:
+                  continue
+              if re.search(r"int\s+check_version\s*\(", s):
+                  hit = (p, s)
+                  break
+          if hit is None:
+              print("::warning title=厂商模块CRC放行::没找到 check_version()，跳过")
+              sys.exit(0)
+          p, s = hit
+          if "HuiMiao-abi-bypass" in s:
+              print("已存在 CRC 放行补丁，跳过：" + p)
+              sys.exit(0)
+          m = re.search(r"int\s+check_version\s*\([^)]*\)\s*\{", s)
+          if m is None:
+              print("::warning title=厂商模块CRC放行::check_version 函数头匹配失败，跳过")
+              sys.exit(0)
+          end = s.find("\n}\n", m.end())
+          if end < 0:
+              print("::warning title=厂商模块CRC放行::check_version 函数尾匹配失败，跳过")
+              sys.exit(0)
+          # 整函数替换成恒返回 0 的实现：不在函数体前插 return，避免 -Wall/-Werror 下的
+          # unreachable-code 与 unused-variable 告警把编译打断。
+          sig = s[m.start():m.end()]
+          new = sig + "\n\t/* HuiMiao-abi-bypass: 厂商模块 __versions CRC 与自编译内核必然不同，放行；vermagic 仍由 AK3 逐字校验 */\n\treturn 0;\n}"
+          open(p, "w", encoding="utf-8").write(s[:m.start()] + new + s[end + 2:])
+          print("✅ 已放行厂商模块 CRC 校验：" + p)
+          PYEOF
+          sed -i 's/^          //' /tmp/abi_bypass.py
+          python3 /tmp/abi_bypass.py
+          grep -n -A2 "HuiMiao-abi-bypass" kernel/module/version.c 2>/dev/null | head -6 || true
+          echo "VENDOR_ABI_BYPASS=1：厂商模块 CRC 已放行（vermagic 仍由 AK3 整串对齐）"
 
       - name: Apply LSM_BBG
         if: ${{ github.event.inputs.LSM_BBG == 'true' && env.SUP_BBG != '0' }}
@@ -2433,7 +2503,7 @@ jobs:
         run: |
           cd kernel_workspace/kernel_platform
           IMG=""
-          for c in "$KERNEL_REPOS/arch/arm64/boot/Image" common/out/arch/arm64/boot/Image out/arch/arm64/boot/Image common/arch/arm64/boot/Image arch/arm64/boot/Image; do
+          for c in "$KERNEL_REPOS/arch/arm64/boot/Image" common/arch/arm64/boot/Image arch/arm64/boot/Image; do
             [ -f "$c" ] && { IMG="$c"; break; }
           done
           if [ -z "$IMG" ]; then
@@ -2650,6 +2720,42 @@ jobs:
           echo "SCHED_MODE=${SCHED_MODE:-未设置}（patch=上游原版补丁；port=移植补丁；本仓库已不再走 scx 直通，风驰一律真打补丁）"
           echo "PRESET_TAG=${PRESET_TAG:-}（产物名后缀，_FENGCHI_SCX 只表示开启了风驰开关，不等于内核里带了风驰补丁）"
 
+      - name: AK3 Vendor Ext Module Option
+        if: ${{ env.VENDOR_EXT_MODULE == 'remove' }}
+        run: |
+          F=./AnyKernel3/anykernel.sh
+          [ -f "$F" ] || { echo "::warning title=厂商模块::未找到 anykernel.sh，跳过"; exit 0; }
+          if grep -q 'HuiMiao-vendor-ext' "$F"; then
+            echo "原厂 sched_ext 模块移除逻辑已存在，跳过注入"
+            exit 0
+          fi
+          # 内置风驰时，原厂 oplus_bsp_sched_ext.ko 会再注册一份调度，且它索要的
+          # register_hmbird_sched_ops / get_hmbird_cpu_exclusive 由别家模块提供，缺一即加载失败。
+          # 这里在刷入后把它移走，让内核内置的风驰单独生效（A/B 对照用 vars.VENDOR_EXT_MODULE=keep 回退）。
+          cat > /tmp/extmod_inject.py <<'PYEX'
+          import sys
+          f = sys.argv[1]
+          src = open(f, encoding="utf-8").read()
+          if "HuiMiao-vendor-ext" in src:
+              sys.exit(0)
+          blk = '# HuiMiao-vendor-ext: 内核已内置风驰，移除原厂 sched_ext 模块避免双份调度\nfor _mp in /vendor_dlkm /vendor; do\n  [ -d "$_mp" ] && ! grep -q " $_mp " /proc/mounts && mount "$_mp" 2>/dev/null\ndone\nfor _m in /vendor_dlkm/lib/modules/oplus_bsp_sched_ext.ko /vendor/lib/modules/oplus_bsp_sched_ext.ko; do\n  if [ -f "$_m" ]; then\n    mount -o rw,remount "$(dirname "$_m")" 2>/dev/null\n    if rm -f "$_m" 2>/dev/null; then ui_print "  已移除原厂 sched_ext 模块（内核内置风驰）"; else ui_print "  原厂 sched_ext 模块未能移除（分区只读），风驰可能双份注册"; fi\n  fi\ndone\n'
+          needle = "\nsplit_boot\n"
+          if needle not in src:
+              print("::warning title=厂商模块::anykernel.sh 里找不到独立成行的 split_boot，跳过")
+              sys.exit(0)
+          src = src.replace(needle, "\n" + blk + "\nsplit_boot\n", 1)
+          open(f, "w", encoding="utf-8").write(src)
+          print("已注入原厂 sched_ext 模块移除逻辑")
+          PYEX
+          sed -i 's/^          //' /tmp/extmod_inject.py
+          python3 /tmp/extmod_inject.py "$F"
+          if bash -n "$F" 2>/tmp/ak3em.err; then
+            echo "✅ anykernel.sh 注入模块移除逻辑后语法通过"
+          else
+            echo "❌ anykernel.sh 语法出错："; cat /tmp/ak3em.err; exit 31
+          fi
+          grep -n 'HuiMiao-vendor-ext' "$F" | head -3
+
       - name: Apply KPX and Replace Image
         if: ${{ github.event.inputs.KPM != 'N/A' }}
         run: |
@@ -2659,11 +2765,9 @@ jobs:
           OUT_DIR="${GITHUB_WORKSPACE}/kernel_workspace/kernel_platform/out/Final-Image-Find"
           cd "${OUT_DIR}"
           if [ "${{ github.event.inputs.KPM }}" = "KPM" ]; then
-            # 当前 patch_linux 编译时内嵌 kpimg 为空（kpimg version 0 / 0x10 字节），会把内核入口分支指到文件外（卡第一屏）。
-            # 改为与它内部相同的 kptools 直打，保留 -s 123。
-            cp "${KPM_DIR}/kptools-linux" "${KPM_DIR}/kpimg" .
-            chmod +x ./kptools-linux
-            ./kptools-linux -p -s 123 -i ./Image -k ./kpimg -o ./oImage
+            cp "${KPM_DIR}/patch_linux" .
+            chmod +x patch_linux
+            ./patch_linux
           else
             cp "${KPN_DIR}/kptools-linux" "${KPN_DIR}/kpimg-linux" .
             chmod +x ./kptools-linux
