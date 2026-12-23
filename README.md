@@ -153,7 +153,7 @@ patches/               # 各类内核补丁
   bbrv3/               # BBRv3 + sysctl 修补（5.10 / 5.15 / 6.1 / 6.6）
   ntsync/              # ntsync 及各版本兼容补丁
   susfs/               # SUSFS 兼容补丁
-  kpm/kptools-linux + kpm/kpimg  # KPM 修补工具（当前 patch_linux 内嵌 kpimg 为空，已改用 kptools 直打）
+  kpm/patch_linux      # KPM 修补工具
   kpn/                 # KPN 工具（kptools-linux + kpimg-linux）
   fengchi/             # 风驰移植补丁（Ace 5 等上游没有分支的平台，见第七节）
   hmbird_patch.patch   # 风驰驱动
@@ -416,44 +416,27 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 - **热切换模块写 boot**：这一步在系统运行时做，是唯一可能被 SELinux 拦的地方（`avc: denied { write }`）。`action.sh` 现在会先打印 `getenforce` 结果和分区上下文，写失败时明确提示：换 Magisk 管理器执行，或临时 `setenforce 0` → 执行 → 立刻 `setenforce 1`。
 - **构建期自检**：改完刷入文案后会对 `anykernel.sh` 跑一次 `bash -n`，引号类/上下文类的改写错误会在构建阶段就报出来（`exit 30`），不会等到刷机才发现。
 
-## 八、Ace 5 风驰内核（移植路径，HMBIRD + sched_ext 并存）
+## 八、Ace 5 风驰内核（移植路径，不再走 scx 直通）
 
 风驰（HMBIRD）只有一个开关：**`SCHED_HMBIRD` 勾上即可**，机型选什么、用哪份补丁由工作流自己判断。
 
-**不再走旧的 scx 直通。** 现在 Ace 5 的移植补丁里同时保留两套调度器：
-
-- **HMBIRD（风驰）** 是真实打进内核的调度类，不再出现「内核里根本没有风驰代码」的情况；
-- **sched_ext** 也随补丁重新打开（`CONFIG_SCHED_CLASS_EXT=y`），供设备自带的 `oplus_bsp_sched_ext.ko` / scx 调度器加载使用。
-
-真机实测 `oplus_bsp_sched_ext.ko` 还依赖 9 个内核导出符号（`__scx_ops_enabled`、`task_is_scx`、
-`scx_get_md_info`、`non_ext_task`、`hmbird_dir` 和 4 个 `android_vh_*` tracepoint）。
-v8 补丁已补齐这些符号，并把 `/proc/hmbird_sched` 的创建从 OGKI 版本门控里放出来。
-刷入内核后先确认模块能加载：
-
-```bash
-su -c 'insmod /vendor_dlkm/lib/modules/oplus_bsp_sched_ext.ko'
-dmesg | grep -iE 'sched_ext|hmbird|oplus_bsp_sched_ext|Unknown symbol' | tail -30
-ls /proc/hmbird_sched
-```
-
-两套调度类共用策略号 7，但运行时**互斥**：同一时间只能启用一套，其中一套处于启用/切换状态时，另一套启用会返回 `-EBUSY`。切换前先关掉当前那套。
+**已取消 scx 直通。** 原因很直接：scx 直通只是「内核提供 `sched_ext`、调度交给设备自带的 `oplus_bsp_sched_ext.ko`」，
+内核里**根本没有风驰代码**，但产物名会带 `_FENGCHI_SCX`，看着像有、实际没有。现在风驰一律真打补丁。
 
 | 你选的机型 | 风驰来源 | 产物标记 |
 |---|---|---|
-| `oneplus_ace5_b`（骁龙 8 Gen 3 / sm8650） | 仓库内 `patches/fengchi/oneplus_ace5_b.patch`（按 6.1.141 手工移植，基线 `fengchi_oneplus_13_global`，同时包含 HMBIRD + sched_ext）；没有该文件时构建直接停止，不再 fuzz | `_FENGCHI_PORT` |
+| `oneplus_ace5_b`（骁龙 8 Gen 3 / sm8650） | 仓库内 `patches/fengchi/oneplus_ace5_b.patch`（按 6.1.141 手工移植，基线 `fengchi_oneplus_13_global`）；没有该文件时用上游 `ace5_pro_b` 做 fuzz 移植 | `_FENGCHI_PORT` |
 | `oneplus_ace5_pro_b` 等上游有补丁的机型 | 上游 `SCHED_PATCH` 对应分支原版补丁 | `_FENGCHI` |
 | 其他机型 | 上游没有补丁，**不显示风驰、也不执行** | — |
 
-移植补丁必须「零 reject」：`patch -p1 -F 0` 打完后若有 `.rej` 直接 `exit 14`，不会产出半残内核。
+移植补丁必须「零 reject」：`patch -p1 -F 3` 打完后若有 `.rej` 直接 `exit 14`，不会产出半残内核。
 当前 `oneplus_ace5_b.patch` 在干净 6.1.141 源码上是 `-F 0`、0 reject（详见 `tools/fengchi-port-report.md`）。
 
-刷完在设备上验证两套调度（`uag`/`schedulit` 那些是 cpufreq 调速器，跟 scx/风驰不是一回事，别拿它们判断）：
+刷完在设备上验证风驰是否真的生效（`uag`/`schedulit` 那些是 cpufreq 调速器，跟风驰无关，别拿它判断）：
 
 ```bash
-su -c 'mount -t debugfs none /sys/kernel/debug 2>/dev/null; ls /sys/kernel/debug/sched'  # 应同时有 ext 和 hmbird
-su -c 'lsmod | grep -E "sched_ext|sched_walt"'
-su -c 'insmod /vendor_dlkm/lib/modules/oplus_bsp_sched_ext.ko'
-dmesg | grep -iE "hmbird|sched_ext|duplicate symbol|Unknown symbol" | tail -30
+cat /sys/kernel/debug/sched_ext/root/ops 2>/dev/null   # 有 hmbird 一类字样说明 scx/hmbird 在跑
+dmesg | grep -iE "hmbird|sched_ext|duplicate symbol" | tail -20
 cat /proc/kallsyms | grep -c hmbird                    # 内核里有没有 hmbird 符号
 ```
 
@@ -470,8 +453,8 @@ cat /proc/kallsyms | grep -c hmbird                    # 内核里有没有 hmbi
 - 机型不支持风驰时，即使勾了也不会执行，功能清单里也不会出现这一项。
 - Ace 5 的移植查找顺序：
   1. **优先用仓库里的 `patches/fengchi/oneplus_ace5_b.patch`** —— 针对 Ace 5 源码手工调好的补丁，放进去就会被直接用。
-  2. 没有的话，构建直接报错停止并提示补上该文件；不再自动拉上游补丁做 fuzz。
-  3. 补丁应用后**留有任何 `.rej` 就立即停止**，并列出 `.rej` 文件路径，绝不产出半残内核。
+  2. 没有的话，拉 `sm8750` 分支的 `fengchi_oneplus_ace5_pro_b.patch`，用 `patch -p1 -F 3 --forward` 做 fuzz 移植。
+  3. 移植后**留有任何 `.rej` 就立即停止**，并列出 `.rej` 文件路径，绝不产出半残内核。
 
 看到「移植未收敛」时的处理：
 
