@@ -1,0 +1,72 @@
+name: Build from issue (多选机型)
+
+# 在 GitHub App / 网页上新建 issue 时选「一键编译（多选机型）」模板，
+# 勾好机型提交 → 这里解析勾选项 → 用 gh workflow run 触发 build.yml。
+on:
+  issues:
+    types: [opened, reopened]
+
+permissions:
+  contents: read
+  actions: write
+  issues: write
+
+concurrency:
+  group: build-from-issue-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    # 只处理用「一键编译」模板建的 issue（标题前缀 [build]）
+    if: startsWith(github.event.issue.title, '[build]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 解析勾选的机型
+        id: pick
+        env:
+          BODY: ${{ github.event.issue.body }}
+        run: |
+          printf '%s' "$BODY" > /tmp/body.md
+          DEV=$(python3 scripts/issues-devices.py < /tmp/body.md || true)
+          echo "devices=${DEV}" >> "$GITHUB_OUTPUT"
+          N=$(printf '%s' "$DEV" | wc -w | tr -d ' ')
+          echo "count=${N}" >> "$GITHUB_OUTPUT"
+          if [ "${N:-0}" = "0" ]; then echo "empty=1" >> "$GITHUB_OUTPUT"; else echo "empty=0" >> "$GITHUB_OUTPUT"; fi
+          echo "本次勾选 ${N} 台：${DEV}"
+
+      - name: 一台都没勾就退出
+        if: steps.pick.outputs.empty == '1'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh issue comment "${{ github.event.issue.number }}" --repo "$GITHUB_REPOSITORY" \
+            --body "❌ 没有读到勾选的机型。请在 issue 正文的机型清单里把想编的那些勾成 - [x] 后提交（或把本 issue 关闭再重新打开，我会重新解析）。"
+          exit 1
+
+      - name: 触发 build.yml
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh workflow run build.yml \
+            --repo "$GITHUB_REPOSITORY" \
+            --ref "${{ github.event.repository.default_branch }}" \
+            -f "DEVICES=${{ steps.pick.outputs.devices }}"
+          sleep 6
+          RID=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build.yml --limit 1 \
+                --json databaseId,url -q '.[0] | "\(.databaseId) \(.url)"')
+          RUN_URL=$(echo "$RID" | awk '{print $2}')
+          {
+            echo "✅ 已按本次勾选触发 build.yml，共 ${{ steps.pick.outputs.count }} 台"
+            echo ""
+            echo '```'
+            for d in ${{ steps.pick.outputs.devices }}; do echo "$d"; done
+            echo '```'
+            echo ""
+            echo "构建进度：${RUN_URL}"
+            echo ""
+            echo "产物名形如 \`AnyKernel3_<管理器>_<版本>_<机型>(<内核版本>)_<后缀>\`，编完在 Actions 运行页下载。"
+          } > /tmp/comment.md
+          gh issue comment "${{ github.event.issue.number }}" --repo "$GITHUB_REPOSITORY" --body-file /tmp/comment.md

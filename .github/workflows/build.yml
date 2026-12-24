@@ -121,7 +121,7 @@ on:
         default: "0/lz4kd/8589934592"
       DEVICES:
         type: string
-        description: "多选机型（逗号/空格分隔，可写多台；留空=只编下面 FILE 那一台）//Multi-select devices, comma/space separated (empty = FILE only)"
+        description: "多选机型（逗号/空格分隔；想勾选就新建「一键编译（多选机型）」issue，自动填这里；留空=只编下面 FILE 那一台）//Multi-select devices, comma/space separated; or open the '一键编译（多选机型）' issue template to tick devices (empty = FILE only)"
         required: false
         default: ""
       SUFFIX:
