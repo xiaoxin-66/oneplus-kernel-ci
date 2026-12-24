@@ -665,6 +665,81 @@ if errs: print(*errs, sep=chr(10)); sys.exit(1)
 PYEOF
 [ "$VM" -eq 0 ] && ok "刷入文案：统一方框（48 格框线）、机型/版本真实回填、两处框线等宽、真渲染无超宽行、旧 ASCII 分隔线已清零"
 
+# ---------- 5e3. 多选机型：issue 勾选表单 + 解析脚本 + 触发工作流 ----------
+MS=0
+# 表单：57 个勾选项，与 devices.json 一一对应，不重不漏
+python3 - "$ROOT" <<'PYEOF' || MS=1
+import sys, os, json, yaml, re
+root = sys.argv[1]
+tpl = os.path.join(root, '.github/ISSUE_TEMPLATE/build.yml')
+errs = []
+if not os.path.isfile(tpl):
+    print('缺少 .github/ISSUE_TEMPLATE/build.yml'); sys.exit(1)
+d = yaml.safe_load(open(tpl, encoding='utf-8'))
+known = set(json.load(open(os.path.join(root, 'devices.json'), encoding='utf-8')))
+boxes = [b for b in d.get('body', []) if b.get('type') == 'checkboxes']
+ids = []
+for b in boxes:
+    for o in (b.get('attributes', {}).get('options') or []):
+        m = re.search(r'oneplus_[a-z0-9_]+', str(o.get('label', '')))
+        if not m:
+            errs.append('勾选项里没有机型 id：' + str(o)); continue
+        ids.append(m.group(0))
+if len(ids) != len(set(ids)):
+    dup = [x for x in ids if ids.count(x) > 1]
+    errs.append(f'勾选项有重复机型：{sorted(set(dup))}')
+if set(ids) != known:
+    errs.append(f'勾选项与 devices.json 不一致：缺 {sorted(known - set(ids))} 多 {sorted(set(ids) - known)}')
+if not str(d.get('title', '')).startswith('[build]'):
+    errs.append('表单标题前缀不是 [build]，触发工作流会漏掉这个 issue')
+if errs:
+    print(*errs, sep=chr(10)); sys.exit(1)
+PYEOF
+# 解析脚本：勾上的按顺序出来、没勾的不出、脏 id 被丢掉、空正文给空
+PICK=""
+PICK=$(python3 - "$ROOT" <<'PYEOF'
+import subprocess, sys, os
+root = sys.argv[1]
+script = os.path.join(root, 'scripts/issues-devices.py')
+body = """### 数字旗舰（10 / 11 / 12 / 13 / 15）
+- [X] 13T（oneplus_13t_b）
+- [ ] 13（oneplus_13_b）
+- [x] Ace 5（oneplus_ace5_b）
+
+### Ace 系
+- [X] Ace 5 Pro（oneplus_ace5_pro_b）
+- [X] 脏数据（oneplus_not_a_real_device）
+- [X] 重复（oneplus_ace5_b）
+"""
+out = subprocess.run([sys.executable, script], input=body, capture_output=True, text=True)
+print(out.stdout.strip())
+PYEOF
+)
+[ "$PICK" = "oneplus_13t_b oneplus_ace5_b oneplus_ace5_pro_b" ] || { bad "勾选解析结果不对：$PICK"; MS=1; }
+EMPTY=$(printf '### 什么都没勾\n- [ ] 13（oneplus_13_b）\n' | python3 "$ROOT/scripts/issues-devices.py" 2>/dev/null)
+[ -z "$EMPTY" ] || { bad "没勾选时解析脚本应输出空，实得：$EMPTY"; MS=1; }
+# 触发工作流：权限、参数、标题过滤、空勾选拦住
+WFI="$ROOT/.github/workflows/build-from-issue.yml"
+MI=0
+[ -f "$WFI" ] || { bad "缺少 .github/workflows/build-from-issue.yml"; MI=1; }
+python3 - "$WFI" <<'PYEOF' || MI=1
+import sys, yaml
+raw = open(sys.argv[1], encoding='utf-8').read()
+wf = yaml.safe_load(raw)
+errs = []
+trig = wf.get('on') or wf.get(True) or {}
+if 'issues' not in trig: errs.append('触发事件不是 issues（多选表单提交后不会启动）')
+perm = wf.get('permissions') or {}
+if perm.get('actions') != 'write': errs.append('缺少 permissions.actions: write（gh workflow run 会被拒）')
+if perm.get('issues') != 'write': errs.append('缺少 permissions.issues: write（回不了评论）')
+for k in ('scripts/issues-devices.py', 'gh workflow run build.yml', '-f "DEVICES=', "startsWith(github.event.issue.title, '[build]')"):
+    if k not in raw: errs.append(f'触发工作流缺少：{k}')
+if "empty == '1'" not in raw: errs.append('没有拦「一台都没勾」的情况')
+if errs: print(*errs, sep=chr(10)); sys.exit(1)
+PYEOF
+[ "$MS" -eq 0 ] && [ "$MI" -eq 0 ] && ok "多选机型：issue 表单 57 台与 devices.json 一一对应、勾选解析按序去重且丢脏 id、空勾选拦住、触发工作流权限与参数齐备" || MS=1
+[ "$MS" -eq 0 ]
+
 # ---------- 5f. 上游名的出现范围（删除 or 署名） ----------
 ALLOWED="./LICENSE ./.github/workflows/build.yml ./tools/verify.sh"
 BAD_FILES=""
