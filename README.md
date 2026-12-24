@@ -430,6 +430,7 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 v8 补丁已补齐这些符号，并把 `/proc/hmbird_sched` 的创建从 OGKI 版本门控里放出来。
 v9 又补了 `iso_masks`、`ext_module_loaded` 和 5 个 `android_vh_*` hook（4 个 scx hook + `tick_nohz_idle_stop_tick`）；`android_vh_scx_sched_lpm_disallowed_time` 由原厂 `qcom_lpm.ko` 自行导出，内核不重复定义；并在打包阶段用 `tools/patch_crc_targeted.py` 只覆写 4 个与设备模块不一致的 modversions CRC 槽（`__scx_ops_enabled`、`non_ext_task`、`iso_masks`、`ext_module_loaded`），其余模块校验保持原样。
 v10 修正 `task_struct` / `struct sched_ext_entity` 的 ABI：`CONFIG_SCHED_CLASS_EXT` 下 task_struct KABI slot 2 必须是 `struct sched_ext_entity *scx`（stock 镜像 BTF 的 `task_struct` 偏移 `0xe18` 就是 `scx`；之前 `sched_prop` 占了这个位置，`oplus_bsp_sched_ext.ko` 的 `sched_ext_init` 会把 `current->scx` 读成 0 并静默跳过 `scx_cpufreq_init`，所以 scx governor 一直不出现）；同时在 `struct sched_ext_entity` 的原有 `sts` 前后补回 stock 的 `sched_prop`、`top_task_prop` 和 `running_at`、`gdsq_idx`、`dsq_sync_ux` 字段（size 264）并改在 `p->scx` 上初始化。`VENDOR_ABI_BYPASS` 仍默认 0，CRC 仍只由 `tools/patch_crc_targeted.py` 定向覆写 4 个槽。
+v11 修 SUSFS 内核支持缺失：SukiSU Nova 的 `setup.sh` 从旧镜像仓库克隆时没有 `builtin-new`，`git checkout builtin-new` 失败后静默落回 `main`，而 `main` 的 `kernel/Kconfig` 没有 `CONFIG_KSU_SUSFS*`；`olddefconfig` 把 defconfig 里这些未知选项全部丢弃，`fs/susfs.o` 从未被编译，手机 `/proc/config.gz` 也就没有 `CONFIG_KSU_SUSFS`。工作流现在在 `$KSU_DIR` 检出后核对实际分支，不一致就从 `$SREPO` 拉取 `$KSU_BUILTIN_BRANCH` 并切过去（并在日志里打印实际 HEAD）。
 刷入内核后先确认模块能加载：
 
 ```bash
