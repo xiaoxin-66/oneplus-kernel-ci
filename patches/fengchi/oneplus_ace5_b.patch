@@ -1884,10 +1884,10 @@ index a0ed1e5ca..31b4c872a 100644
  extern void sched_dead(struct task_struct *p);
  
 diff --git a/include/trace/hooks/sched.h b/include/trace/hooks/sched.h
-index 127fecea5..7cb3253d3 100755
+index 127fecea5..b42dc8007 100755
 --- a/include/trace/hooks/sched.h
 +++ b/include/trace/hooks/sched.h
-@@ -478,6 +478,48 @@ DECLARE_HOOK(android_vh_task_ux_op,
+@@ -478,6 +478,44 @@ DECLARE_HOOK(android_vh_task_ux_op,
  	TP_PROTO(struct task_struct *tsk, int op, void *buf),
  	TP_ARGS(tsk, op, buf));
  
@@ -1928,10 +1928,6 @@ index 127fecea5..7cb3253d3 100755
 +DECLARE_HOOK(android_vh_scx_consume_dsq_allowed,
 +	TP_PROTO(struct rq *rq, struct rq_flags *rf, int dsq_type, int *allowed),
 +	TP_ARGS(rq, rf, dsq_type, allowed));
-+
-+DECLARE_HOOK(android_vh_scx_sched_lpm_disallowed_time,
-+	TP_PROTO(int cpu, int *disallowed),
-+	TP_ARGS(cpu, disallowed));
 +
  #endif /* _TRACE_HOOK_SCHED_H */
  /* This part must be outside protection */
@@ -9531,10 +9527,10 @@ index 25c4beda2..3aef5c7ce 100644
  
  #endif /* _KERNEL_SCHED_SCHED_H */
 diff --git a/kernel/sched/vendor_hooks.c b/kernel/sched/vendor_hooks.c
-index f74c34a62..d81a6e8d0 100755
+index f74c34a62..d8aa5a915 100755
 --- a/kernel/sched/vendor_hooks.c
 +++ b/kernel/sched/vendor_hooks.c
-@@ -120,3 +120,14 @@ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_prio_inheritance);
+@@ -120,3 +120,13 @@ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_prio_inheritance);
  EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_prio_restore);
  EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_set_task_comm);
  EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_task_ux_op);
@@ -9548,7 +9544,6 @@ index f74c34a62..d81a6e8d0 100755
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_check_preempt_curr_scx);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_scx_cpu_exclusive);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_scx_consume_dsq_allowed);
-+EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_scx_sched_lpm_disallowed_time);
 diff --git a/kernel/time/tick-sched.c b/kernel/time/tick-sched.c
 index 509288213..6e4a5dd9c 100644
 --- a/kernel/time/tick-sched.c

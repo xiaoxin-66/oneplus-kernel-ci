@@ -95,11 +95,12 @@
   - `task_is_scx`、`scx_get_md_info` 以及全部 `android_vh_*` tracepoint 的 CRC 已一致；
   - 只有 4 个导出的 CRC 不一致：`__scx_ops_enabled`（模块期望 `85f027ab`）、
     `non_ext_task`（`fd0701e9`）、`iso_masks`（`cb6a4c44`）、`ext_module_loaded`（`2d91f265`）；
-  - 另外补了 6 个设备模块期望的 hook：`android_vh_tick_nohz_idle_stop_tick`、
+  - 另外补了 5 个设备模块期望的 hook：`android_vh_tick_nohz_idle_stop_tick`、
     `android_vh_scx_select_cpu_dfl`、`android_vh_check_preempt_curr_scx`、
-    `android_vh_scx_cpu_exclusive`、`android_vh_scx_consume_dsq_allowed`、
-    `android_vh_scx_sched_lpm_disallowed_time`，并导出 `iso_masks`、
-    `ext_module_loaded`。
+    `android_vh_scx_cpu_exclusive`、`android_vh_scx_consume_dsq_allowed`，并导出 `iso_masks`、
+    `ext_module_loaded`。`android_vh_scx_sched_lpm_disallowed_time` 由原厂 `qcom_lpm.ko`
+    自行导出，内核不能重复定义（否则 `qcom_lpm` 报 duplicate symbol，连带 `game_opt`
+    和 `oplus_bsp_sched_ext` 都无法加载）。
   为保持 `CONFIG_MODVERSIONS` 的其余校验不变，工作流在 `Apply KPX and Replace Image`
   之后执行 `tools/patch_crc_targeted.py`：用新构建的 `vmlinux` 符号地址算出 `__crc_*`
   槽位在 `Image` 中的偏移（`__crc_addr - _text`），只把这 4 个槽写成设备模块期望的值。
