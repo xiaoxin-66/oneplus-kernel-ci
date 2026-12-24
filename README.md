@@ -28,8 +28,8 @@
 
 | 参数 | 类型 | 默认 | 说明 |
 |---|---|---|---|
-| `BUILD_ALL` | 复选框 | `false` | 一键编译全部机型。勾上后忽略下面的 `FILE`，直接把 57 台全部丢进矩阵并行构建（`max-parallel: 8`，全量跑一次很费时间，建议先单机验证），每台自动跳过自己不支持的功能 |
-| `FILE` | 下拉 | `oneplus_15` | 机型配置，57 个选项覆盖一加手机与平板常用机型（含 `_b` / `_v` / `_u` / `_t` / `_s` 变体）（Nord / Ace / 数字旗舰 / Pad）。`BUILD_ALL=true` 时忽略 |
+| `DEVICES` | 文本 | 空 | **多选机型**：逗号或空格分隔，一次填几台就编几台，例如 `ace5_b, 13t pad_4`。支持简写（`13t` → `oneplus_13t_b`、`6t` → `oneplus_ace_6t`），前缀命中多台（如 `ace5`）会报错并列出候选，重复项自动去重。留空 = 只编 `FILE` 那一台 |
+| `FILE` | 下拉 | `oneplus_15` | 单机型配置，57 个选项覆盖一加手机与平板常用机型（含 `_b` / `_v` / `_u` / `_t` / `_s` 变体）（Nord / Ace / 数字旗舰 / Pad）。填了 `DEVICES` 时以 `DEVICES` 为准 |
 | `SUFFIX` | 文本 | 空 | 自定义内核后缀。留空自动生成随机伪官方后缀，填 `-1` 关闭后缀 |
 | `RESUBLEVEL` | 文本 | 空 | 自定义内核 SUBLEVEL 等级欺骗 |
 | `BUILD_TIME` | 文本 | `Wed Jul 15 11:18:49 UTC 2026` | 自定义构建时间。填 `F` 使用当前 UTC 时间，填 `-1` 关闭 |
@@ -59,9 +59,9 @@
 | `RE_KERNEL` | 布尔 | 关 | Re-Kernel |
 | `ZRAM` | 文本 | `0/lz4kd/8589934592` | 三段格式：`开关/算法/大小`。`0` 关闭；如 `1/lz4kd/8589934592` 为开启 lz4kd 算法、8GB |
 | `LZ4_UPDATE` | 布尔 | 关 | 是否把 LZ4 升级到上游最新 |
-| `VENDOR_ABI_BYPASS` | 仓库变量 | `1` | 放行厂商模块 `__versions` CRC（自编译内核 CRC 必然与原厂不同，关掉会被整批拒载） |
-| `VENDOR_EXT_ABI` | 仓库变量 | `1` | 给原厂 `oplus_bsp_sched_ext.ko` 补内核侧符号壳（数据对象 + 12 条厂商钩子） |
-| `VENDOR_EXT_MODULE` | 仓库变量 | `keep` | `remove` 时刷入后删掉原厂 sched_ext 模块（仅内核内置风驰时使用） |
+| `VENDOR_ABI_BYPASS` | 仓库变量 | `0` | 全局放行厂商模块 `__versions` CRC。**实测开这个会 5 秒黑屏**（不匹配的厂商模块也被加载），默认改回定向改 CRC 槽 |
+| `VENDOR_EXT_ABI` | 仓库变量 | `1` | 给原厂 `oplus_bsp_sched_ext.ko` 补内核侧符号壳。只在 `HMBIRD_ENABLE=0` 时生效（`=1` 时补丁已自带这些符号，再补会重复定义） |
+| `VENDOR_EXT_MODULE` | 仓库变量 | `remove` | 刷入后删掉原厂 sched_ext 模块，避免与内置风驰双份注册。**守卫按实际取证**：`Detect In-Kernel HMBIRD` 确认源码里有 hmbird 且 `CONFIG_HMBIRD_SCHED=y` 才动手；想 A/B 对照设 `keep` |
 
 ### 构建与缓存
 
@@ -98,10 +98,36 @@ AnyKernel3_<管理器>_<管理器版本号>_<机型显示名>_Android<大版本>
 
 刷入时在管理器里显示的文案（已换成我们自己的标识）：
 
+刷入一开头，先用 7 行 `#` 像素字把名字一行一行慢慢打出来（每行 0.2 秒，约 1.4 秒打完），然后接横幅：
+
+```
+   #   # #   #  #  #   #  #   ###   ###
+   #   # #   #     ## ##     #   # #   #
+   #   # #   #  #  # # #  #  #   # #   #
+   ##### #   #  #  # # #  #  ##### #   #
+   #   # #   #  #  #   #  #  #   # #   #
+   #   # #####  #  #   #  #  #   # #   #
+   #   #        #  #   #  #   ###   ###
+```
+
+像素字只用 ASCII 的 `#` 和空格：recovery 与各管理器的字体都是等宽，不会像 `█` 方块字符那样在某些 CJK 字体里宽度翻倍、整块画歪。想改节奏就在 `Rebrand Flash Text` 里调 `sleep 0.2`。
+
+横幅同样是方框排版：一条 48 格框线，机型与版本都是真实回填（版本直接读包内 `Image` 的 `Linux version` 串）：
+
+```
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    一加定制内核   ·   HuiMiao / 灰渺
+    机型   oneplus_ace5_b
+    版本   6.1.141-android14-11-o-g28503fa74f29-HuiMiao
+    QQ 频道   HX00000OvO
+    TG 频道   @OnePlusXingQiu   (需 VPN)
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+```
+
 - `kernel.string`：`OnePlus Kernel by HuiMiao`
-- 开始安装：`开始安装一加定制内核 (HuiMiao)...`
-- 署名：`Powered by GitHub@xiaoxin-66 (HuiMiao / 灰渺)`，并附 `QQ 频道: HX00000OvO`、`TG 频道: @OnePlusXingQiu`
-- 结束横幅：`刷 入 完 成` + `制作人: HuiMiao / 灰渺` + `请重启设备，首次开机会耗时较长。` + `如卡开机，请回刷原厂 boot 恢复。`
+- 上游模板原来的 `=============` / `-----------------` ASCII 分隔线统一换成同一套框线，开合对应
+- 结束横幅：`√ 刷 入 完 成` + `制作人 HuiMiao / 灰渺` + `首次开机会慢一点，耐心等` + `卡第一屏就回刷原厂 boot`
+- 横幅插在 `properties` 块之后，不依赖上游某一行文案：换成原版 osm0sis 模板也照样出现
 
 Magisk 检测、SUSFS 模块安装、音量键选择等交互逻辑保持原样，没有改动。
 
@@ -120,8 +146,11 @@ Magisk 检测、SUSFS 模块安装、音量键选择等交互逻辑保持原样�
 2. 如果包内还有 ZRAM 等可选模块，再问一次：
 
 ```
-音量上键：跳过安装（内核照常刷入）
-音量下键：安装这些模块
+   │ · 内核热切换  hotswitch.zip  (必装)
+   │ · 可选  zram-lz4kd.zip
+   ├────────────────────────────────────────────────
+   │   音量下 = 一起装上    音量上 = 只留热切换
+   │   正在等按键 ...
 ```
 
 安装器识别顺序：`ksud`（`/data/adb/ksud` → `/data/adb/ksu/bin/ksud` → `/data/adb/sukisu/ksud`），都没有则回落 `magisk --install-module`。
@@ -300,7 +329,17 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 
 - BBRv3：存在 `patches/bbrv3/0001-net-tcp-backport-BBRv3-to-<KMI>.patch` 才开 → 上游哪天补了 android17 的补丁，自动就生效。
 - ZRAM：`SukiSU_patch/other/zram/zram_patch/<内核版本>/` 目录存在才开。
-- SUSFS：依次尝试 `gki-<KMI>` → `gki-<KMI>-dev` → `gki-<内核版本>`，全都没有就**跳过 SUSFS 继续编译**（新系统常见），不再 `git clone` 一句失败把整条流水线带走。
+- SUSFS：先 `git ls-remote` 拉上游真实分支表，再按下面的顺序挑，找到就以**分支里实际的补丁文件名**（`50_add_susfs_in_<分支名>.patch`）去拷去打：
+
+  | 顺序 | 候选 | 覆盖场景 |
+  |---|---|---|
+  | 1 | `gki-<androidX>-<KV>-dev`（勾了 `SUSFS_DEV` 时） | 上游 dev 分支 |
+  | 2 | `gki-<androidX>-<KV>` | 完全匹配（绝大多数机型） |
+  | 3 | 同 `<KV>` 的其它 android 代，同代优先、再高代到低代 | `android17-6.12` 用 `gki-android16-6.12`、`android13-6.1` 用 `gki-android14-6.1` |
+  | 4 | `gki-<KV>` | 上游偶尔存在的通用分支 |
+  | 5 | `kernel-<KV>` | 4.9 / 4.14 / 4.19 / 5.4 老机型（上游只有 `kernel-*`） |
+
+  全部落空才跳过，且跳过后**不再设置 `CONFIG_KSU_SUSFS=y`**（以前会设，内核里没钩子，管理器里就显示「SUSFS 不支持」）。
 
 低版本不受影响：`< 6.1` 仍走向下兼容（不改版本串、`Image.gz`、关 LZ4 升级），5.10/5.15 的 `fix_5.15.legacy`、`unicode_6.1-`、`vfs_statx` 适配全部保留。
 
@@ -419,18 +458,28 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 - **热切换模块写 boot**：这一步在系统运行时做，是唯一可能被 SELinux 拦的地方（`avc: denied { write }`）。`action.sh` 现在会先打印 `getenforce` 结果和分区上下文，写失败时明确提示：换 Magisk 管理器执行，或临时 `setenforce 0` → 执行 → 立刻 `setenforce 1`。
 - **构建期自检**：改完刷入文案后会对 `anykernel.sh` 跑一次 `bash -n`，引号类/上下文类的改写错误会在构建阶段就报出来（`exit 30`），不会等到刷机才发现。
 
-## 八、风驰内核（默认交给原厂模块，可选内核内置）
+## 八、风驰内核（默认内核内置，ci41 实测可开机）
 
-风驰（HMBIRD）在 Ace 5 出厂固件里是**模块**，不是内核代码：`oplus_bsp_sched_ext.ko` 的调试信息里保留了源码路径
-`../vendor/oplus/kernel/cpu/sched_ext/hmbird/hmbird_misc.c`，内核只提供框架和少量导出符号。
+风驰（HMBIRD）在 Ace 5 出厂固件里其实是**模块** `oplus_bsp_sched_ext.ko`（调试信息里留着 `../vendor/oplus/kernel/cpu/sched_ext/hmbird/hmbird_misc.c`），
+但把它当模块用这条路在自编译内核上很难走通：它的 `__versions` 里有 127 条 CRC，自编译内核的 genksyms 结果对不上就整批拒载。
 
-所以默认路径是「让原厂模块在自编译内核上装得进去」，不是「把风驰编进内核」：
+所以默认走**内核内置**：勾上 `SCHED_HMBIRD`、`HMBIRD_ENABLE=1`（默认），把 `patches/fengchi/oneplus_ace5_b.patch` 打进内核。
 
-- **`VENDOR_EXT_ABI=1`**（默认）：往内核补原厂模块索取的符号壳 —— `hmbird_dir`、`ext_module_loaded`、`scx_sched_rq_stats`、`__scx_ops_enabled`、`non_ext_task`、`scx_irq_work_lastq_ws`、`task_is_scx`、`scx_get_md_info`，外加 12 条厂商钩子的声明与 `EXPORT_TRACEPOINT_SYMBOL_GPL`。结构体布局取自原厂内核 BTF（`hmbird_sched_rq_stats` 56 字节），字节级对齐。
-- **`VENDOR_ABI_BYPASS=1`**（默认）：`kernel/module/version.c` 的 `check_version()` 恒返回 0。原厂模块带 `__versions`（`oplus_bsp_sched_ext.ko` 127 条 CRC），自编译内核的 CRC 必然不同，不放行就整批拒载 → 卡第一屏。
-- **`HMBIRD_ENABLE=0`**（默认）：**完全不打** `patches/fengchi/*.patch`，内核保持接近原厂，避免内置实现与原厂模块抢同一份活。
+| 开关 | 默认 | 作用 |
+|---|---|---|
+| `HMBIRD_ENABLE` | `1` | `1` = 打风驰移植补丁，内核自带风驰；`0` = 完全不打补丁（改由原厂模块提供，需要下面的兼容层） |
+| `VENDOR_ABI_BYPASS` | `0` | 全局放行 `kernel/module/version.c` 的 `check_version()`。**默认关**：ci38 实测开启后 5 秒黑屏（因为连 ABI 真不匹配的厂商模块也放行了） |
+| `VENDOR_EXT_ABI` | `1` | 给原厂模块补符号壳（`hmbird_dir`、`ext_module_loaded`、`scx_sched_rq_stats`、`__scx_ops_enabled`、`non_ext_task`、`task_is_scx`、`scx_get_md_info` + 12 条厂商钩子）。仅在 `HMBIRD_ENABLE=0` 时启用 |
+| `VENDOR_EXT_MODULE` | `remove` | 刷入后删掉原厂 `oplus_bsp_sched_ext.ko`，避免和内置风驰抢活。守卫条件：`Detect In-Kernel HMBIRD` 实检源码里有 hmbird 且 `CONFIG_HMBIRD_SCHED=y`（机型不支持、`HMBIRD_ENABLE=0`、配置没启用时一律不删，否则会把唯一的调度来源删掉） |
 
-想让内核自带风驰（不依赖原厂模块）时，把 `HMBIRD_ENABLE` 设成 `1` 再勾 `SCHED_HMBIRD`，走下面的移植补丁路径。
+三条关键修复（都是实测踩出来的）：
+
+1. **定向改 CRC 槽（`Patch Vendor Module CRC Slots`）**：不再全局放行，只用新编 `vmlinux` 里 `__crc_*` 的地址，把 Image 里 4 个 `__kcrctab` 槽位改写成原厂模块期望的值
+   —— `__scx_ops_enabled` `0x85F027AB`、`non_ext_task` `0xFD0701E9`、`iso_masks` `0xCB6A4C44`、`ext_module_loaded` `0x2D91F265`（取自 Ace 5 ColorOS 16 / 6.1.141 的 `oplus_bsp_sched_ext.ko`）。
+   脚本 `tools/patch_crc_targeted.py` 是 stdlib-only、幂等，槽位当前值既不是期望值也不是本次 symvers 值时会**拒绝改写**（不盲改）。这一步 `continue-on-error`，改不了只告警，不影响开机。
+2. **KPM 改 kptools 直打**：旧写法跑 `patch_linux`，它内嵌的 `kpimg` 是空的（version 0 / 0x10 字节），会把内核入口分支指到文件外 → **卡第一屏**。现在改成
+   `kptools-linux -p -s 123 -i ./Image -k ./kpimg -o ./oImage`，并给 Image 查找补了 `common/out/`、`out/` 候选路径。
+3. **兼容层不再和内置风驰叠加**：`VENDOR_EXT_ABI` 步骤加了 `HMBIRD_ENABLE != '1'` 条件，否则补丁里的同名定义会和符号壳重复定义、编译直接挂。
 
 ### 可选：内核内置风驰（移植补丁）
 
@@ -455,10 +504,9 @@ cat /proc/kallsyms | grep -c hmbird                    # 内核里有没有 hmbi
 
 | 场景 | 参数 |
 |---|---|
-| Ace 5 用原厂风驰（默认，推荐） | 什么都不用改：`VENDOR_EXT_ABI=1`、`VENDOR_ABI_BYPASS=1`、`HMBIRD_ENABLE=0` |
-| Ace 5 Pro 内核内置风驰 | `FILE=oneplus_ace5_pro_b`、`SCHED_HMBIRD` 勾上、`HMBIRD_ENABLE=1` |
-| Ace 5（非 Pro）内核内置风驰 | `FILE=oneplus_ace5_b`、`SCHED_HMBIRD` 勾上、`HMBIRD_ENABLE=1`，工作流自动转移植 |
-| 完全不要风驰 | `SCHED_HMBIRD` 不勾、`VENDOR_EXT_MODULE=remove` |
+| Ace 5 / Ace 5 Pro 内核内置风驰（默认，ci41 实测可开机有 scx） | 勾 `SCHED_HMBIRD` 即可：`HMBIRD_ENABLE=1`、`VENDOR_ABI_BYPASS=0`、`ABI_ALIGN=1`、`VENDOR_EXT_MODULE=remove`（默认值，会自动删原厂模块） |
+| 改走原厂模块（不打补丁） | `HMBIRD_ENABLE=0`（此时 `VENDOR_EXT_ABI=1` 自动补符号壳）；全局放行别开，靠定向 CRC 就够 |
+| 完全不想要风驰 | `SCHED_HMBIRD` 不勾（内核不带风驰，原厂模块保留、风驰照旧由它提供）；要连它也没了只能刷完手动删 `/vendor_dlkm/lib/modules/oplus_bsp_sched_ext.ko` |
 
 行为说明：
 
@@ -558,34 +606,32 @@ bash tools/verify.sh
 
 注意：这只验证「流程和脚本」，不等于内核能编出来、更不等于能开机。真机结果只能靠实际跑一次构建 + 刷入确认。
 
-## 十二、一键全机型 + 编译加速
+## 十二、多选机型 + 编译加速
 
-### 一键全机型（BUILD_ALL）
+### 多选机型（DEVICES）
 
 工作流拆成两个 job：
 
 | job | 作用 |
 |---|---|
-| `plan`（Plan device matrix） | 算矩阵：`BUILD_ALL=false` → 只编 `FILE` 那一台；`BUILD_ALL=true` → 读 `devices.json` 的 57 台全部上 |
+| `plan`（Plan device matrix） | 解析 `DEVICES`：逗号/空格分隔多台 → 校验机型名（对照 `devices.json` 的 57 台，支持简写与去重）→ 输出矩阵；留空则用 `FILE` 单台 |
 | `build`（build） | `strategy.matrix` 每台一个独立 runner，`max-parallel: 8`，互不影响；一台失败不拖累其他（`fail-fast: false`） |
 
-- 全机型模式下每个 job 的名字只显示自己那台机型，产物名各带机型，不会互相覆盖。
+- 不再有「一键编译全部机型」开关：要全量就把 57 台写进 `DEVICES`（或直接 `bash -c 'jq -r "join(",")" devices.json'` 拿现成串）。
+- 机型名写错会**在 plan 阶段直接失败**，并打印全部可选机型，不会等到 runner 起来才报错。
+- 每台 job 名字只显示自己那台机型，产物名各带机型，不会互相覆盖。
 - 不支持的功能在 `Feature Compatibility Guard` 阶段就被判定跳过：Summary 里列出「⏭️ 已跳过」和具体原因，构建过程**不执行、不报错、不中断**。
 - 想少并发、省额度：把 `build.strategy.max-parallel` 从 `8` 改小（1–20，免费账户并发上限 20）。
-- 全机型一次跑完 = 57 个 runner 各拉一遍源码，耗时和额度都很大；想分批就把 `devices.json` 里不用的机型删掉（它就是下拉列表的完整清单）。
 
-### 编译加速（这次加的）
+### KPM / KPN 全机型适配
 
-| 位置 | 改动 | 效果 |
-|---|---|---|
-| `repo sync` | `-j$(nproc)` → `-j$((nproc*2))` | 下载阶段并行翻倍，4 核机器用 8 线程拉源码 |
-| `make` | `-j$(nproc --all)` → `-j$((nproc+2))` | 4 核跑 6 个 job，IO 等待有活可干，整体通常快 10–25% |
-| ccache | 加 `CCACHE_COMPRESS/COMPRESSLEVEL=1`、`CCACHE_SLOPPINESS`、`CCACHE_BASEDIR`、上限 6G | 命中率更高、缓存体积更小，第二次构建明显更快 |
-| ThinLTO 缓存 | `cache_size_bytes=3g` → `5g` | LTO 复用更多中间产物 |
-| 已有 | `FAST_BUILD`（默认开）、ccache 分机型缓存、ThinLTO 缓存、APT 缓存 | 保持 |
+`Apply KPX and Replace Image` 现在不挑机型，按下面的顺序自适应：
 
-> 提示：全机型并发跑时 repo 缓存总上限 10G 会被多台机型轮换驱逐，这时可以把 `BUILD_NOCACHE` 勾上（每台都全新编译，但不会互相抢缓存）。
+1. **找 Image**：`out/Final-Image-Find/Image` → `common/out/arch/arm64/boot/Image` → `out/arch/arm64/boot/Image` → `common/arch/...` → `arch/...` → `AnyKernel3/Image`，6.6 / 6.12 的 GKI 与新分支都能命中。
+2. **找工具**：KPM 走 `SukiSU_patch/kpm`（回落 `Action-Build/patches/kpm`、`SukiSU_patch/other/kpm`），KPN 走 `Action-Build/patches/kpn`（回落 `SukiSU_patch/kpn`）；`kpimg` 名称兼容 `kpimg` / `kpimg-linux` / `kpimg-android`，并且**只认大于 4KB 的**（`patch_linux` 内嵌的那个空壳只有 16 字节，用了会卡第一屏）。
+3. **打补丁**：KPM 用 `-p -s 123`，KPN 用 `-p`；失败自动换另一组参数重试一次。
+4. **校验产物**：输出必须是 ARM64 Image（`0x38` 处 `ARM\x64`）且体积不小于原来的 90%，否则丢弃。
+5. **回写**：`AnyKernel3/Image`、`out/Final-Image-Find/Image`、`common|out/arch/arm64/boot/Image` 一并覆盖；`LEGACY_COMPAT=1` 生成的 `Image.gz` 会按新 Image 重新压一遍。
 
----
+任何一步不满足（没 Image、没工具、打不了、校验没过）都只打 `::warning` 并**保持未打补丁的 Image 继续构建**——KPM 失败不会产出坏包，也不会把整条构建炸掉。
 
-制作人：HuiMiao / 灰渺　QQ 频道：HX00000OvO　TG 频道：@OnePlusXingQiu（需代理）

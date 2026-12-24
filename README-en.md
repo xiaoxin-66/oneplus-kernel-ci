@@ -49,9 +49,9 @@ No local toolchain needed. Pick a device on the GitHub Actions page, press Run, 
 | `NOMOUNT` | boolean | off | NoMount metamodule |
 | `UNICODE_BYPASS` | boolean | off | Unicode invisible code point bypass fix (6.1+ / 6.1- chosen automatically) |
 | `SCHED_HMBIRD` | boolean | off | Fengchi (HMBIRD) driver 1.0 |
-| `VENDOR_ABI_BYPASS` | repo var | `1` | Bypass vendor-module `__versions` CRC (`check_version()` returns 0); without it every prebuilt vendor module is refused |
+| `VENDOR_ABI_BYPASS` | repo var | `0` | Global `__versions` CRC bypass (`check_version()` returns 0). **Measured: enabling it black-screens after ~5s**, because mismatched vendor modules get loaded too. Off by default; CRC slots are patched surgically instead |
 | `VENDOR_EXT_ABI` | repo var | `1` | Add the kernel-side ABI shell the stock `oplus_bsp_sched_ext.ko` asks for (data objects + 12 vendor hooks) |
-| `VENDOR_EXT_MODULE` | repo var | `keep` | `remove` deletes the stock sched_ext module after flashing (only for the in-kernel Fengchi path) |
+| `VENDOR_EXT_MODULE` | repo var | `remove` | Deletes the stock sched_ext module after flashing so it cannot register a second scheduler. Guarded: only runs when `SCHED_HMBIRD` is checked **and** `HMBIRD_ENABLE=1`; set `keep` for an A/B comparison |
 | `DROID_SPACES` | boolean | off | DroidSpaces lightweight container support |
 | `RE_KERNEL` | boolean | off | Re-Kernel |
 | `ZRAM` | string | `0/lz4kd/8589934592` | `enable/algorithm/size`; `1/lz4kd/8589934592` = on, lz4kd, 8 GB |
@@ -81,19 +81,23 @@ No local toolchain needed. Pick a device on the GitHub Actions page, press Run, 
 
 Text shown in the flash UI (rebranded, interaction logic unchanged):
 
+- Right at the start of the flash, the name is drawn in a 7-line `#` pixel font, one line at a time (0.2 s per line, ~1.4 s total), then the banner follows. It is pure ASCII on purpose: recovery and manager fonts are monospaced, so it never skews the way `█` blocks can when a CJK font renders them double-width
 - `kernel.string`: `OnePlus Kernel by HuiMiao`
-- `开始安装一加定制内核 (HuiMiao)...`
-- `Powered by GitHub@xiaoxin-66 (HuiMiao / 灰渺)` plus `QQ 频道: HX00000OvO` and `TG 频道: @OnePlusXingQiu`
-- Closing banner: `刷 入 完 成`, `制作人: HuiMiao / 灰渺`, first-boot warning, and a reminder to flash stock boot if the device bootloops
+- Everything is boxed with one 48-cell rule; device and version are filled in from the real build (version is read straight out of the packaged `Image` `Linux version` string)
+- Upstream `=============` / `-----------------` ASCII separators are rewritten into the same box style, opening and closing paired
+- Closing banner: `√ 刷 入 完 成`, `制作人 HuiMiao / 灰渺`, first-boot warning, and a reminder to flash stock boot if the device bootloops
+- The banner is spliced in right after the `properties` block, so it also appears on the plain osm0sis template (no dependency on any upstream line of copy)
 
 **ZRAM module zip** — `<repo>_ZRAM_<Device Name>_HuiMiao_<kernel version>`, only produced when `ZRAM` starts with `1`. Flash it after the main zip.
 
 **Hot-switch module** — `<repo>_SWITCH_<Device Name>_HuiMiao_<version><suffix>`, produced when `HOT_SWITCH=on`. Flash our AK3 zip once first (that handles AVB), then install this module, open the module page in your manager and tap **Action**: it dumps the current `boot`, swaps in the bundled `kernel` with `magiskboot`, repacks, size-checks and writes it back to the active slot. The first run backs the original up to `/data/local/tmp/hui_hot_switch/boot-orig.img`; any failure aborts before writing. Only works when the kernel lives in `boot` — if no `kernel` is found after unpacking, it exits without writing.
 
-**Fengchi (HMBIRD) — default: keep the stock module.** On Ace 5 the Fengchi scheduler ships as a loadable
+**Fengchi (HMBIRD) — default: built into the kernel.** On Ace 5 the Fengchi scheduler ships as a loadable
 module (`oplus_bsp_sched_ext.ko`, built from `vendor/oplus/kernel/cpu/sched_ext/hmbird/`), not as kernel code.
 With `VENDOR_EXT_ABI=1` (default) the build adds the exported objects and vendor hooks that module asks for, and
-`VENDOR_ABI_BYPASS=1` (default) disables the module CRC check. `HMBIRD_ENABLE=0` (default) skips the Fengchi port
+`HMBIRD_ENABLE=1` (default) applies the port patch so the kernel carries Fengchi itself. `VENDOR_ABI_BYPASS=0` (default) keeps the
+global CRC check off; instead `tools/patch_crc_targeted.py` rewrites the four `__kcrctab` slots
+(`__scx_ops_enabled` / `non_ext_task` / `iso_masks` / `ext_module_loaded`) that the stock module expects. `HMBIRD_ENABLE=0` skips the Fengchi port
 patch entirely, so the kernel stays close to stock and the stock module does the scheduling.
 Set `HMBIRD_ENABLE=1` plus `SCHED_HMBIRD` to build Fengchi into the kernel instead (the port-patch path below).
 
