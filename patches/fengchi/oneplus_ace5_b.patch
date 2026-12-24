@@ -8498,10 +8498,10 @@ index 000000000..e22bc75f1
 +#endif
 diff --git a/kernel/sched/hmbird/hmbird_shadow_tick.c b/kernel/sched/hmbird/hmbird_shadow_tick.c
 new file mode 100644
-index 000000000..21de551c5
+index 000000000..5077d12af
 --- /dev/null
 +++ b/kernel/sched/hmbird/hmbird_shadow_tick.c
-@@ -0,0 +1,159 @@
+@@ -0,0 +1,160 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Copyright (C) 2024 Oplus. All rights reserved.
@@ -8581,6 +8581,9 @@ index 000000000..21de551c5
 +{
 +	int cpu = smp_processor_id();
 +
++	if (!shadow_tick_timer_init_flag)
++		return;
++
 +	if (shadow_tick_enable() && (cpu_rq(cpu)->idle == prev)) {
 +		per_cpu(trigger_event, cpu) = STOP_IDLE_TRIGGER;
 +		high_res_clear_phase(cpu);
@@ -8653,8 +8656,6 @@ index 000000000..21de551c5
 +{
 +	int ret = 0;
 +
-+	if (get_hmbird_version_type() != HMBIRD_OGKI_VERSION)
-+		return 0;
 +	shadow_tick_timer_init();
 +	shadow_tick_timer_init_flag = true;
 +	return ret;
