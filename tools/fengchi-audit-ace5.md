@@ -57,3 +57,23 @@
 | 能开机 | 能开机 | 原问题为偶发或旧包，重新全量验证 |
 
 取开机日志：`adb shell su -c "cat /sys/fs/pstore/console-ramoops*"`，或从 recovery 取 `/sys/fs/pstore/`。
+
+---
+
+## 结论更新：风驰在原厂是模块，不是内核代码
+
+用原厂 `boot.img` 解出的内核 BTF + kallsyms 复核后，前面的分析需要修正：
+
+1. `oplus_bsp_sched_ext.ko` 的调试字符串暴露源码路径 `../vendor/oplus/kernel/cpu/sched_ext/hmbird/hmbird_misc.c`
+   —— 风驰调度核心以厂商外部模块形式发布，公开内核源码里没有。
+2. 原厂内核只提供框架与导出符号：`hmbird_dir`、`ext_module_loaded`、`scx_sched_rq_stats`、`__scx_ops_enabled`、
+   `non_ext_task`、`scx_irq_work_lastq_ws`、`task_is_scx`、`scx_get_md_info`，以及 9 个 scx/hmbird tracepoint。
+3. 模块 127 个导入符号里，120 个来自内核，7 个来自隔壁模块（`sched-walt` / `minidump` / `sched_assist`），
+   其中 `register_hmbird_sched_ops`、`get_hmbird_cpu_exclusive` 由 `oplus_bsp_sched_assist.ko` 提供，
+   **不归内核管**，所以移植补丁里不需要实现它们。
+4. 结构体 `hmbird_rq`(248) / `hmbird_entity`(280) / `hmbird_dispatch_q`(96) / `hmbird_sched_rq_stats`(56) /
+   `hmbird_sched_task_stats`(64) 已从 BTF 还原（见仓库根 `fengchi-abi-stock.h`），与本仓库补丁里的定义逐字段一致
+   —— ABI 同代，结构体不是不开机的原因。
+
+因此现在的默认方案（`VENDOR_EXT_ABI=1` + `VENDOR_ABI_BYPASS=1` + `HMBIRD_ENABLE=0`）是：
+内核只补符号壳，风驰交给原厂模块；把 6.6 hmbird 编进内核只在 `HMBIRD_ENABLE=1` 时走，作为可选路径。
