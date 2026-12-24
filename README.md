@@ -621,6 +621,23 @@ bash tools/verify.sh
 - 机型名写错会**在 plan 阶段直接失败**，并打印全部可选机型，不会等到 runner 起来才报错。
 - 每台 job 名字只显示自己那台机型，产物名各带机型，不会互相覆盖。
 - 不支持的功能在 `Feature Compatibility Guard` 阶段就被判定跳过：Summary 里列出「⏭️ 已跳过」和具体原因，构建过程**不执行、不报错、不中断**。
+
+### 勾选式多选（不用手打机型名）
+
+GitHub 的 `workflow_dispatch` 本身**不支持多选控件**（`type: choice` 只能单选），所以「勾选多台」做成了 issue 表单 + 触发工作流：
+
+| 文件 | 作用 |
+|---|---|
+| `.github/ISSUE_TEMPLATE/build.yml` | issue 模板「一键编译（多选机型）」：57 台按系列分成 5 组复选框，每项形如 `Ace 5（oneplus_ace5_b）` |
+| `.github/workflows/build-from-issue.yml` | 认标题前缀 `[build]` 的 issue → 解析正文里勾上的 `- [x]` → `gh workflow run build.yml -f DEVICES=...` → 在 issue 里回评论和运行链接 |
+| `scripts/issues-devices.py` | 抠 `- [x]` 行里的 `oneplus_*`，对照 `devices.json` 校验、去重、保持表单顺序；一个都没勾就输出空 |
+
+用法：**Issues → New issue → 一键编译（多选机型） → 勾机型 → Submit new issue**，几秒后 issue 里就有「✅ 已触发 … 共 N 台」和运行链接。手机上同样能点。
+
+- 想重编：把 issue 关掉再重新打开（`reopened` 会再解析一次），或新建一个。
+- 一台都没勾：工作流会回你一句「没有读到勾选的机型」并失败退出，不会触发空编译。
+- 其它编译选项（KPM / 风驰 / ZRAM / `SUFFIX` …）仍走 Actions 页面的 Run workflow，表单只管「编哪几台」。
+- 需要仓库里有一个 `build` 标签才会自动打标（模板里写了 `labels: ["build"]`）；标签不存在也不影响触发，触发只看标题前缀。
 - 想少并发、省额度：把 `build.strategy.max-parallel` 从 `8` 改小（1–20，免费账户并发上限 20）。
 
 ### KPM / KPN 全机型适配
