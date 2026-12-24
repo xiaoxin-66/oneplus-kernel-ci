@@ -1,1 +1,103 @@
+name: 一键编译（多选机型）
+description: 勾选想编的机型，提交即自动开跑（可多选，不用手打机型名）
+title: "[build] 编译请求"
+labels: ["build"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        勾选机型后点 **Submit new issue**，机器人会自动触发 `build.yml` 编译，编完在本 issue 回复产物名。
 
+        - 可以多选：勾多少台编多少台（并行 job，注意分钟数与磁盘）
+        - 其它编译选项（KPM / 风驰 / ZRAM / SUFFIX 等）请走 Actions 页面的 Run workflow
+
+  - type: checkboxes
+    id: group1
+    attributes:
+      label: "数字旗舰（10 / 11 / 12 / 13 / 15）（14 台）"
+      options:
+        - label: "10 Pro（oneplus_10_pro_b）"
+        - label: "10R（oneplus_10r_v）"
+        - label: "10T（oneplus_10t_v）"
+        - label: "11（oneplus_11_b）"
+        - label: "11R（oneplus_11r_b）"
+        - label: "12（oneplus_12_b）"
+        - label: "12R（oneplus_12r_b）"
+        - label: "13（oneplus_13_b）"
+        - label: "13R（oneplus_13r_b）"
+        - label: "13S（oneplus_13s_b）"
+        - label: "13T（oneplus_13t_b）"
+        - label: "15（oneplus_15）"
+        - label: "15R（oneplus_15r）"
+        - label: "15T（oneplus_15t）"
+  - type: checkboxes
+    id: group2
+    attributes:
+      label: "Ace 系（16 台）"
+      options:
+        - label: "Ace 2（oneplus_ace2_b）"
+        - label: "Ace 2 Pro（oneplus_ace2_pro_b）"
+        - label: "Ace 3（oneplus_ace3_b）"
+        - label: "Ace 3 Pro（oneplus_ace3_pro_b）"
+        - label: "Ace 5（oneplus_ace5_b）"
+        - label: "Ace 5 Pro（oneplus_ace5_pro_b）"
+        - label: "Ace 5 竞速版（oneplus_ace5_race_b）"
+        - label: "Ace 5 至尊版（oneplus_ace5_ultra_b）"
+        - label: "Ace 6 至尊版（oneplus_ace6_ultra）"
+        - label: "Ace 2V（oneplus_ace_2v_b）"
+        - label: "Ace 3V（oneplus_ace_3v_b）"
+        - label: "Ace 6（oneplus_ace_6）"
+        - label: "Ace 6T（oneplus_ace_6t）"
+        - label: "Ace Pro（oneplus_ace_pro_v）"
+        - label: "Ace 竞速版（oneplus_ace_race_v）"
+        - label: "Ace（oneplus_ace_v）"
+  - type: checkboxes
+    id: group3
+    attributes:
+      label: "Nord 系（10 台）"
+      options:
+        - label: "Nord 3（oneplus_nord_3_b）"
+        - label: "Nord 4（oneplus_nord_4_b）"
+        - label: "Nord 5（oneplus_nord_5_b）"
+        - label: "Nord 6（oneplus_nord_6）"
+        - label: "Nord CE4（oneplus_nord_ce4_b）"
+        - label: "Nord CE4 Lite 5G（oneplus_nord_ce4_lite_5g_b）"
+        - label: "Nord CE5（oneplus_nord_ce5_b）"
+        - label: "Nord CE6（oneplus_nord_ce6）"
+        - label: "Nord CE6 Lite（oneplus_nord_ce6_lite_b）"
+        - label: "Nord N30 SE 5G（oneplus_nord_n30_se_5g_v）"
+  - type: checkboxes
+    id: group4
+    attributes:
+      label: "Pad 系（11 台）"
+      options:
+        - label: "Pad 2（oneplus_pad2_b）"
+        - label: "Pad 2 · MT6991（oneplus_pad2_mt6991_b）"
+        - label: "Pad 2 Pro（oneplus_pad_2_pro_b）"
+        - label: "Pad 3（oneplus_pad_3_b）"
+        - label: "Pad 3 Pro（oneplus_pad_3_pro）"
+        - label: "Pad 4（oneplus_pad_4）"
+        - label: "Pad Go 2（oneplus_pad_go_2_b）"
+        - label: "Pad Lite（oneplus_pad_lite_b）"
+        - label: "Pad · MT6897（oneplus_pad_mt6897_b）"
+        - label: "Pad · MT6983（oneplus_pad_mt6983_b）"
+        - label: "Pad Pro（oneplus_pad_pro_b）"
+  - type: checkboxes
+    id: group5
+    attributes:
+      label: "Turbo / N / Open（6 台）"
+      options:
+        - label: "N6（oneplus_n6_b）"
+        - label: "N6X（oneplus_n6x_b）"
+        - label: "Open（oneplus_open_b）"
+        - label: "Turbo 6（oneplus_turbo_6）"
+        - label: "Turbo 6V（oneplus_turbo_6v）"
+        - label: "Turbo 6X（oneplus_turbo_6x_b）"
+  - type: input
+    id: note
+    attributes:
+      label: 备注（可留空）
+      description: 需要的后缀或补充说明写这里
+      placeholder: 例如 SUFFIX=-HuiMiao
+    validations:
+      required: false
