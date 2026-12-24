@@ -1,34 +1,59 @@
 name: Build from issue (多选机型)
 
-# 在 GitHub App / 网页上新建 issue 时选「一键编译（多选机型）」模板，
-# 勾好机型提交 → 这里解析勾选项 → 用 gh workflow run 触发 build.yml。
+# 两种进法：
+# 1) 正常用法：Issues → New issue → 选「一键编译（多选机型）」模板 → 勾机型（可再勾编译选项）→ 提交
+# 2) 补跑：Actions → 本工作流 → Run workflow → 填 issue 编号（模板没出来、或想按老 issue 重编时用）
+#
+# 投递方式：gh api /dispatches（repository_dispatch）。
+# 不用 gh workflow run，是因为 build.yml 表单里已经删掉了「手填机型」那一栏——
+# 机型只能从勾选来，payload 直接带过去，不再需要任何文本框。
 on:
   issues:
     types: [opened, reopened]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: "手动补跑：填一个 issue 编号，会把里面勾选的机型重新解析并触发 build.yml"
+        required: true
 
 permissions:
-  contents: read
-  actions: write
+  contents: write   # 创建 repository_dispatch 事件需要
+  actions: read
   issues: write
 
 concurrency:
-  group: build-from-issue-${{ github.event.issue.number }}
+  group: build-from-issue-${{ github.event.issue.number || inputs.issue }}
   cancel-in-progress: false
 
 jobs:
   dispatch:
-    # 只处理用「一键编译」模板建的 issue（标题前缀 [build]）
-    if: startsWith(github.event.issue.title, '[build]')
+    # issue 事件只处理标题前缀 [build] 的；手动触发不过滤
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.issue.title, '[build]')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
-      - name: 解析勾选的机型
-        id: pick
+      - name: 取 issue 正文
+        id: src
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE: ${{ github.event.issue.number || inputs.issue }}
           BODY: ${{ github.event.issue.body }}
         run: |
-          printf '%s' "$BODY" > /tmp/body.md
+          set -euo pipefail
+          if [ -n "${BODY:-}" ]; then
+            printf '%s' "$BODY" > /tmp/body.md
+            echo "正文来自 issue 事件"
+          else
+            gh issue view "$ISSUE" --repo "$GITHUB_REPOSITORY" --json body -q .body > /tmp/body.md
+            echo "正文从 issue #$ISSUE 读取"
+          fi
+          echo "issue=$ISSUE" >> "$GITHUB_OUTPUT"
+
+      - name: 解析勾选的机型
+        id: pick
+        run: |
+          set -euo pipefail
           DEV=$(python3 scripts/issues-devices.py < /tmp/body.md || true)
           echo "devices=${DEV}" >> "$GITHUB_OUTPUT"
           N=$(printf '%s' "$DEV" | wc -w | tr -d ' ')
@@ -36,37 +61,90 @@ jobs:
           if [ "${N:-0}" = "0" ]; then echo "empty=1" >> "$GITHUB_OUTPUT"; else echo "empty=0" >> "$GITHUB_OUTPUT"; fi
           echo "本次勾选 ${N} 台：${DEV}"
 
+      - name: 解析勾选的编译选项
+        id: opt
+        run: |
+          set -euo pipefail
+          python3 scripts/issues-options.py < /tmp/body.md > /tmp/opts.txt
+          echo "解析出的编译选项："
+          cat /tmp/opts.txt
+
       - name: 一台都没勾就退出
         if: steps.pick.outputs.empty == '1'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh issue comment "${{ github.event.issue.number }}" --repo "$GITHUB_REPOSITORY" \
+          gh issue comment "${{ steps.src.outputs.issue }}" --repo "$GITHUB_REPOSITORY" \
             --body "❌ 没有读到勾选的机型。请在 issue 正文的机型清单里把想编的那些勾成 - [x] 后提交（或把本 issue 关闭再重新打开，我会重新解析）。"
           exit 1
 
-      - name: 触发 build.yml
+      - name: 触发 build.yml（repository_dispatch）
+        id: fire
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          gh workflow run build.yml \
-            --repo "$GITHUB_REPOSITORY" \
-            --ref "${{ github.event.repository.default_branch }}" \
-            -f "DEVICES=${{ steps.pick.outputs.devices }}"
-          sleep 6
-          RID=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build.yml --limit 1 \
-                --json databaseId,url -q '.[0] | "\(.databaseId) \(.url)"')
-          RUN_URL=$(echo "$RID" | awk '{print $2}')
+          REPO="$GITHUB_REPOSITORY"
+          # 先记下当前最新一次 dispatch 运行，稍后只认比它新的
+          BEFORE=$(gh run list --repo "$REPO" --workflow build.yml --event repository_dispatch --limit 1 --json databaseId -q '.[0].databaseId // 0' 2>/dev/null || echo 0)
+          echo "触发前最近一次 run：${BEFORE:-0}"
+          # 勾选的选项原样塞进 payload（键名转小写，与 build.yml 的 client_payload 对齐）
+          ARGS=()
+          while IFS='=' read -r k v; do
+            [ -n "${k:-}" ] || continue
+            lk=$(printf '%s' "$k" | tr '[:upper:]' '[:lower:]')
+            ARGS+=(-f "client_payload[${lk}]=${v}")
+          done < /tmp/opts.txt
+          gh api --method POST "repos/${REPO}/dispatches" \
+            -f event_type=build \
+            -f "client_payload[devices]=${{ steps.pick.outputs.devices }}" \
+            "${ARGS[@]}"
+          echo "已派发 repository_dispatch（event_type=build）"
+          ID=0
+          for i in $(seq 1 20); do
+            sleep 6
+            ID=$(gh run list --repo "$REPO" --workflow build.yml --event repository_dispatch --limit 1 --json databaseId -q '.[0].databaseId // 0' 2>/dev/null || echo 0)
+            if [ "${ID:-0}" != "0" ] && [ "${ID:-0}" != "${BEFORE:-0}" ]; then break; fi
+            ID=0
+          done
+          if [ "${ID:-0}" != "0" ]; then
+            URL=$(gh run view "$ID" --repo "$REPO" --json url -q .url)
+            echo "本次运行：$URL"
+          else
+            URL="https://github.com/${REPO}/actions/workflows/build.yml"
+            echo "::warning title=没抓到本次运行::已派发，但两分钟内没在运行列表里出现，点链接自己看一眼"
+          fi
+          echo "url=${URL}" >> "$GITHUB_OUTPUT"
+
+      - name: 回评论
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_URL: ${{ steps.fire.outputs.url }}
+          COUNT: ${{ steps.pick.outputs.count }}
+          DEVICES: ${{ steps.pick.outputs.devices }}
+        run: |
+          set -euo pipefail
           {
-            echo "✅ 已按本次勾选触发 build.yml，共 ${{ steps.pick.outputs.count }} 台"
+            echo "✅ 已按本次勾选触发 build.yml，共 ${COUNT} 台"
             echo ""
             echo '```'
-            for d in ${{ steps.pick.outputs.devices }}; do echo "$d"; done
+            for d in $DEVICES; do echo "$d"; done
             echo '```'
             echo ""
+            echo "编译选项（没勾的一律 false / N/A）："
+            echo ""
+            echo '```'
+            cat /tmp/opts.txt
+            echo '```'
+            echo ""
+            if [ "$COUNT" -ge 2 ] 2>/dev/null; then
+              echo "多选（≥2 台）已自动停用缓存，避免多机型共用 ccache 互相污染。"
+              echo ""
+            fi
             echo "构建进度：${RUN_URL}"
+            echo ""
+            echo "机型不支持的功能会在构建里自动跳过（例如天玑平台不用极速编译、没补丁的机型不打风驰），不报错、不中断，详情看运行的 Summary。"
             echo ""
             echo "产物名形如 \`AnyKernel3_<管理器>_<版本>_<机型>(<内核版本>)_<后缀>\`，编完在 Actions 运行页下载。"
           } > /tmp/comment.md
-          gh issue comment "${{ github.event.issue.number }}" --repo "$GITHUB_REPOSITORY" --body-file /tmp/comment.md
+          gh issue comment "${{ steps.src.outputs.issue }}" --repo "$GITHUB_REPOSITORY" --body-file /tmp/comment.md
