@@ -239,9 +239,12 @@ jobs:
       UP_SRC_ACTIONBUILD: "${{ secrets.UP_SRC_ACTIONBUILD || 'Numbersf/Action-Build' }}"        # 复刻源：scripts / patches / defconfig_utils
       UP_SRC_AK3: "${{ secrets.UP_SRC_AK3 || 'Numbersf/AnyKernel3' }}"                  # 刷机模板（含 magiskboot、SUSFS 模块安装逻辑）
       UP_SRC_SCHED: "${{ secrets.UP_SRC_SCHED || 'Numbersf/SCHED_PATCH' }}"               # 风驰补丁（mt6991 / sm8735 / sm8750）
-      HMBIRD_ENABLE: "${{ vars.HMBIRD_ENABLE || '1' }}"                                    # 0=对照构建（补丁保留，不启用 hmbird）
-      VENDOR_ABI_BYPASS: ${{ vars.VENDOR_ABI_BYPASS || '0' }}                                # 默认 0（ci38 实测可开机基线），设 1 开启厂商模块 CRC 放行
-      VENDOR_EXT_MODULE: "${{ vars.VENDOR_EXT_MODULE || 'keep' }}"                         # keep/remove：内核内置风驰时，remove 会在刷入后删掉原厂 oplus_bsp_sched_ext.ko
+      HMBIRD_ENABLE: "${{ vars.HMBIRD_ENABLE || '0' }}"                                    # 0=不启用内置 hmbird（风驰交给原厂模块，默认）；1=内核内置风驰
+      VENDOR_EXT_ABI: "${{ vars.VENDOR_EXT_ABI || '1' }}"                                  # 1=给原厂 oplus_bsp_sched_ext.ko 补 ABI（导出对象 + 12 个厂商钩子）
+      VENDOR_ABI_BYPASS: "${{ vars.VENDOR_ABI_BYPASS || '1' }}"                            # 1=放行厂商模块 __versions CRC（自编译内核 CRC 必然与原厂不同）
+      VENDOR_EXT_MODULE: "${{ vars.VENDOR_EXT_MODULE || 'keep' }}"                            # keep/remove：内核内置风驰时，remove 会在刷入后删掉原厂 oplus_bsp_sched_ext.ko
+      MSM_SCHED_PROP: "${{ vars.MSM_SCHED_PROP || '1' }}"                                   # 0=去掉 msm_drv.c 里给 DRM 事件线程打的 deadline 属性（5 秒黑屏排查开关）
+      ABI_ALIGN: "${{ vars.ABI_ALIGN || '1' }}"                                            # 1=打完风驰补丁后自动对齐各版本 API 签名（set_cpus_allowed 等）
       UP_SRC_LZ4: "${{ secrets.UP_SRC_LZ4 || 'Numbersf/lz4_oplus' }}"                   # LZ4 升级脚本
       KVER_PATCH: "1"   # 安装时按原机内核改写版本串（0=只提示不改写）
       KVER_STRICT: "0"  # 版本串长度不同时：0=告警继续刷（实测能开机），1=中止
@@ -1786,7 +1789,9 @@ jobs:
       - name: Apply SCHED_HMBIRD
         env:
           FILE: ${{ matrix.device }}
-        if: ${{ github.event.inputs.SCHED_HMBIRD == 'true' && env.SUP_HMBIRD != '0' }}
+        # HMBIRD_ENABLE=0（默认）→ 完全不打风驰移植补丁，内核保持接近原厂，
+        # 风驰交给原厂 oplus_bsp_sched_ext.ko（符号壳由 Vendor Ext ABI Compat 提供）。
+        if: ${{ github.event.inputs.SCHED_HMBIRD == 'true' && env.SUP_HMBIRD != '0' && env.HMBIRD_ENABLE == '1' }}
         run: |
           cd kernel_workspace/kernel_platform/common
           CLEAN_FILE="${FILE//_bak/}"
@@ -1825,16 +1830,18 @@ jobs:
               exit 14
             fi
             echo "✅ 移植补丁已完整应用（无 reject，fuzz 见上）"
-            # 对照开关：HMBIRD_ENABLE=0 时补丁全留、只关掉 CONFIG_HMBIRD_SCHED。
-            # 用来一次性判定“不开机”是不是 hmbird 运行时代码导致（同一份补丁、同一条编译链，只差一个配置）
-            if [ "${HMBIRD_ENABLE:-1}" = "0" ]; then
-              for f in arch/arm64/configs/gki_defconfig arch/arm64/configs/defconfig; do
-                [ -f "$f" ] && sed -i 's/^CONFIG_HMBIRD_SCHED=y/# CONFIG_HMBIRD_SCHED is not set/' "$f"
-              done
-              echo "::notice title=对照构建::HMBIRD_ENABLE=0：风驰补丁保留但 CONFIG_HMBIRD_SCHED 已关闭，用于判定不开机是否由 hmbird 引起"
-            fi
+            # 说明：HMBIRD_ENABLE=0（默认）时这一步整体被 if 跳过，补丁根本不会打进来，
+            # 风驰改由原厂 oplus_bsp_sched_ext.ko 提供（符号壳见 Vendor Ext ABI Compat）。
+            # 只有 HMBIRD_ENABLE=1 才会走到这里，内核内置风驰。
             source $REJ_CHECKER
             check_rejects .
+            # 5 秒黑屏排查：补丁里唯一动显示的是给 DRM 事件线程打 hmbird deadline 属性，
+            # 该线程此时已在 FIFO 上，属性重设可能让显示提交线程卡死。
+            # MSM_SCHED_PROP=0 只去掉这一次调用，其余风驰代码全留。
+            if [ "${MSM_SCHED_PROP:-1}" = "0" ] && [ -f drivers/gpu/drm/msm/msm_drv.c ]; then
+              sed -i '/hmbird_set_sched_prop(priv->event_thread/d' drivers/gpu/drm/msm/msm_drv.c
+              echo "::notice title=显示线程调度::MSM_SCHED_PROP=0，已去掉 msm_drv.c 的 hmbird_set_sched_prop（其余风驰代码保留）"
+            fi
             exit 0
           fi
 
@@ -1852,6 +1859,34 @@ jobs:
           else
             echo "❌ 未匹配到补丁，风驰内核暂未支持你的机型，请关闭后重试"
             exit 12
+          fi
+
+      - name: Fengchi ABI Align
+        if: ${{ env.ABI_ALIGN == '1' && github.event.inputs.SCHED_HMBIRD == 'true' && env.SUP_HMBIRD != '0' }}
+        run: |
+          set -u
+          KC_ROOT=""
+          for d in kernel_workspace/kernel_platform/common kernel_workspace/kernel_platform; do
+            [ -d "$d/kernel/sched" ] && KC_ROOT="$d" && break
+          done
+          if [ -z "$KC_ROOT" ]; then
+            echo "::warning title=ABI 对齐::没找到 kernel/sched 目录，跳过"
+            exit 0
+          fi
+          cd "$KC_ROOT"
+          S="${GITHUB_WORKSPACE:-$(pwd)}/scripts/abi-align.py"
+          if [ ! -f "$S" ]; then
+            echo "::warning title=ABI 对齐::仓库缺 scripts/abi-align.py，跳过（把这个文件补进仓库即可自动对齐）"
+            exit 0
+          fi
+          ABI_ALIGN="${ABI_ALIGN:-1}" python3 "$S" | tee abi_align.log
+          if grep -q '^APPLY' abi_align.log; then
+            echo "::notice title=ABI 对齐::补丁 API 与目标内核签名不一致，已自动改写（同机型下次构建可跳过人工修改）"
+            grep '^APPLY' abi_align.log
+          fi
+          if grep -q '^WARN' abi_align.log; then
+            echo "::warning title=ABI 对齐::有下列项无法自动判定，编译若报错请按提示改"
+            grep '^WARN' abi_align.log
           fi
 
       - name: Vendor Module ABI Bypass
@@ -1912,6 +1947,31 @@ jobs:
           python3 /tmp/abi_bypass.py
           grep -n -A2 "HuiMiao-abi-bypass" kernel/module/version.c 2>/dev/null | head -6 || true
           echo "VENDOR_ABI_BYPASS=1：厂商模块 CRC 已放行（vermagic 仍由 AK3 整串对齐）"
+
+      - name: Vendor Ext ABI Compat
+        if: ${{ env.VENDOR_EXT_ABI == '1' }}
+        run: |
+          set -u
+          KC_ROOT=""
+          for d in kernel_workspace/kernel_platform/common kernel_workspace/kernel_platform; do
+            [ -d "$d/kernel/sched" ] && KC_ROOT="$d" && break
+          done
+          if [ -z "$KC_ROOT" ]; then
+            echo "::warning title=原厂模块ABI::没找到 kernel/sched 目录，跳过（模块可能因缺符号加载失败）"
+            exit 0
+          fi
+          echo "内核源码根：$KC_ROOT"
+          # 背景：原厂 oplus_bsp_sched_ext.ko 靠内核提供的数据对象和厂商钩子工作。
+          #       公开源码里没有这些符号，模块会 Unknown symbol 拒载。
+          #       这里只补"符号壳"，风驰逻辑仍由原厂模块自己跑，不把 6.6 的 hmbird 编进内核。
+          python3 "${GITHUB_WORKSPACE:-$(pwd)}/scripts/hmbird-compat.py" "$KC_ROOT"
+          echo "---- 自检 ----"
+          grep -c "EXPORT_TRACEPOINT_SYMBOL_GPL" "$KC_ROOT/kernel/sched/vendor_hooks.c" || true
+          grep -c "HuiMiao-compat" "$KC_ROOT/kernel/sched/ext.c" "$KC_ROOT/include/trace/hooks/sched.h" || true
+          for s in hmbird_dir ext_module_loaded scx_sched_rq_stats task_is_scx scx_get_md_info; do
+            grep -q "$s" "$KC_ROOT/kernel/sched/ext.c" && echo "  LE 导出: $s" || echo "::warning title=原厂模块ABI::缺少 $s"
+          done
+          echo "VENDOR_EXT_ABI=1：已为原厂 sched_ext 模块补齐 ABI"
 
       - name: Apply LSM_BBG
         if: ${{ github.event.inputs.LSM_BBG == 'true' && env.SUP_BBG != '0' }}
@@ -2503,7 +2563,7 @@ jobs:
         run: |
           cd kernel_workspace/kernel_platform
           IMG=""
-          for c in "$KERNEL_REPOS/arch/arm64/boot/Image" common/out/arch/arm64/boot/Image out/arch/arm64/boot/Image common/arch/arm64/boot/Image arch/arm64/boot/Image; do
+          for c in "$KERNEL_REPOS/arch/arm64/boot/Image" common/arch/arm64/boot/Image arch/arm64/boot/Image; do
             [ -f "$c" ] && { IMG="$c"; break; }
           done
           if [ -z "$IMG" ]; then
@@ -2765,11 +2825,9 @@ jobs:
           OUT_DIR="${GITHUB_WORKSPACE}/kernel_workspace/kernel_platform/out/Final-Image-Find"
           cd "${OUT_DIR}"
           if [ "${{ github.event.inputs.KPM }}" = "KPM" ]; then
-            # 当前 patch_linux 编译时内嵌 kpimg 为空（kpimg version 0 / 0x10 字节），会把内核入口分支指到文件外（卡第一屏）。
-            # 改为与它内部相同的 kptools 直打，保留 -s 123。
-            cp "${KPM_DIR}/kptools-linux" "${KPM_DIR}/kpimg" .
-            chmod +x ./kptools-linux
-            ./kptools-linux -p -s 123 -i ./Image -k ./kpimg -o ./oImage
+            cp "${KPM_DIR}/patch_linux" .
+            chmod +x patch_linux
+            ./patch_linux
           else
             cp "${KPN_DIR}/kptools-linux" "${KPN_DIR}/kpimg-linux" .
             chmod +x ./kptools-linux
@@ -2777,15 +2835,6 @@ jobs:
           fi
           mv -f oImage Image
           cp Image "${GITHUB_WORKSPACE}/AnyKernel3/Image"
-
-      - name: Patch Vendor Module CRC Slots
-        run: |
-          # Some vendor modules (e.g. oplus_bsp_sched_ext.ko) expect CRCs from
-          # the stock mixed HMBIRD+sched_ext ABI.  Four exports differ only in
-          # genksyms type layout; rewrite just those __kcrctab slots using the
-          # freshly built vmlinux symbol addresses, without disabling module
-          # version checking globally.
-          python3 tools/patch_crc_targeted.py
 
       - name: Download Latest SUSFS Module from CI
         if: ${{ github.event.inputs.SUSFS_CI == 'CI' && github.event.inputs.SUSFS_META != '-1' }}
@@ -2967,6 +3016,42 @@ jobs:
           mkdir -p ./AnyKernel3/modules
           cp ZRAM-Module.zip "./AnyKernel3/modules/zram-${ZRAM_ALGO:-lz4kd}.zip"
           echo "✅ ZRAM 模块已放入 AK3 包（modules/zram-${ZRAM_ALGO:-lz4kd}.zip）"
+
+      - name: Symbol Align Check
+        continue-on-error: true
+        run: |
+          DEV="${{ matrix.device }}"
+          BASE="stock-exports/${DEV}.txt"
+          if [ ! -f "$BASE" ]; then
+            echo "::notice title=符号对齐::本机型没有原厂基准（stock-exports/${DEV}.txt），跳过；放一份即可自动体检"
+            exit 0
+          fi
+          VML=$(find ./kernel_workspace/kernel_platform/out -type f -name vmlinux 2>/dev/null | head -n 1)
+          if [ -z "$VML" ]; then
+            echo "::warning title=符号对齐::本次没找到 vmlinux 产物，跳过比对"
+            exit 0
+          fi
+          echo "原厂基准：$BASE ；本次产物：$VML"
+          python3 tools/symalign.py --stock "$BASE" --built "$VML" --json "symalign-${DEV}.json" || true
+          cat > /tmp/symalign_sum.py <<'PYSA'
+          import json, os, sys
+          dev = sys.argv[1]
+          p = "symalign-%s.json" % dev
+          if not os.path.exists(p):
+              sys.exit(0)
+          d = json.load(open(p, encoding="utf-8"))
+          miss = d.get("missing") or []
+          print("::notice title=符号对齐(%s)::原厂 %d / 本机 %d / 缺失 %d" % (dev, d["stock_total"], d["built_total"], len(miss)))
+          if miss:
+              print("::warning title=符号对齐(%s)::缺 %d 个原厂导出符号，对应 vendor 模块会 Unknown symbol：%s" % (dev, len(miss), "、".join(miss[:15])))
+          if d.get("release_equal") is False:
+              print("::warning title=版本串(%s)::原厂 %s != 本机 %s，AK3 会在安装时整串改写" % (dev, d.get("stock_release"), d.get("built_release")))
+          if os.environ.get("GITHUB_STEP_SUMMARY"):
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+                  f.write("### 符号对齐 %s\n\n- 原厂导出 %d / 本机导出 %d / 缺失 %d\n" % (dev, d["stock_total"], d["built_total"], len(miss)))
+          PYSA
+          sed -i 's/^          //' /tmp/symalign_sum.py
+          python3 /tmp/symalign_sum.py "$DEV"
 
       - name: Upload ZRAM Module
         if: startsWith(github.event.inputs.ZRAM, '1/') && steps.zram_find.outputs.upload != 'false'
