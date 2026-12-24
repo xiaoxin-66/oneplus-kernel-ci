@@ -1451,6 +1451,26 @@ jobs:
           echo "KSU_DIR=$KSU_DIR" >> "$GITHUB_ENV"
           cd "$KSU_DIR"
 
+          # setup.sh 的镜像仓库可能缺少所选内置分支（如 SukiSU Nova 的 builtin-new）。
+          # 若实际检出的分支不是 workflow 选中的分支，从官方仓库补齐并切过去。
+          if [ -z "$MANUAL_HASH" ] && [ -n "${KSU_BUILTIN_BRANCH:-}" ] && [ "$KSU_BUILTIN_BRANCH" != "auto" ] && [ "$KSU_BUILTIN_BRANCH" != "-" ]; then
+            CUR_KSU_BR=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)
+            if [ "$CUR_KSU_BR" != "$KSU_BUILTIN_BRANCH" ]; then
+              echo "::warning title=内置分支未检出::setup.sh 实际在 $CUR_KSU_BR，尝试从 $SREPO 拉取 $KSU_BUILTIN_BRANCH"
+              if git fetch "https://github.com/${SREPO}" "+refs/heads/$KSU_BUILTIN_BRANCH:refs/remotes/origin/$KSU_BUILTIN_BRANCH" --depth=50 2>/dev/null || git fetch "https://github.com/${SREPO}" "+refs/heads/$KSU_BUILTIN_BRANCH:refs/remotes/origin/$KSU_BUILTIN_BRANCH"; then
+                git checkout -B "$KSU_BUILTIN_BRANCH" "refs/remotes/origin/$KSU_BUILTIN_BRANCH" || true
+                CUR_KSU_BR=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)
+                if [ "$CUR_KSU_BR" = "$KSU_BUILTIN_BRANCH" ]; then
+                  echo "✅ 已切换到上游内置分支：$CUR_KSU_BR ($(git rev-parse --short HEAD))"
+                else
+                  echo "::warning title=内置分支切换失败::当前仍在 $CUR_KSU_BR"
+                fi
+              else
+                echo "::warning title=内置分支拉取失败::无法从 $SREPO 获取 $KSU_BUILTIN_BRANCH"
+              fi
+            fi
+          fi
+
           if [[ -n "$MANUAL_HASH" ]]; then
             git fetch origin "$KSU_BUILTIN_BRANCH" --depth=50 || true
             git checkout "$MANUAL_HASH" || true
