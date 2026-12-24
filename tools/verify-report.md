@@ -1,8 +1,8 @@
 # 全机型 / 全功能验证报告
 
-生成时间：2026-12-24 23:42:42
+生成时间：2026-12-25 00:54:44
 
-- 通过：143 项
+- 通过：165 项
 - 失败：0 项
 
 ## 覆盖范围
@@ -61,7 +61,7 @@
 | oneplus_pad_mt6897_b | mt6897 | 16 | — |
 | oneplus_13r_b | sm8650 | 16 | — |
 | oneplus_ace3_pro_b | sm8650 | 16 | — |
-| oneplus_ace5_b | sm8650 | 16 | ✅ |
+| oneplus_ace5_b | sm8650 | 16 | — |
 | oneplus_pad_pro_b | sm8650 | 16 | — |
 | oneplus_pad2_b | sm8650 | 16 | — |
 | oneplus_nord_ce5_b | mt6897 | 16 | — |

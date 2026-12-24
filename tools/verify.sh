@@ -58,6 +58,10 @@ for i, s in enumerate(steps):
     run = s.get('run')
     if not run: continue
     body = re.sub(r'\$\{\{\s*github\.event\.inputs\.(\w+)\s*\}\}', r'${\1:-}', run)
+    # prep / plan 的输出同理降级成 shell 变量，供各步骤单测直接喂环境变量
+    body = re.sub(r'\$\{\{\s*needs\.prep\.outputs\.(\w+)\s*\}\}', lambda m: '${%s:-}' % m.group(1).upper(), body)
+    body = re.sub(r'\$\{\{\s*needs\.plan\.outputs\.nocache\s*\}\}', '${BUILD_NOCACHE:-}', body)
+    body = re.sub(r'\$\{\{\s*needs\.plan\.outputs\.(\w+)\s*\}\}', lambda m: '${%s:-}' % m.group(1).upper(), body)
     body = re.sub(r'\$\{\{[^}]*\}\}', 'EXPR', body)
     slug = re.sub(r'[^A-Za-z0-9]+', '_', s['name']).strip('_')
     open(os.path.join(outdir, f'{i:02d}_{slug}.sh'), 'w', encoding='utf-8').write(body)
@@ -66,7 +70,7 @@ print(f'输入 {len(inputs)} 个 / 步骤 {len(steps)} 个 / 含脚本步骤 {cn
 for e in errs: print('STRUCT-ERR', e)
 sys.exit(1 if errs else 0)
 PY
-if [ $? -eq 0 ]; then ok "YAML 结构（25 输入 / 步骤完整 / cleanup 名字档）；run 块已抽取"; else bad "YAML 结构检查未通过"; fi
+if [ $? -eq 0 ]; then ok "YAML 结构（24 输入 / 步骤完整 / cleanup 名字档）；run 块已抽取"; else bad "YAML 结构检查未通过"; fi
 
 SYNTAX_BAD=0; SYNTAX_N=0
 for f in "$STEPS"/*.sh; do
@@ -82,8 +86,18 @@ wf_path, root = sys.argv[1], sys.argv[2]
 wf = yaml.safe_load(open(wf_path, encoding='utf-8'))
 on = wf[True]; jobs = wf['jobs']; errs = []
 inp = on['workflow_dispatch']['inputs']
-if len(inp) != 25: errs.append(f'输入数 {len(inp)} != 25')
-if 'DEVICES' not in inp: errs.append('缺少 DEVICES 多选输入')
+if len(inp) != 24: errs.append(f'输入数 {len(inp)} != 24')
+if 'DEVICES' in inp: errs.append('DEVICES 手填框应已删除（机型只能从勾选来）')
+if 'repository_dispatch' not in (on or {}): errs.append('缺少 repository_dispatch（勾选式投递靠它）')
+if 'prep' not in jobs: errs.append('缺少 prep job（payload/表单/默认值统一解析）')
+else:
+    po = jobs['prep'].get('outputs') or {}
+    for k in ('devices', 'file', 'suffix', 'kpm', 'fast_build', 'sched_hmbird', 'zram', 'su_manager', 'build_nocache', 'tag'):
+        if k not in po: errs.append(f'prep 缺少输出 {k}')
+    penv = jobs['prep'].get('env') or {}
+    for k in ('IN_DEVICES', 'IN_KPM', 'IN_FAST_BUILD', 'IN_SCHED_HMBIRD', 'IN_BUILD_NOCACHE'):
+        if k not in penv: errs.append(f'prep 缺少 {k}（payload 回退链）')
+    if 'client_payload.devices' not in str(penv.get('IN_DEVICES', '')): errs.append('prep 的 IN_DEVICES 没读 client_payload.devices')
 if 'BUILD_ALL' in inp: errs.append('BUILD_ALL（一键全部机型）应已删除')
 if 'DYNAMIC_REPO' in inp: errs.append('DYNAMIC_REPO 输入应已移除（auto 固定）')
 devs = json.load(open(os.path.join(root, 'devices.json')))
@@ -94,10 +108,10 @@ if set(devs) != set(opts): errs.append('devices.json 与 FILE 下拉不一致：
 # 真跑 plan 脚本两种模式
 plan_steps = jobs['plan']['steps']
 run = [st['run'] for st in plan_steps if 'run' in st][0]
-def run_plan(multi, sel='oneplus_13_b'):
+def run_plan(multi, sel='oneplus_13_b', req='false'):
     with tempfile.NamedTemporaryFile('w+', delete=False, suffix='.out') as fh:
         out = fh.name
-    env = dict(os.environ, MULTI=multi, SEL=sel, GITHUB_OUTPUT=out)
+    env = dict(os.environ, MULTI=multi, SEL=sel, GITHUB_OUTPUT=out, REQ_NOCACHE=req)
     r = subprocess.run(['bash', '-c', run], cwd=root, env=env, capture_output=True, text=True)
     got = {}
     for line in open(out, encoding='utf-8'):
@@ -110,6 +124,9 @@ def run_plan(multi, sel='oneplus_13_b'):
 r, got = run_plan('', 'oneplus_13_b')
 if r.returncode != 0: errs.append('plan 留空多选时执行失败：' + r.stdout.strip()[:120])
 elif json.loads(got.get('devices', 'null')) != ['oneplus_13_b']: errs.append('留空多选时应只编 FILE 那一台')
+elif got.get('nocache') != 'false': errs.append('单台未勾停用缓存时 nocache 应为 false，实得 ' + str(got.get('nocache')))
+r, got = run_plan('', 'oneplus_13_b', req='true')
+if got.get('nocache') != 'true': errs.append('单台勾了停用缓存时 nocache 应为 true，实得 ' + str(got.get('nocache')))
 
 # ② 多选 + 简写 + 去重 + 中文逗号/空格
 r, got = run_plan('13b, ace5_b，pad_4  ace5_b')
@@ -118,12 +135,29 @@ if r.returncode != 0: errs.append('多选解析失败：' + r.stdout.strip()[:20
 else:
     arr = json.loads(got.get('devices', 'null'))
     if arr != want2: errs.append('多选解析不对：%s != %s' % (arr, want2))
+    if got.get('nocache') != 'true': errs.append('多选（≥2 台）应强制停用缓存，nocache 实得 ' + str(got.get('nocache')))
     if got.get('count') != '3': errs.append('多选 count 不对：%s' % got.get('count'))
 
 # ③ 简写到唯一机型（6t → oneplus_ace_6t）
 r, got = run_plan('6t')
 if r.returncode != 0 or json.loads(got.get('devices', 'null')) != ['oneplus_ace_6t']:
     errs.append('简写 6t 没解析到 oneplus_ace_6t：%s' % got.get('devices'))
+
+# ③b @分组：一次带上一族机型；@all 全量；不存在的分组要报错
+r, got = run_plan('@ace5')
+want3 = ['oneplus_ace5_b', 'oneplus_ace5_pro_b', 'oneplus_ace5_race_b', 'oneplus_ace5_ultra_b']
+if r.returncode != 0 or json.loads(got.get('devices', 'null')) != want3:
+    errs.append('@ace5 没展开成 4 台：%s' % got.get('devices'))
+r, got = run_plan('@13 @pad_3')
+arr = json.loads(got.get('devices', 'null') or '[]')
+if r.returncode != 0 or 'oneplus_13_t' in arr or 'oneplus_pad_3_b' not in arr or len(arr) < 5:
+    errs.append('@13 @pad_3 展开不对：%s' % got.get('devices'))
+r, got = run_plan('@all')
+arr = json.loads(got.get('devices', 'null') or '[]')
+if r.returncode != 0 or len(arr) != len(json.load(open(os.path.join(root, 'devices.json'), encoding='utf-8'))):
+    errs.append('@all 没有覆盖全部机型：%d 台' % len(arr))
+r, got = run_plan('@nosuchgroup')
+if r.returncode == 0: errs.append('不存在的分组 @nosuchgroup 应该报错，却通过了')
 
 # ④ 有歧义 / 不认识 → 必须失败（不许瞎猜）
 r, got = run_plan('ace5')
@@ -134,15 +168,15 @@ if r.returncode == 0: errs.append('不认识的机型应该报错，却通过了
 # matrix 绑定 & build job 不再读 inputs.FILE
 if jobs['build']['strategy']['matrix']['device'].strip() != '${{ fromJSON(needs.plan.outputs.devices) }}':
     errs.append('build 矩阵没绑 plan.outputs.devices')
-if 'needs: plan' not in yaml.dump(jobs['build'], allow_unicode=True): errs.append('build 没有 needs: plan')
+if 'prep' not in (jobs['build'].get('needs') or []): errs.append('build 没有 needs: prep')
 raw = open(wf_path, encoding='utf-8').read()
 build_txt = yaml.dump(jobs['build'], allow_unicode=True)
-if 'github.event.inputs.FILE' in build_txt: errs.append('build job 仍引用 inputs.FILE（应全部 matrix.device）')
+if 'github.event.inputs.FILE' in build_txt: errs.append('build job 仍引用 inputs.FILE（应全部 matrix.device 或 prep 输出）')
 if 'matrix.device' not in build_txt: errs.append('build job 没使用 matrix.device')
 if errs:
     print(*errs, sep=chr(10)); sys.exit(1)
 PYEOF
-then ok "多选机型矩阵：devices.json $(python3 -c "import json;print(len(json.load(open('devices.json'))))") 台与下拉一致、多选/简写/去重/歧义/非法 五项实跑正确、build 已绑 matrix"; else bad "多选机型矩阵检查未通过"; fi
+then ok "多选机型矩阵：devices.json $(python3 -c "import json;print(len(json.load(open('devices.json'))))") 台与下拉一致、多选/简写/@分组/去重/歧义/非法 全项实跑正确、build 已绑 matrix"; else bad "多选机型矩阵检查未通过"; fi
 
 # ---------- SUSFS 分支解析真跑（假 git，不联网）----------
 run_susfs_resolve() {
@@ -171,10 +205,10 @@ import sys, yaml
 wf = yaml.safe_load(open(sys.argv[1], encoding='utf-8'))
 run = [x for x in wf['jobs']['build']['steps'] if (x.get('name') or '') == 'Apply Manager Patches (SUSFS / ZRAM / KPM)'][0]['run']
 a = run.index('SUSFS_OK=0')
-b = run.index('if [ "${{ github.event.inputs.RE_KERNEL }}" = "true" ]; then')
+b = run.index('if [ "${{ needs.prep.outputs.re_kernel }}" = "true" ]; then')
 seg = run[a:b]
-for k, v in [('${{ github.event.inputs.SUSFS_META }}', '${SUSFS_META}'),
-             ('${{ github.event.inputs.SUSFS_DEV }}', '${SUSFS_DEV}'),
+for k, v in [('${{ needs.prep.outputs.susfs_meta }}', '${SUSFS_META}'),
+             ('${{ needs.prep.outputs.susfs_dev }}', '${SUSFS_DEV}'),
              ('${{ env.KANDROID_VERSION }}', '${KANDROID_VERSION}'),
              ('${{ env.KERNEL_VERSION }}', '${KERNEL_VERSION}')]:
     seg = seg.replace(k, v)
@@ -228,6 +262,8 @@ if [ -n "$GUARD" ] && [ -f "$TSV" ]; then
 import re,sys
 src=open(sys.argv[1],encoding='utf-8').read()
 blk=src.split('case "${FILE_V}" in')[1].split('esac')[0]
+# STOCK_SCHED=1 的机型（Ace 5）走原厂模块，不再算「风驰补丁支持」
+blk='\n'.join(l for l in blk.split('\n') if 'STOCK_SCHED=1' not in l)
 print(' '.join(sorted(set(re.findall(r'oneplus_[a-z0-9_]+', blk)))))
 PY2
 )
@@ -275,35 +311,30 @@ miss=[]
 for v in ['BBRV3','ZRAM','UNICODE','DROID_SPACES','REKERNEL','HMBIRD','LZ4','BBG','NOMOUNT']:
     if f'SUP_{v}' not in ifs and f'SUP_{v}' not in envs: miss.append(v)
 for inp in ['CCM','ZRAM','UNICODE_BYPASS','DROID_SPACES','RE_KERNEL','SCHED_HMBIRD','LZ4_UPDATE','LSM_BBG','NOMOUNT','KPM','HOT_SWITCH','LEGACY_COMPAT','SU_MANAGER']:
-    if inp not in ifs and inp not in envs: miss.append(inp)
+    low = inp.lower()
+    if inp in ifs or inp in envs or low in ifs or low in envs: continue
+    miss.append(inp)
 print(' '.join(miss))
 PY3
 )
   if [ -z "$GATE" ]; then ok "13 个功能开关都被对应步骤的真实 if/env 引用（无摆设开关）"; else bad "以下开关没有被任何步骤引用：$GATE"; fi
 
-  # 风驰自动路径：Ace 5 移植 / Ace 5 Pro 原版 / 其它机型不支持 / 未勾选时不打标签
+  # 风驰自动路径：Ace 5 走原厂模块（不打补丁）/ Ace 5 Pro 原版补丁 / 其它机型不支持 / 未勾选不打标签
   FP=0
-  # Ace 5：仓库里有移植补丁 -> 优先 port（真打风驰补丁），不再被 sched_ext 短路成 scx
   mkdir -p "$W/ws/kernel_workspace/kernel_platform/common/init"
   printf 'config SCHED_CLASS_EXT\n\tbool "sched ext"\n' > "$W/ws/kernel_workspace/kernel_platform/common/init/Kconfig"
-  run_guard android15-6.6 6.6 sm8650 true oneplus_ace5_b >/dev/null
-  [ "$(supof HMBIRD)" = "1" ] && grep -q '^SCHED_MODE=port$' "$W/env.txt" && grep -q '^PRESET_TAG=_FENGCHI_PORT$' "$W/env.txt" \
-    && grep -q '^FENGCHI_PORT=1$' "$W/env.txt" || { FP=1; bad "Ace 5 有移植补丁时应走 port（SCHED_MODE=port / FENGCHI_PORT=1 / 标签 PORT）"; }
-  # 有移植补丁时要落 FENGCHI_LOCAL_PATCH，供打补丁步骤直接用（用上面那次「有补丁」的 env）
-  grep -q '^FENGCHI_LOCAL_PATCH=' "$W/env.txt" && ok "风驰移植：前置检查确认仓库补丁存在并导出 FENGCHI_LOCAL_PATCH" || { FP=1; bad "没导出 FENGCHI_LOCAL_PATCH"; }
-  # 源码有 sched_ext + 没有移植补丁 -> 仍不得回落 scx，而是前置硬失败（exit 13）
+  # Ace 5：即使勾了风驰也不打补丁 -> HMBIRD=0 / FENGCHI_PORT=0 / SCHED_MODE=stock / 不写标签
+  rc=$(run_guard android14-6.1 6.1 sm8650 true oneplus_ace5_b)
+  { [ "$rc" = "0" ] && [ "$(supof HMBIRD)" = "0" ] && grep -q '^SCHED_MODE=stock$' "$W/env.txt" \
+    && grep -q '^FENGCHI_PORT=0$' "$W/env.txt" && ! grep -q '^PRESET_TAG=' "$W/env.txt"; } \
+    && ok "风驰：Ace 5 改为不打补丁（HMBIRD=0 / SCHED_MODE=stock / 不打标签），风驰交回原厂模块" \
+    || { FP=1; bad "Ace 5 仍在走补丁路径（rc=$rc）"; }
+  # 不再依赖仓库里的补丁文件：删掉补丁也不该前置失败（旧行为是 exit 13）
   mv "$ROOT/patches/fengchi/oneplus_ace5_b.patch" "$W/ace5.patch.off" 2>/dev/null
-  rm -rf "$W/ws/kernel_workspace"
-  mkdir -p "$W/ws/kernel_workspace/kernel_platform/common/init"
-  printf 'config SCHED_CLASS_EXT\n\tbool "sched ext"\n' > "$W/ws/kernel_workspace/kernel_platform/common/init/Kconfig"
-  rc=$(run_guard android15-6.6 6.6 sm8650 true oneplus_ace5_b)
-  { [ "$rc" = "13" ] && ! grep -q '^SCHED_MODE=scx$' "$W/env.txt"; } \
-    && ok "风驰移植：源码有 sched_ext 但缺移植补丁时也不回落 scx（前置硬失败）" \
-    || { FP=1; bad "Ace 5 缺补丁时仍在走 scx 或没前置失败（rc=$rc）"; }
-  # 缺补丁 -> 前置检查必须几秒内失败（退出码 13），不再回落「上游 Ace 5 Pro 补丁 fuzz」白跑一整轮编译
-  [ "$rc" = "13" ] && grep -q '仓库缺风驰移植补丁' "$W/guard.out" && grep -q 'patches/fengchi/oneplus_ace5_b.patch' "$W/guard.out" \
-    && ok "风驰移植：仓库缺补丁时前置检查直接失败（exit 13，源码同步后立刻停，不进入编译，并给出要传的文件名）" \
-    || { FP=1; bad "缺补丁时未按预期前置失败（rc=$rc）"; }
+  rc=$(run_guard android14-6.1 6.1 sm8650 true oneplus_ace5_b)
+  { [ "$rc" = "0" ] && ! grep -q '仓库缺风驰移植补丁' "$W/guard.out"; } \
+    && ok "风驰：Ace 5 缺 patches/fengchi 补丁也不再前置失败（已完全不依赖移植补丁）" \
+    || { FP=1; bad "Ace 5 仍因缺补丁失败（rc=$rc）"; }
   mv "$W/ace5.patch.off" "$ROOT/patches/fengchi/oneplus_ace5_b.patch" 2>/dev/null
   run_guard android15-6.6 6.6 sm8750 true oneplus_ace5_pro_b >/dev/null
   [ "$(supof HMBIRD)" = "1" ] && grep -q '^FENGCHI_PORT=0$' "$W/env.txt" && grep -q '^PRESET_TAG=_FENGCHI$' "$W/env.txt" || { FP=1; bad "Ace 5 Pro 应走原版风驰（HMBIRD=1 / FENGCHI_PORT=0）"; }
@@ -311,7 +342,15 @@ PY3
   [ "$(supof HMBIRD)" = "0" ] && grep -q '^FENGCHI_PORT=0$' "$W/env.txt" || { FP=1; bad "无补丁机型不应显示风驰（mt6983）"; }
   run_guard android15-6.6 6.6 sm8750 false oneplus_ace5_pro_b >/dev/null
   ! grep -q '^PRESET_TAG=' "$W/env.txt" || { FP=1; bad "未勾选风驰时不应写 PRESET_TAG"; }
-  [ "$FP" -eq 0 ] && ok "风驰自动识别正确：Ace 5 一律走 port（只认仓库内补丁，缺补丁前置失败）/ Ace 5 Pro 原版 / 无补丁机型不显示 / 未勾选不打标签 / 不再有 scx 直通"
+  [ "$FP" -eq 0 ] && ok "风驰自动识别正确：Ace 5 不打补丁走原厂模块 / Ace 5 Pro 原版 / 无补丁机型不显示 / 未勾选不打标签"
+  # 补丁步骤必须被 SUP_HMBIRD+HMBIRD_ENABLE 双门控（Ace 5 从此不会走进移植分支）
+  grep -q "needs.prep.outputs.sched_hmbird == 'true' && env.SUP_HMBIRD != '0' && env.HMBIRD_ENABLE == '1'" "$WF" \
+    && ok "接线：Apply SCHED_HMBIRD 仍是「勾选 + 机型支持 + HMBIRD_ENABLE=1」三重门控" || bad "Apply SCHED_HMBIRD 门控被削弱"
+  # 原厂模块兼容层改为按取证结果门控（Ace 5 没打补丁 -> 必须补符号壳）
+  grep -q "env.VENDOR_EXT_ABI == '1' && env.HMBIRD_APPLIED != '1'" "$WF" \
+    && ok "接线：Vendor Ext ABI Compat 按 HMBIRD_APPLIED 取证门控（没内置风驰就补符号壳）" || bad "兼容层仍只看 HMBIRD_ENABLE（Ace 5 会缺符号壳）"
+  grep -q '源码里已有风驰本体，跳过符号壳' "$WF" && ok "接线：兼容层自带重复定义双保险（源码里有风驰就跳过）" || bad "兼容层缺重复定义双保险"
+  grep -q "SCHED_MODE=stock" "$WF" && ok "接线：Ace 5 写 SCHED_MODE=stock（产物说明能区分补丁/原厂模块）" || bad "Ace 5 没写 SCHED_MODE=stock"
 
   grep -q 'AEC5_FENGCHI' "$WF" && bad "工作流里还残留 AEC5_FENGCHI 选项" || ok "AEC5_FENGCHI 选项已彻底移除（输入数 25，含新增 SU_MANAGER）"
 fi
@@ -679,12 +718,22 @@ d = yaml.safe_load(open(tpl, encoding='utf-8'))
 known = set(json.load(open(os.path.join(root, 'devices.json'), encoding='utf-8')))
 boxes = [b for b in d.get('body', []) if b.get('type') == 'checkboxes']
 ids = []
+optkeys = []
 for b in boxes:
-    for o in (b.get('attributes', {}).get('options') or []):
-        m = re.search(r'oneplus_[a-z0-9_]+', str(o.get('label', '')))
-        if not m:
-            errs.append('勾选项里没有机型 id：' + str(o)); continue
-        ids.append(m.group(0))
+    opts = (b.get('attributes', {}) or {}).get('options') or []
+    is_dev = any(re.search(r'oneplus_[a-z0-9_]+', str(o.get('label', ''))) for o in opts)
+    for o in opts:
+        lab = str(o.get('label', ''))
+        if is_dev:
+            m = re.search(r'oneplus_[a-z0-9_]+', lab)
+            if not m:
+                errs.append('机型勾选项里没有机型 id：' + lab); continue
+            ids.append(m.group(0))
+        else:
+            m = re.search(r'[（(]\s*([A-Z][A-Z0-9_]*)\s*(?:=\s*([A-Za-z0-9_\-/]+)\s*)?[）)]\s*$', lab)
+            if not m:
+                errs.append('编译选项缺少 (KEY) 标记，解析脚本抓不到：' + lab); continue
+            optkeys.append(m.group(1))
 if len(ids) != len(set(ids)):
     dup = [x for x in ids if ids.count(x) > 1]
     errs.append(f'勾选项有重复机型：{sorted(set(dup))}')
@@ -692,6 +741,18 @@ if set(ids) != known:
     errs.append(f'勾选项与 devices.json 不一致：缺 {sorted(known - set(ids))} 多 {sorted(set(ids) - known)}')
 if not str(d.get('title', '')).startswith('[build]'):
     errs.append('表单标题前缀不是 [build]，触发工作流会漏掉这个 issue')
+# 用户要求：删掉自由填写的「自定义编译」入口，编译选项必须全是勾选
+for b in d.get('body', []):
+    if b.get('type') in ('input', 'textarea', 'dropdown'):
+        errs.append('模板里还留着自由填写/下拉框（应全部改成勾选）：' + str(b.get('id') or b.get('type')))
+# 选项键必须被解析脚本认识，且覆盖关键开关
+osrc = open(os.path.join(root, 'scripts/issues-options.py'), encoding='utf-8').read()
+for k in sorted(set(optkeys)):
+    if k not in osrc:
+        errs.append(f'scripts/issues-options.py 不认识选项键 {k}')
+for k in ('SCHED_HMBIRD', 'FAST_BUILD', 'ZRAM_ON', 'CACHE', 'HOT_SWITCH', 'KPM', 'SUSFS_CI'):
+    if k not in optkeys:
+        errs.append(f'模板缺少编译选项 {k}')
 if errs:
     print(*errs, sep=chr(10)); sys.exit(1)
 PYEOF
@@ -718,6 +779,40 @@ PYEOF
 [ "$PICK" = "oneplus_13t_b oneplus_ace5_b oneplus_ace5_pro_b" ] || { bad "勾选解析结果不对：$PICK"; MS=1; }
 EMPTY=$(printf '### 什么都没勾\n- [ ] 13（oneplus_13_b）\n' | python3 "$ROOT/scripts/issues-devices.py" 2>/dev/null)
 [ -z "$EMPTY" ] || { bad "没勾选时解析脚本应输出空，实得：$EMPTY"; MS=1; }
+# 手打简写（没装模板、自己敲机型）也要认；歧义简写必须忽略而不是瞎猜
+SHORT=$(printf -- '- [x] ace5_b\n- [x] 13t\n- [x] 6t\n' | python3 "$ROOT/scripts/issues-devices.py" 2>/dev/null)
+[ "$SHORT" = "oneplus_ace5_b oneplus_13t_b oneplus_ace_6t" ] || { bad "手打简写解析不对：$SHORT"; MS=1; }
+AMB=$(printf -- '- [x] ace5\n' | python3 "$ROOT/scripts/issues-devices.py" 2>/dev/null)
+[ -z "$AMB" ] || { bad "歧义简写 ace5 应被忽略（不瞎猜），实得：$AMB"; MS=1; }
+QUIET=$(printf -- '- [X] Ace 5（oneplus_ace5_b）\n' | python3 "$ROOT/scripts/issues-devices.py" 2>&1 >/dev/null)
+[ -z "$QUIET" ] || { bad "模板渲染行不该打告警（行里已有完整 id），实得：$QUIET"; MS=1; }
+# 编译选项解析：勾上的转 true、没勾的 false、缓存默认关、互斥组取第一个
+OPTS=$(python3 - "$ROOT" <<'PYEOF'
+import subprocess, sys, os
+root = sys.argv[1]
+script = os.path.join(root, 'scripts/issues-options.py')
+body = """### 机型
+- [x] Ace 5（oneplus_ace5_b）
+### 修补方式
+- [x] KPN 兼容模式（kptools -p，老管理器用）（KPM=KPN）
+- [x] 不打修补（KPM=N/A）
+### 功能
+- [x] 风驰驱动 HMBIRD 1.0（SCHED_HMBIRD）
+- [x] 极速编译（天玑机型自动跳过）（FAST_BUILD）
+- [x] ZRAM 附加模块 lz4kd 8G（ZRAM_ON）
+- [ ] 关键分区写入保护 BBG（LSM_BBG）
+- [x] 管理器内热切换模块（HOT_SWITCH）
+"""
+out = subprocess.run([sys.executable, script], input=body, capture_output=True, text=True)
+print(' '.join(out.stdout.split()))
+PYEOF
+)
+for kv in "SCHED_HMBIRD=true" "FAST_BUILD=true" "LSM_BBG=false" "ZRAM=1/lz4kd/8589934592" "HOT_SWITCH=on" "KPM=KPN" "SUSFS_CI=N/A" "BUILD_NOCACHE=true"; do
+  case " $OPTS " in *" $kv "*) ;; *) bad "编译选项解析缺 $kv（实得：$OPTS）"; MS=1;; esac
+done
+# 勾了「启用缓存」→ BUILD_NOCACHE=false（默认是 true，不勾不复用 ccache）
+CACHE_ON=$(printf -- '- [x] 启用缓存（复用 ccache）（CACHE）\n' | python3 "$ROOT/scripts/issues-options.py" | grep '^BUILD_NOCACHE=')
+[ "$CACHE_ON" = "BUILD_NOCACHE=false" ] || { bad "勾了启用缓存后 BUILD_NOCACHE 应为 false，实得：$CACHE_ON"; MS=1; }
 # 触发工作流：权限、参数、标题过滤、空勾选拦住
 WFI="$ROOT/.github/workflows/build-from-issue.yml"
 MI=0
@@ -730,15 +825,30 @@ errs = []
 trig = wf.get('on') or wf.get(True) or {}
 if 'issues' not in trig: errs.append('触发事件不是 issues（多选表单提交后不会启动）')
 perm = wf.get('permissions') or {}
-if perm.get('actions') != 'write': errs.append('缺少 permissions.actions: write（gh workflow run 会被拒）')
+if perm.get('contents') != 'write': errs.append('缺少 permissions.contents: write（repository_dispatch 会被拒）')
+if 'repository_dispatch' not in raw and 'repos/${REPO}/dispatches' not in raw: errs.append('没有用 repository_dispatch 投递')
 if perm.get('issues') != 'write': errs.append('缺少 permissions.issues: write（回不了评论）')
-for k in ('scripts/issues-devices.py', 'gh workflow run build.yml', '-f "DEVICES=', "startsWith(github.event.issue.title, '[build]')"):
+for k in ('scripts/issues-devices.py', 'repos/${REPO}/dispatches', 'client_payload[devices]', 'event_type=build',
+          "startsWith(github.event.issue.title, '[build]')",
+          'workflow_dispatch', 'gh issue view', "github.event_name == 'workflow_dispatch'",
+          'scripts/issues-options.py', 'ARGS+=(-f', 'cat /tmp/opts.txt'):
     if k not in raw: errs.append(f'触发工作流缺少：{k}')
 if "empty == '1'" not in raw: errs.append('没有拦「一台都没勾」的情况')
 if errs: print(*errs, sep=chr(10)); sys.exit(1)
 PYEOF
-[ "$MS" -eq 0 ] && [ "$MI" -eq 0 ] && ok "多选机型：issue 表单 57 台与 devices.json 一一对应、勾选解析按序去重且丢脏 id、空勾选拦住、触发工作流权限与参数齐备" || MS=1
+[ "$MS" -eq 0 ] && [ "$MI" -eq 0 ] && ok "多选机型+选项：issue 表单 57 台与 devices.json 一一对应、全是勾选无自由文本、勾选解析按序去重且丢脏 id、编译选项转 -f 参数且缓存默认关、空勾选拦住、触发工作流权限与参数齐备" || MS=1
 [ "$MS" -eq 0 ]
+
+# ---------- 5e4. 机型能力门控：天玑不支持极速编译就自动跳过 ----------
+MB=0
+BF="$ROOT/.github/workflows/build.yml"
+for k in 'case "${CPU_V}" in' 'mt*) F=0' 'sup FAST "$F"' 'FAST_BUILD_OK=$F' "env.FAST_BUILD_OK != '0'" "env.FAST_BUILD_OK == '0'" 'FAST_ON:'; do
+  grep -qF -- "$k" "$BF" || { bad "build.yml 缺少极速编译门控片段：$k"; MB=1; }
+done
+# FAST 未放行时官方脚本必须接上（否则两个构建步骤都不跑，矩阵空转）
+grep -qF -- "needs.prep.outputs.fast_build == 'false' || env.FAST_BUILD_OK == '0' || steps.fast_build.outputs.fallback == 'true'" "$BF" \
+  || { bad "轻编译被跳过时官方构建脚本没接上（条件没加 env.FAST_BUILD_OK == '0'）"; MB=1; }
+[ "$MB" -eq 0 ] && ok "机型能力门控：天玑（mt*）/6.12+ 自动跳过极速编译并回落官方脚本，SUP 矩阵里如实记一行" || MS=1
 
 # ---------- 5f. 上游名的出现范围（删除 or 署名） ----------
 ALLOWED="./LICENSE ./.github/workflows/build.yml ./tools/verify.sh"
@@ -1421,8 +1531,8 @@ n=$(grep -c "^DECLARE_.*HOOK(" "$H")
 grep -q "EXPORT_SYMBOL_GPL(__scx_ops_enabled)" "$ROOT/patches/hmbird-compat/ext_append.c" && grep -q "EXPORT_SYMBOL_GPL(scx_sched_rq_stats)" "$ROOT/patches/hmbird-compat/ext_append.c" && ok "ABI：数据对象导出齐（含 __scx_ops_enabled / scx_sched_rq_stats）" || bad "数据对象导出不全"
 grep -q "size=56\|task_exec_scale" "$ROOT/patches/hmbird-compat/ext_append.c" && ok "ABI：hmbird_sched_rq_stats 按原厂 BTF 布局定义（56 字节）" || bad "hmbird_sched_rq_stats 布局缺失"
 if python3 "$ROOT/scripts/hmbird-compat.py" "$W/fakek" >/dev/null 2>&1; then ok "ABI：脚本对缺失源码树安全跳过（rc=0，不阻断构建）"; else bad "ABI：脚本对不存在的源码树报错了（会打断构建）"; fi
-grep -q 'VENDOR_EXT_ABI' "$ROOT/README.md" && grep -q '默认内核内置，ci41 实测可开机' "$ROOT/README.md" && ok "文档：README 已写明默认内核内置风驰（ci41 基线）" || bad "README 未更新默认方案"
-grep -q '本目录默认生效' "$ROOT/patches/fengchi/README.md" && ok "文档：patches/fengchi/README 标注默认生效" || bad "patches/fengchi/README 未标注默认生效"
+grep -q 'VENDOR_EXT_ABI' "$ROOT/README.md" && grep -q 'Ace 5 走原厂模块' "$ROOT/README.md" && grep -q '有补丁的机型（内核内置' "$ROOT/README.md" && ok "文档：README 写明 Ace 5 走原厂模块 / 其它机型内核内置" || bad "README 未更新默认方案"
+grep -q '本目录不再默认生效' "$ROOT/patches/fengchi/README.md" && grep -q 'STOCK_SCHED=1' "$ROOT/patches/fengchi/README.md" && ok "文档：patches/fengchi/README 标注已不默认生效 + 怎么走回去" || bad "patches/fengchi/README 未标注现状"
 grep -q 'HMBIRD_ENABLE' "$ROOT/patches/fengchi/README.md" && grep -q '设成 `0`' "$ROOT/patches/fengchi/README.md" && ok "文档：说明 HMBIRD_ENABLE=0 才跳过补丁" || bad "缺 HMBIRD_ENABLE=0 反向说明"
 grep -q 'VENDOR_ABI_BYPASS' "$ROOT/README-en.md" && ok "文档：英文 README 同步" || bad "README-en.md 未同步"
 ! grep -q '对照构建' "$WF" && ok "接线：已删除 HMBIRD_ENABLE=0 的旧对照分支（现在整步跳过）" || bad "构建里仍留着已失效的对照分支"
@@ -1454,7 +1564,7 @@ grep -q 'head\[0x38:0x3c\] != b"ARM' "$WF" && ok "KPM：产物按 ARM64 Image �
 grep -q '保持未打补丁的 Image 继续构建' "$WF" && ok "KPM：打不了就回退原 Image，不炸构建不出坏包" || bad "KPM 失败路径会中断构建"
 grep -q 'Image.gz 已按打补丁后的 Image 重新生成' "$WF" && ok "KPM：LEGACY_COMPAT 的 Image.gz 会同步重压" || bad "Image.gz 没跟着重压（会刷到旧图）"
 # ===== HMBIRD_ENABLE=1 时不再叠兼容层（避免重复定义）=====
-grep -q "env.VENDOR_EXT_ABI == '1' && env.HMBIRD_ENABLE != '1'" "$WF" && ok "接线：兼容层只在 HMBIRD_ENABLE!=1 时启用（与补丁不重复定义）" || bad "兼容层与内置风驰会同时生效（重复定义风险）"
+grep -q "env.VENDOR_EXT_ABI == '1' && env.HMBIRD_APPLIED != '1'" "$WF" && ok "接线：兼容层按 HMBIRD_APPLIED 启用（补丁没打上就补壳，打上了跳过）" || bad "兼容层门控不是按取证结果（重复定义或漏补壳）"
 
 # ===== 全机型符号对齐（原厂导出符号基准 + 构建后自动体检）=====
 [ -f "$ROOT/tools/symalign.py" ] && python3 -c "import ast,sys;ast.parse(open('$ROOT/tools/symalign.py').read())" 2>/dev/null && ok "符号对齐：tools/symalign.py 存在且语法通过" || bad "缺少 tools/symalign.py 或语法错误"
@@ -1479,6 +1589,137 @@ if [ -f "$BASE1" ]; then
   grep -q "task_is_scx" "$T/b.out" && ok "符号对齐：人为删一条能被准确抓出（不静默）" || bad "符号对齐工具漏报缺失符号"
   rm -rf "$T"
 fi
+
+# ===== 风驰热路径加固（Ace 5 进游戏关机重启）=====
+G="$ROOT/tools/hmbird-guard.py"
+[ -f "$G" ] && ok "风驰加固：tools/hmbird-guard.py 存在" || bad "缺 tools/hmbird-guard.py"
+python3 -c "import ast,sys;ast.parse(open(sys.argv[1],encoding='utf-8').read())" "$G" 2>/dev/null && ok "风驰加固：脚本语法正常" || bad "风驰加固脚本有语法错误"
+grep -q 'name: Harden HMBIRD' "$WF" && ok "接线：构建流程有 Harden HMBIRD 步骤" || bad "构建流程没接风驰加固"
+grep -q 'tools/hmbird-guard.py' "$WF" && ok "接线：步骤调用 tools/hmbird-guard.py" || bad "Harden HMBIRD 没调用加固脚本"
+grep -q 'HMBIRD_GUARD:' "$WF" && grep -q 'HMBIRD_GAME_SAFE:' "$WF" && grep -q 'HMBIRD_CGROUP_DL:' "$WF" && ok "接线：三个加固开关都暴露为仓库变量" || bad "加固开关没暴露成仓库变量"
+grep -q "HMBIRD_APPLIED == '1'" "$WF" && ok "接线：加固只在真打了补丁（HMBIRD_APPLIED=1）时执行" || bad "加固没有按取证结果门控"
+grep -q "MSM_SCHED_PROP: \"\${{ vars.MSM_SCHED_PROP || '0' }}\"" "$WF" && ok "风驰加固：MSM_SCHED_PROP 默认改为 0（显示线程 deadline 属性默认不打）" || bad "MSM_SCHED_PROP 默认值没改成 0"
+# 真跑：造一个最小可加固树，验证三类改动 + 幂等 + cgroup-dl=0
+GT=$(mktemp -d); mkdir -p "$GT/kernel/sched/hmbird" "$GT/include/linux"
+cat > "$GT/include/linux/sched.h" <<'EOS'
+static inline bool task_is_top_task(struct task_struct *p)
+{
+	return (((struct hmbird_entity *)(p->android_oem_data1[HMBIRD_TS_IDX]))
+		->top_task_prop & TOP_TASK_BITS_MASK);
+}
+
+static inline int get_top_task_prop(struct task_struct *p)
+{
+	return get_hmbird_ts(p)->top_task_prop;
+}
+
+static inline void reset_top_task_prop(struct task_struct *p)
+{
+	get_hmbird_ts(p)->top_task_prop = 0;
+}
+EOS
+cat > "$GT/kernel/sched/hmbird/hmbird.c" <<'EOS'
+static bool is_critical_system_task(struct task_struct *p)
+{
+	int sp_dl = get_hmbird_ts(p)->sched_prop & SCHED_PROP_DEADLINE_MASK;
+
+	return (p->prio < (MAX_RT_PRIO >> 1) &&
+		(sp_dl < SCHED_PROP_DEADLINE_LEVEL3));
+}
+
+static int find_idx_from_task(struct task_struct *p)
+{
+	int idx, cpu;
+
+	if (p->nr_cpus_allowed == 1 || is_migration_disabled(p)) {
+		cpu = cpumask_any(p->cpus_ptr);
+		idx = cpu + MAX_GLOBAL_DSQS;
+		return idx;
+	}
+	return 0;
+}
+
+static bool check_rq_for_timeouts(struct rq *rq)
+{
+	if (unlikely(time_after(jiffies,
+				last_runnable + hmbird_watchdog_timeout)) || watchdog_enable) {
+		return 1;
+	}
+	return 0;
+}
+EOS
+cat > "$GT/kernel/sched/hmbird/hmbird_sched_proc.c" <<'EOS'
+int heartbeat_enable = 1;
+
+static ssize_t yield_opt_write(void)
+{
+	yield_opt_params.enable = enable_tmp;
+	return 0;
+}
+EOS
+cat > "$GT/kernel/sched/core.c" <<'EOS'
+static u64 cgroup_read_hmbird_deadline(struct cgroup_subsys_state *css,
+						struct cftype *cft)
+{
+	u8 i;
+
+	if (!css || !css->cgroup || !css->cgroup->kn)
+		return (u64) HMBIRD_BPF_DSQS_DEADLINE[DEFAULT_CGROUP_DL_IDX];
+	i = min_t(u8, cgroup_ids_table[css->cgroup->kn->id], MAX_GLOBAL_DSQS-1);
+	if (i < 0) {
+		i = DEFAULT_CGROUP_DL_IDX;
+	}
+
+	return (u64) HMBIRD_BPF_DSQS_DEADLINE[i];
+}
+
+static void hmbird_change_rt_sched_prop(struct cgroup_subsys_state *css,
+						struct task_struct *p, int prio)
+{
+	if (!css || !rt_prio(prio))
+		return;
+
+	if (!(hmbird_get_sched_prop(p) & SCHED_PROP_DEADLINE_MASK)) {
+		if (!strcmp(css->cgroup->kn->name, "display"))
+			hmbird_set_sched_prop(p, SCHED_PROP_DEADLINE_LEVEL3);
+	}
+}
+
+static void cpu_cgroup_attach(struct cgroup_taskset *tset)
+{
+	cgroup_taskset_for_each(task, css, tset) {
+#ifdef CONFIG_HMBIRD_SCHED
+		hmbird_change_rt_sched_prop(css, task, task->prio);
+#endif
+		sched_move_task(task);
+	}
+}
+
+static struct cftype cpu_legacy_files[] = {
+#ifdef CONFIG_HMBIRD_SCHED
+	{
+		.name = "hmbird.deadline",
+		.read_u64 = cgroup_read_hmbird_deadline,
+		.write_u64 = cgroup_write_hmbird_deadline,
+	},
+#endif
+	{ }
+};
+EOS
+python3 "$G" "$GT" >"$GT/1.log" 2>&1 && ok "风驰加固：最小树首次执行成功（退出 0）" || { bad "风驰加固在最小树上失败（见下）"; sed -n '1,40p' "$GT/1.log"; }
+[ "$(grep -c 'HMBIRD_GUARD:ts_null' "$GT/include/linux/sched.h")" = "3" ] && ok "风驰加固：三个 top_task_prop 内联全部加了 NULL 检查" || bad "top_task_prop NULL 检查没打全"
+grep -q 'HMBIRD_GUARD:ts_null' "$GT/kernel/sched/hmbird/hmbird.c" && ok "风驰加固：is_critical_system_task 不再裸解引用" || bad "is_critical_system_task 没加固"
+grep -q 'HMBIRD_GUARD:pcp_cpu' "$GT/kernel/sched/hmbird/hmbird.c" && grep -q 'cpu >= nr_cpu_ids' "$GT/kernel/sched/hmbird/hmbird.c" && ok "风驰加固：find_idx_from_task 的 cpumask_any 结果加了判界" || bad "cpumask 越界没兜住"
+grep -q 'heartbeat_enable = 0;' "$GT/kernel/sched/hmbird/hmbird_sched_proc.c" && grep -q 'yield_opt_params.enable = 0;' "$GT/kernel/sched/hmbird/hmbird_sched_proc.c" && ok "风驰加固：心跳退调度与帧率 yield 默认关闭（跨文件也能找到）" || bad "跨文件加固没生效"
+grep -q 'int i;' "$GT/kernel/sched/core.c" && ! grep -q 'u8 i;' "$GT/kernel/sched/core.c" && grep -q 'kn->id >= NUMS_CGROUP_KINDS' "$GT/kernel/sched/core.c" && ok "风驰加固：deadline 读取不再越界（u8→int + kn->id 判界）" || bad "deadline 越界没修"
+grep -q 'css->cgroup->kn || !rt_prio' "$GT/kernel/sched/core.c" && ok "风驰加固：cgroup 挂载钩子补了 kn 校验" || bad "挂载钩子没补校验"
+cp -r "$GT" "$GT.bak"
+python3 "$G" "$GT" >"$GT/2.log" 2>&1 && ok "风驰加固：重复执行不报错" || bad "第二次执行失败"
+diff -r -x '*.log' -x '*.bak' "$GT" "$GT.bak" >/dev/null 2>&1 && ok "风驰加固：幂等（第二次跑完源码一字未变）" || bad "风驰加固不幂等，重复执行会二次插入"
+python3 "$G" "$GT" --cgroup-dl 0 >"$GT/3.log" 2>&1 && grep -q 'HMBIRD_GUARD:no_dl' "$GT/kernel/sched/core.c" && ! grep -q '"hmbird.deadline"' "$GT/kernel/sched/core.c" && ok "风驰加固：HMBIRD_CGROUP_DL=0 能摘掉 cpu.hmbird.deadline 通道" || bad "HMBIRD_CGROUP_DL=0 没摘掉 deadline 通道"
+mkdir -p "$GT/empty/kernel/sched"
+python3 "$G" "$GT/empty" >/dev/null 2>&1 && ok "风驰加固：空源码树不报错（非 Ace 机型安全跳过）" || bad "空源码树会失败"
+rm -rf "$GT" "$GT.bak"
 
 # ===== 风驰 ABI 自动对齐 =====
 AL="$ROOT/scripts/abi-align.py"
@@ -1532,6 +1773,7 @@ rm -rf "$MXT" "$MXT2"
 import sys,re
 tsv,guard=sys.argv[1],sys.argv[2]
 blk=open(guard,encoding='utf-8').read().split('case "${FILE_V}" in')[1].split('esac')[0]
+blk='\n'.join(l for l in blk.split('\n') if 'STOCK_SCHED=1' not in l)
 wl=set(re.findall(r'oneplus_[a-z0-9_]+', blk))
 for line in open(tsv,encoding='utf-8'):
     if line.startswith('#'): continue
