@@ -100,7 +100,7 @@ index 14d307b2a..fa5c59002 100644
  	unsigned int		max_freq;
  	unsigned int		min_freq;
 diff --git a/include/linux/sched.h b/include/linux/sched.h
-index f50c62282..d4409d613 100644
+index f50c62282..768afef6b 100644
 --- a/include/linux/sched.h
 +++ b/include/linux/sched.h
 @@ -73,6 +73,9 @@ struct task_delay_info;
@@ -125,16 +125,17 @@ index f50c62282..d4409d613 100644
  #define	MAX_SCHEDULE_TIMEOUT		LONG_MAX
  
  extern long schedule_timeout(long timeout);
-@@ -1554,7 +1552,7 @@ struct task_struct {
- 	union rv_task_monitor		rv[RV_PER_TASK_MONITORS];
- #endif
- 	ANDROID_KABI_USE(1, unsigned int saved_state);
--#ifdef CONFIG_SLIM_SCHED
-+#if defined(CONFIG_SLIM_SCHED) || defined(CONFIG_SCHED_CLASS_EXT)
+@@ -1557,6 +1555,9 @@ struct task_struct {
+ #ifdef CONFIG_SLIM_SCHED
  	ANDROID_KABI_USE(2, unsigned long sched_prop);
  	ANDROID_KABI_USE(3, struct sched_ext_entity *scx);
++#elif defined(CONFIG_SCHED_CLASS_EXT)
++	ANDROID_KABI_USE(2, struct sched_ext_entity *scx);
++	ANDROID_KABI_RESERVE(3);
  #else
-@@ -1939,6 +1937,92 @@ static inline int task_nice(const struct task_struct *p)
+ 	ANDROID_KABI_RESERVE(2);
+ 	ANDROID_KABI_RESERVE(3);
+@@ -1939,6 +1940,92 @@ static inline int task_nice(const struct task_struct *p)
  	return PRIO_TO_NICE((p)->static_prio);
  }
  
@@ -227,6 +228,23 @@ index f50c62282..d4409d613 100644
  #ifdef CONFIG_SLIM_SCHED
  #define SCHED_PROP_DEADLINE_MASK (0xFF) /* deadline for ext sched class */
  #define SCHED_PROP_DEADLINE_LEVEL1 (1)  /* 1ms for user-aware audio tasks */
+diff --git a/include/linux/sched/ext.h b/include/linux/sched/ext.h
+index b737a00c1..cfcff936d 100755
+--- a/include/linux/sched/ext.h
++++ b/include/linux/sched/ext.h
+@@ -634,7 +634,12 @@ struct sched_ext_entity {
+ 	/* cold fields */
+ 	struct list_head	tasks_node;
+ 	struct task_struct	*task;
++	unsigned long		sched_prop;
++	unsigned long		top_task_prop;
+ 	struct scx_sched_task_stats sts;
++	unsigned long		running_at;
++	int			gdsq_idx;
++	int			dsq_sync_ux;
+ };
+ 
+ void sched_ext_free(struct task_struct *p);
 diff --git a/include/linux/sched/hmbird.h b/include/linux/sched/hmbird.h
 new file mode 100644
 index 000000000..3c7861e37
@@ -1884,10 +1902,10 @@ index a0ed1e5ca..31b4c872a 100644
  extern void sched_dead(struct task_struct *p);
  
 diff --git a/include/trace/hooks/sched.h b/include/trace/hooks/sched.h
-index 127fecea5..0404ad869 100755
+index 127fecea5..b42dc8007 100755
 --- a/include/trace/hooks/sched.h
 +++ b/include/trace/hooks/sched.h
-@@ -478,6 +478,22 @@ DECLARE_HOOK(android_vh_task_ux_op,
+@@ -478,6 +478,44 @@ DECLARE_HOOK(android_vh_task_ux_op,
  	TP_PROTO(struct task_struct *tsk, int op, void *buf),
  	TP_ARGS(tsk, op, buf));
  
@@ -1906,6 +1924,28 @@ index 127fecea5..0404ad869 100755
 +DECLARE_HOOK(android_vh_get_util,
 +	TP_PROTO(int cpu, struct task_struct *p, u64 *util),
 +	TP_ARGS(cpu, p, util));
++
++
++
++DECLARE_HOOK(android_vh_tick_nohz_idle_stop_tick,
++	TP_PROTO(void *unused),
++	TP_ARGS(unused));
++
++DECLARE_HOOK(android_vh_scx_select_cpu_dfl,
++	TP_PROTO(struct task_struct *p, s32 *cpu),
++	TP_ARGS(p, cpu));
++
++DECLARE_HOOK(android_vh_check_preempt_curr_scx,
++	TP_PROTO(struct rq *rq, struct task_struct *p, int wake_flags, int *check_result),
++	TP_ARGS(rq, p, wake_flags, check_result));
++
++DECLARE_HOOK(android_vh_scx_cpu_exclusive,
++	TP_PROTO(int cpu, int *exclusive),
++	TP_ARGS(cpu, exclusive));
++
++DECLARE_HOOK(android_vh_scx_consume_dsq_allowed,
++	TP_PROTO(struct rq *rq, struct rq_flags *rf, int dsq_type, int *allowed),
++	TP_ARGS(rq, rf, dsq_type, allowed));
 +
  #endif /* _TRACE_HOOK_SCHED_H */
  /* This part must be outside protection */
@@ -2751,7 +2791,7 @@ index cc7906b62..b541872bf 100755
  			       struct cftype *cft)
  {
 diff --git a/kernel/sched/debug.c b/kernel/sched/debug.c
-index fc6a53b6b..4b3628870 100644
+index fc6a53b6b..2e0d4a4a0 100644
 --- a/kernel/sched/debug.c
 +++ b/kernel/sched/debug.c
 @@ -340,6 +340,9 @@ static __init int sched_init_debug(void)
@@ -2764,15 +2804,6 @@ index fc6a53b6b..4b3628870 100644
  #ifdef CONFIG_SCHED_CLASS_EXT
  	debugfs_create_file("ext", 0444, debugfs_sched, NULL, &sched_ext_fops);
  #endif
-@@ -958,7 +961,7 @@ void proc_sched_show_task(struct task_struct *p, struct pid_namespace *ns,
- 	SEQ_printf(m,
- 		"---------------------------------------------------------"
- 		"----------\n");
--#ifdef CONFIG_SLIM_SCHED
-+#if defined(CONFIG_SLIM_SCHED) || defined(CONFIG_SCHED_CLASS_EXT)
- 	SEQ_printf(m, "p->sched_prop:0x%lx\n", p->sched_prop);
- #endif
- 
 @@ -1055,6 +1058,11 @@ void proc_sched_show_task(struct task_struct *p, struct pid_namespace *ns,
  		P(dl.runtime);
  		P(dl.deadline);
@@ -2786,7 +2817,7 @@ index fc6a53b6b..4b3628870 100644
  	__PS("ext.enabled", p->sched_class == &ext_sched_class);
  #endif
 diff --git a/kernel/sched/ext.c b/kernel/sched/ext.c
-index 0ceb32288..b3054f553 100755
+index 0ceb32288..211949df0 100755
 --- a/kernel/sched/ext.c
 +++ b/kernel/sched/ext.c
 @@ -1,4 +1,31 @@
@@ -2821,15 +2852,17 @@ index 0ceb32288..b3054f553 100755
  /*
   * BPF extensible scheduler class: Documentation/scheduler/sched-ext.rst
   *
-@@ -79,6 +106,7 @@ static LIST_HEAD(scx_tasks);
+@@ -79,6 +106,9 @@ static LIST_HEAD(scx_tasks);
  static struct kthread_worker *scx_ops_helper;
  static DEFINE_MUTEX(scx_ops_enable_mutex);
  DEFINE_STATIC_KEY_FALSE(__scx_ops_enabled);
 +EXPORT_SYMBOL_GPL(__scx_ops_enabled);
++int ext_module_loaded;
++EXPORT_SYMBOL_GPL(ext_module_loaded);
  DEFINE_STATIC_PERCPU_RWSEM(scx_fork_rwsem);
  static atomic_t scx_ops_enable_state_var = ATOMIC_INIT(SCX_OPS_DISABLED);
  static bool scx_switch_all_req;
-@@ -93,6 +121,10 @@ static DEFINE_STATIC_KEY_FALSE(scx_ops_enq_exiting);
+@@ -93,6 +123,10 @@ static DEFINE_STATIC_KEY_FALSE(scx_ops_enq_exiting);
  DEFINE_STATIC_KEY_FALSE(scx_ops_cpu_preempt);
  static DEFINE_STATIC_KEY_FALSE(scx_builtin_idle_enabled);
  
@@ -2840,7 +2873,7 @@ index 0ceb32288..b3054f553 100755
  struct static_key_false scx_has_op[SCX_NR_ONLINE_OPS] =
  	{ [0 ... SCX_NR_ONLINE_OPS-1] = STATIC_KEY_FALSE_INIT };
  
-@@ -463,6 +495,11 @@ static enum scx_ops_enable_state scx_ops_enable_state(void)
+@@ -463,6 +497,11 @@ static enum scx_ops_enable_state scx_ops_enable_state(void)
  	return atomic_read(&scx_ops_enable_state_var);
  }
  
@@ -2852,7 +2885,20 @@ index 0ceb32288..b3054f553 100755
  static enum scx_ops_enable_state
  scx_ops_set_enable_state(enum scx_ops_enable_state to)
  {
-@@ -2524,6 +2561,19 @@ bool task_on_scx(struct task_struct *p)
+@@ -2297,7 +2336,11 @@ void scx_pre_fork(struct task_struct *p)
+ 	p->scx->runnable_at = INITIAL_JIFFIES;
+ 	p->scx->slice = SCX_SLICE_DFL;
+ 	p->scx->task = p;
+-	p->sched_prop = 0;
++	p->scx->sched_prop = 0;
++	p->scx->top_task_prop = 0;
++	p->scx->running_at = 0;
++	p->scx->gdsq_idx = 0;
++	p->scx->dsq_sync_ux = 0;
+ 
+ 	/*
+ 	 * BPF scheduler enable/disable paths want to be able to iterate and
+@@ -2524,6 +2567,19 @@ bool task_on_scx(struct task_struct *p)
  	return p->policy == SCHED_EXT;
  }
  
@@ -2872,7 +2918,7 @@ index 0ceb32288..b3054f553 100755
  static void scx_ops_fallback_enqueue(struct task_struct *p, u64 enq_flags)
  {
  	if (enq_flags & SCX_ENQ_LAST)
-@@ -2685,6 +2735,7 @@ static void scx_ops_disable_workfn(struct kthread_work *work)
+@@ -2685,6 +2741,7 @@ static void scx_ops_disable_workfn(struct kthread_work *work)
  
  	/* no task is on scx, turn off all the switches and flush in-progress calls */
  	static_branch_disable_cpuslocked(&__scx_ops_enabled);
@@ -2880,7 +2926,7 @@ index 0ceb32288..b3054f553 100755
  	for (i = 0; i < SCX_NR_ONLINE_OPS; i++)
  		static_branch_disable_cpuslocked(&scx_has_op[i]);
  	static_branch_disable_cpuslocked(&scx_ops_enq_last);
-@@ -2814,6 +2865,13 @@ static int scx_ops_enable(struct sched_ext_ops *ops)
+@@ -2814,6 +2871,13 @@ static int scx_ops_enable(struct sched_ext_ops *ops)
  		goto err_unlock;
  	}
  
@@ -2894,7 +2940,7 @@ index 0ceb32288..b3054f553 100755
  	//slim_walt_enable(true);
  
  	/*
-@@ -2909,6 +2967,7 @@ static int scx_ops_enable(struct sched_ext_ops *ops)
+@@ -2909,6 +2973,7 @@ static int scx_ops_enable(struct sched_ext_ops *ops)
  		goto err_disable_unlock;
  
  	static_branch_enable_cpuslocked(&__scx_ops_enabled);
@@ -2902,7 +2948,7 @@ index 0ceb32288..b3054f553 100755
  
  	/*
  	 * Enable ops for every task. Fork is excluded by scx_fork_rwsem
-@@ -3285,6 +3344,7 @@ void __init init_sched_ext_class(void)
+@@ -3285,6 +3350,7 @@ void __init init_sched_ext_class(void)
  	WRITE_ONCE(v, SCX_WAKE_EXEC | SCX_ENQ_WAKEUP | SCX_DEQ_SLEEP |
  		   SCX_TG_ONLINE | SCX_KICK_PREEMPT);
  
@@ -3323,10 +3369,10 @@ index 000000000..5647fdf06
 +#endif /*_EXT_H_*/
 diff --git a/kernel/sched/hmbird/hmbird.c b/kernel/sched/hmbird/hmbird.c
 new file mode 100644
-index 000000000..d6b826ba2
+index 000000000..8a0f49b65
 --- /dev/null
 +++ b/kernel/sched/hmbird/hmbird.c
-@@ -0,0 +1,4324 @@
+@@ -0,0 +1,4325 @@
 +// SPDX-License-Identifier: GPL-2.0
 +
 +/*
@@ -3599,13 +3645,14 @@ index 000000000..d6b826ba2
 +	u64 pcp_enql_cnt[NR_CPUS];
 +} stats_data;
 +
-+static struct {
++struct {
 +	cpumask_var_t ex_free;
 +	cpumask_var_t exclusive;
 +	cpumask_var_t partial;
 +	cpumask_var_t big;
 +	cpumask_var_t little;
 +} iso_masks __read_mostly;
++EXPORT_SYMBOL_GPL(iso_masks);
 +
 +/*
 + * Need more synchronization for these two variables?
@@ -9502,10 +9549,10 @@ index 25c4beda2..3aef5c7ce 100644
  
  #endif /* _KERNEL_SCHED_SCHED_H */
 diff --git a/kernel/sched/vendor_hooks.c b/kernel/sched/vendor_hooks.c
-index f74c34a62..6e3c578fe 100755
+index f74c34a62..d8aa5a915 100755
 --- a/kernel/sched/vendor_hooks.c
 +++ b/kernel/sched/vendor_hooks.c
-@@ -120,3 +120,7 @@ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_prio_inheritance);
+@@ -120,3 +120,13 @@ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_prio_inheritance);
  EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_prio_restore);
  EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_set_task_comm);
  EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_task_ux_op);
@@ -9513,6 +9560,12 @@ index f74c34a62..6e3c578fe 100755
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_hmbird_init_task);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_hmbird_update_load_enable);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_get_util);
++
++EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_tick_nohz_idle_stop_tick);
++EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_scx_select_cpu_dfl);
++EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_check_preempt_curr_scx);
++EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_scx_cpu_exclusive);
++EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_scx_consume_dsq_allowed);
 diff --git a/kernel/time/tick-sched.c b/kernel/time/tick-sched.c
 index 509288213..6e4a5dd9c 100644
 --- a/kernel/time/tick-sched.c
