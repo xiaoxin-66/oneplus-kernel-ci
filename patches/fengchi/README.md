@@ -1,12 +1,23 @@
 # 风驰（HMBIRD）移植补丁目录
 
-> **本目录默认不生效**：`HMBIRD_ENABLE=0`（仓库变量，默认值）时整步 `Apply SCHED_HMBIRD` 会被跳过，
-> 风驰改由原厂 `oplus_bsp_sched_ext.ko` 提供（符号壳由 `scripts/hmbird-compat.py` 补）。
-> 只有把 `HMBIRD_ENABLE` 设成 `1`（即 `HMBIRD_ENABLE=1`）并勾选 `SCHED_HMBIRD`，下面的补丁才会真正打进去。
+> **本目录默认生效**：`HMBIRD_ENABLE=1`（仓库变量，默认值）且勾选 `SCHED_HMBIRD` 时，
+> `Apply SCHED_HMBIRD` 会打这里的补丁，内核自带风驰（ci41 实测可开机、有 scx）。
+> 想改回「风驰交给原厂 `oplus_bsp_sched_ext.ko`」就把 `HMBIRD_ENABLE` 设成 `0`，
+> 此时整步被跳过，符号壳由 `scripts/hmbird-compat.py` 补（该兼容层只在 `HMBIRD_ENABLE!=1` 时执行）。
 
-当前 `oneplus_ace5_b.patch` 是 ci34 版（270115 字节，md5 `fd1c03a85b111f6309fe42856a0fd39a`），
-已按 Ace 5 的 6.1 厂商签名把 `set_cpus_allowed_common(p, new_mask, flags)` 改好；
-旧版（623703 字节，md5 `d3ae…`）用的是 6.6 的 `affinity_context` 写法，编不过。
+当前 `oneplus_ace5_b.patch` 是 **ci41 实机可开机那一份**（271742 字节，md5 `0730d7212723e1a2b93102d491743db1`，44 个文件）。
+
+和之前 270115 字节的 ci34 版相比，它多改了 `include/linux/sched/ext.h`，这一处是能不能开机的关键：
+
+| 项 | ci34 版（43 文件） | ci41 版（44 文件） |
+|---|---|---|
+| `sched_prop` 放哪 | `task_struct` 里，靠 `#if defined(CONFIG_SLIM_SCHED) \|\| defined(CONFIG_SCHED_CLASS_EXT)` 抢 KABI slot 2 | 挪进 `struct sched_ext_entity`（`ext.h`），`task_struct` 在 `SCHED_CLASS_EXT` 下只用 slot 2 放 `scx`、slot 3 改 `RESERVE` |
+| 对 SLIM_SCHED 的依赖 | 必须同时开 SLIM 才能编过 | 补丁顺手删掉 `CONFIG SLIM_SCHED` 选项，不再依赖它 |
+| 原厂模块符号 | 未导出 `iso_masks` | `iso_masks`、`ext_module_loaded` 都 `EXPORT_SYMBOL_GPL` |
+| 运行期引用 | `p->sched_prop` | `p->scx->sched_prop` / `top_task_prop` / `running_at` / `gdsq_idx` / `dsq_sync_ux` |
+
+已在真实源码（`OnePlusOSS/android_kernel_common_oneplus_sm8650` 分支 `oneplus/sm8650_b_16.0.0_ace_5`）上核对：
+`patch -p1 -F 0` 44/44 文件全部通过，**零模糊、零 reject**。
 
 上游 SCHED_PATCH 只提供 `mt6991` / `sm8735` / `sm8750` 三条 CPU 分支，
 一加 Ace 5（非 Pro，sm8650）没有对应补丁，走「移植」路径。
