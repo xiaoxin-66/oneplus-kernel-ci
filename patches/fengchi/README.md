@@ -1,6 +1,12 @@
 # 风驰（HMBIRD）移植补丁目录
 
-> **本目录默认生效**：`HMBIRD_ENABLE=1`（仓库变量，默认值）且勾选 `SCHED_HMBIRD` 时，
+> **2026-12-25 起本目录不再默认生效**：Ace 5（`oneplus_ace5_b` / `oneplus_ace5`）在前置检查里被判成
+> `STOCK_SCHED=1`，`SUP_HMBIRD=0`、`SCHED_MODE=stock`，勾不勾 `SCHED_HMBIRD` 都不会打这里的补丁，
+> 也不再校验补丁文件是否存在。风驰改回由原厂 `oplus_bsp_sched_ext.ko` 提供
+> （符号壳 `VENDOR_EXT_ABI=1` + 定向改 4 个 `__kcrctab`，见 `tools/patch_crc_targeted.py`）。
+> 补丁文件与下面所有记录仍然保留，要走回内核内置只需把守卫里的 `STOCK_SCHED=1` 那行删掉（恢复 `PORT_FILE=1`）。
+>
+> 历史说明（`HMBIRD_ENABLE=1` 时代）：`HMBIRD_ENABLE=1`（仓库变量，默认值）且勾选 `SCHED_HMBIRD` 时，
 > `Apply SCHED_HMBIRD` 会打这里的补丁，内核自带风驰（ci41 实测可开机、有 scx）。
 > 想改回「风驰交给原厂 `oplus_bsp_sched_ext.ko`」就把 `HMBIRD_ENABLE` 设成 `0`，
 > 此时整步被跳过，符号壳由 `scripts/hmbird-compat.py` 补（该兼容层只在 `HMBIRD_ENABLE!=1` 时执行）。
@@ -34,6 +40,34 @@
    这时把 reject 内容按 Ace 5 源码改好、导出成本目录的 `oneplus_ace5_b.patch` 再跑即可。
 
 命名规则：`fengchi_<FILE>.patch`，`FILE` 就是表单里选的机型值（`_bak` 会被去掉）。
+
+## 进游戏就关机重启（Ace 5，2026-12-25）
+
+补丁本身能开机，但**一进游戏就关机重启**。原因不在「开机路径」，而在「只有游戏里才走」的那几条：
+
+风驰在待机时几乎不活跃——`scx_enable`、`yield_opt_params.enable`、`partial`/`isolate` 默认全是 0，
+全部靠用户态在游戏启动时写 `/proc/hmbird_sched/*` 与 `cpu.hmbird.deadline` 打开。
+所以崩点集中在用户态把风驰拉起来之后的热路径：
+
+| 函数 | 缺陷 | 现象 |
+|---|---|---|
+| `task_is_top_task` / `get_top_task_prop` / `reset_top_task_prop`（`include/linux/sched.h` 内联） | `get_hmbird_ts(p)` = `p->android_oem_data1[1]`，未初始化/已释放时是 `NULL`，直接解引用 | tick / 抢占路径 page fault |
+| `is_critical_system_task`（`hmbird.c`） | 同上，且它每个 tick 都被 `check_preempt_curr_hmbird` 调 | 同上 |
+| `find_idx_from_task`（`hmbird.c`）绑核分支 | `cpumask_any()` 空掩码返回 `nr_cpu_ids`，这里直接 `return` 绕过 `done:` 的 idx 兜底 | 拿 `cpu` 当 `per_cpu(pcp_ldsq, cpu)` 下标 → 越界写 |
+| `hmbird_change_rt_sched_prop`（`core.c` 的 `cpu_cgroup_attach`） | 只判 `!css`，没判 `css->cgroup->kn` | 游戏切 cgroup 时 `strcmp(NULL)` |
+| `cgroup_read_hmbird_deadline`（`core.c`） | `u8 i` + `i < 0` 死代码 + 不校验 `kn->id` 就索引 `cgroup_ids_table` | 读 `cpu.hmbird.deadline` 越界 |
+
+修法不是改这份补丁文件（它要和 ci41 那份保持可开机基线一致），而是构建期就地加固：
+`tools/hmbird-guard.py <内核源码根>`，由 `Harden HMBIRD` 步骤在 `Apply SCHED_HMBIRD` 之后调用，
+幂等（改过的函数带 `/* HMBIRD_GUARD:<id> */` 标记），任何一条关键规则没打上就 `exit 3`，不产出半加固内核。
+
+`--game-safe 1`（默认，对应 `HMBIRD_GAME_SAFE=1`）另外关掉三条只在游戏里打开的机制：
+
+- 心跳超时自动退出（`hb_timer` → `HMBIRD_FATAL_INFO_FN` → 异步关调度，游戏里用户态心跳一断就等于自废调度）
+- `check_rq_for_timeouts` 里的 `|| watchdog_enable`（这个开关一开，所有任务都被判成卡死）
+- 帧率感知 yield（`yield_opt`，游戏切帧率时和 deadline 抢占互相打）
+
+`--cgroup-dl 0`（对应 `HMBIRD_CGROUP_DL=0`）连 cftype 和挂载钩子一起摘掉，只保留风驰调度本体，用来做二分。
 
 ## 修正记录
 
