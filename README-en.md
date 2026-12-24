@@ -49,6 +49,9 @@ No local toolchain needed. Pick a device on the GitHub Actions page, press Run, 
 | `NOMOUNT` | boolean | off | NoMount metamodule |
 | `UNICODE_BYPASS` | boolean | off | Unicode invisible code point bypass fix (6.1+ / 6.1- chosen automatically) |
 | `SCHED_HMBIRD` | boolean | off | Fengchi (HMBIRD) driver 1.0 |
+| `VENDOR_ABI_BYPASS` | repo var | `1` | Bypass vendor-module `__versions` CRC (`check_version()` returns 0); without it every prebuilt vendor module is refused |
+| `VENDOR_EXT_ABI` | repo var | `1` | Add the kernel-side ABI shell the stock `oplus_bsp_sched_ext.ko` asks for (data objects + 12 vendor hooks) |
+| `VENDOR_EXT_MODULE` | repo var | `keep` | `remove` deletes the stock sched_ext module after flashing (only for the in-kernel Fengchi path) |
 | `DROID_SPACES` | boolean | off | DroidSpaces lightweight container support |
 | `RE_KERNEL` | boolean | off | Re-Kernel |
 | `ZRAM` | string | `0/lz4kd/8589934592` | `enable/algorithm/size`; `1/lz4kd/8589934592` = on, lz4kd, 8 GB |
@@ -86,6 +89,13 @@ Text shown in the flash UI (rebranded, interaction logic unchanged):
 **ZRAM module zip** — `<repo>_ZRAM_<Device Name>_HuiMiao_<kernel version>`, only produced when `ZRAM` starts with `1`. Flash it after the main zip.
 
 **Hot-switch module** — `<repo>_SWITCH_<Device Name>_HuiMiao_<version><suffix>`, produced when `HOT_SWITCH=on`. Flash our AK3 zip once first (that handles AVB), then install this module, open the module page in your manager and tap **Action**: it dumps the current `boot`, swaps in the bundled `kernel` with `magiskboot`, repacks, size-checks and writes it back to the active slot. The first run backs the original up to `/data/local/tmp/hui_hot_switch/boot-orig.img`; any failure aborts before writing. Only works when the kernel lives in `boot` — if no `kernel` is found after unpacking, it exits without writing.
+
+**Fengchi (HMBIRD) — default: keep the stock module.** On Ace 5 the Fengchi scheduler ships as a loadable
+module (`oplus_bsp_sched_ext.ko`, built from `vendor/oplus/kernel/cpu/sched_ext/hmbird/`), not as kernel code.
+With `VENDOR_EXT_ABI=1` (default) the build adds the exported objects and vendor hooks that module asks for, and
+`VENDOR_ABI_BYPASS=1` (default) disables the module CRC check. `HMBIRD_ENABLE=0` (default) skips the Fengchi port
+patch entirely, so the kernel stays close to stock and the stock module does the scheduling.
+Set `HMBIRD_ENABLE=1` plus `SCHED_HMBIRD` to build Fengchi into the kernel instead (the port-patch path below).
 
 **AEC5 Fengchi** — `pro` requires `oneplus_ace5_pro_b` and applies the upstream `sm8750` patch; `ace5` requires `oneplus_ace5_b` and ports the Pro patch (repo-local `patches/fengchi/oneplus_ace5_b.patch` wins, otherwise fuzz-port; any `.rej` aborts the build). With `AEC5_FENGCHI=on`, `FILE` must be `oneplus_ace5_pro_b` (otherwise the run stops with exit 31), the Fengchi driver patch is always applied, and artifacts get `_FENGCHI` / `_AEC5Fengchi`.
 
