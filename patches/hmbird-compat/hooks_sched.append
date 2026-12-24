@@ -1,0 +1,52 @@
+
+/* ===== HuiMiao-compat: 原厂 sched_ext / hmbird 模块要挂的厂商钩子 =====
+ * 这些钩子在本内核里没有任何触发点（业务逻辑在原厂 oplus_bsp_sched_ext.ko 内），
+ * 声明并导出只是为了让模块能 register_trace_xxx() 成功，不改变调度行为。
+ */
+DECLARE_HOOK(android_vh_hmbird_init_task,
+	TP_PROTO(struct task_struct *p),
+	TP_ARGS(p));
+
+DECLARE_HOOK(android_vh_hmbird_update_load,
+	TP_PROTO(struct task_struct *p, struct rq *rq, int event, u64 wallclock),
+	TP_ARGS(p, rq, event, wallclock));
+
+DECLARE_HOOK(android_vh_hmbird_update_load_enable,
+	TP_PROTO(bool enable),
+	TP_ARGS(enable));
+
+DECLARE_HOOK(android_vh_tick_nohz_idle_stop_tick,
+	TP_PROTO(struct task_struct *tsk),
+	TP_ARGS(tsk));
+
+DECLARE_HOOK(android_vh_get_util,
+	TP_PROTO(int cpu, struct task_struct *p, u64 *util),
+	TP_ARGS(cpu, p, util));
+
+DECLARE_HOOK(android_vh_check_preempt_curr_scx,
+	TP_PROTO(struct task_struct *p, struct task_struct *curr, int wake_flags, int *preempt),
+	TP_ARGS(p, curr, wake_flags, preempt));
+
+DECLARE_HOOK(android_vh_scx_consume_dsq_allowed,
+	TP_PROTO(struct task_struct *p, u64 dsq_id, bool *allowed),
+	TP_ARGS(p, dsq_id, allowed));
+
+DECLARE_HOOK(android_vh_scx_cpu_exclusive,
+	TP_PROTO(int cpu, bool *exclusive),
+	TP_ARGS(cpu, exclusive));
+
+DECLARE_HOOK(android_vh_scx_select_cpu_dfl,
+	TP_PROTO(struct task_struct *p, s32 *cpu, bool *found),
+	TP_ARGS(p, cpu, found));
+
+DECLARE_HOOK(android_vh_scx_update_task_scale_time,
+	TP_PROTO(struct task_struct *p, u64 delta),
+	TP_ARGS(p, delta));
+
+DECLARE_HOOK(android_vh_task_fits_cpu_scx,
+	TP_PROTO(struct task_struct *p, int cpu, bool *fits),
+	TP_ARGS(p, cpu, fits));
+
+DECLARE_HOOK(android_vh_scx_sched_lpm_disallowed_time,
+	TP_PROTO(int cpu, u64 *time),
+	TP_ARGS(cpu, time));
