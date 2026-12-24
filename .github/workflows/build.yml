@@ -239,9 +239,9 @@ jobs:
       UP_SRC_ACTIONBUILD: "${{ secrets.UP_SRC_ACTIONBUILD || 'Numbersf/Action-Build' }}"        # 复刻源：scripts / patches / defconfig_utils
       UP_SRC_AK3: "${{ secrets.UP_SRC_AK3 || 'Numbersf/AnyKernel3' }}"                  # 刷机模板（含 magiskboot、SUSFS 模块安装逻辑）
       UP_SRC_SCHED: "${{ secrets.UP_SRC_SCHED || 'Numbersf/SCHED_PATCH' }}"               # 风驰补丁（mt6991 / sm8735 / sm8750）
-      HMBIRD_ENABLE: "${{ vars.HMBIRD_ENABLE || '1' }}"                                    # 0=对照构建（补丁保留，不启用 hmbird）
-      VENDOR_ABI_BYPASS: "0"                                                               # ci38 对照构建：强制关闭厂商模块 __versions CRC 绕过
-      VENDOR_EXT_MODULE: "${{ vars.VENDOR_EXT_MODULE || 'keep' }}"                         # keep/remove：内核内置风驰时，remove 会在刷入后删掉原厂 oplus_bsp_sched_ext.ko
+      HMBIRD_ENABLE: "1"                                                                    # 第二组对照：内置风驰保持开
+      VENDOR_ABI_BYPASS: "1"                                                               # 第二组对照：恢复全局 CRC 绕过
+      VENDOR_EXT_MODULE: "remove"                                                          # 第二组对照：刷入时删除原厂 oplus_bsp_sched_ext.ko
       UP_SRC_LZ4: "${{ secrets.UP_SRC_LZ4 || 'Numbersf/lz4_oplus' }}"                   # LZ4 升级脚本
       KVER_PATCH: "1"   # 安装时按原机内核改写版本串（0=只提示不改写）
       KVER_STRICT: "0"  # 版本串长度不同时：0=告警继续刷（实测能开机），1=中止
