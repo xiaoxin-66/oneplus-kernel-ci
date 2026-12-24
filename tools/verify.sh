@@ -1170,7 +1170,7 @@ echo '{}' > "$MXT2/repo/devices.json"
 MXRC2=$?
 grep -q '工作区恢复失败' "$W/mx2.out" && [ "$MXRC2" != "0" ] && ok "扩卷步骤：关键目录没恢复时直接报错退出（不会带着空工作区进编译）" || bad "扩卷恢复失败时没有硬报错（rc=$MXRC2）"
 # ===== 厂商模块 ABI 兼容层（CRC 放行 / 原厂 sched_ext 模块可选移除）=====
-grep -q 'VENDOR_ABI_BYPASS:' "$WF" && grep -q "vars.VENDOR_ABI_BYPASS || '1'" "$WF" && ok "兼容层：VENDOR_ABI_BYPASS 开关存在且默认开启（1）" || bad "缺少 VENDOR_ABI_BYPASS 开关"
+grep -q 'VENDOR_ABI_BYPASS:' "$WF" && grep -q "vars.VENDOR_ABI_BYPASS || '0'" "$WF" && ok "兼容层：VENDOR_ABI_BYPASS 开关存在且默认关闭（0，ci38 可开机基线）" || bad "缺少 VENDOR_ABI_BYPASS 开关"
 grep -q 'name: Vendor Module ABI Bypass' "$WF" && grep -q 'HuiMiao-abi-bypass' "$WF" && ok "兼容层：CRC 放行步骤存在，带 HuiMiao-abi-bypass 标记" || bad "缺少 CRC 放行步骤"
 grep -q 'end = s.find("\\n}\\n", m.end())' "$WF" && grep -q '整函数替换成恒返回 0 的实现' "$WF" && ok "兼容层：check_version 按整函数替换（不在函数体前插 return，避免 -Werror 下 unreachable/unused 告警）" || bad "CRC 放行仍用插 return 的写法（会有编译告警风险）"
 grep -q 'HuiMiao-abi-bypass" in s' "$WF" && ok "兼容层：CRC 放行脚本幂等（重复执行不会二次改写）" || bad "CRC 放行脚本没有幂等判断"
