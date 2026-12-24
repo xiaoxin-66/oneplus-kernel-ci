@@ -22,14 +22,14 @@
 
 ## 二、参数说明
 
-`Run workflow` 表单共 25 个输入（已到 GitHub 硬上限），全部有默认值，熟悉后按需改。
+`Run workflow` 表单共 24 个输入（手填机型的 `DEVICES` 已删除，机型只从 issue 勾选来），全部有默认值，熟悉后按需改。
 
 ### 机型与版本标识
 
 | 参数 | 类型 | 默认 | 说明 |
 |---|---|---|---|
-| `DEVICES` | 文本 | 空 | **多选机型**：逗号或空格分隔，一次填几台就编几台，例如 `ace5_b, 13t pad_4`。支持简写（`13t` → `oneplus_13t_b`、`6t` → `oneplus_ace_6t`），前缀命中多台（如 `ace5`）会报错并列出候选，重复项自动去重。留空 = 只编 `FILE` 那一台 |
-| `FILE` | 下拉 | `oneplus_15` | 单机型配置，57 个选项覆盖一加手机与平板常用机型（含 `_b` / `_v` / `_u` / `_t` / `_s` 变体）（Nord / Ace / 数字旗舰 / Pad）。填了 `DEVICES` 时以 `DEVICES` 为准 |
+| ~~`DEVICES`~~ | — | — | **已删除**。机型不再在表单里手打，只能从 issue 模板勾选（`repository_dispatch` 投递）；表单里想单台编就用 `FILE` |
+| `FILE` | 下拉 | `oneplus_15` | 单机型配置，57 个选项覆盖一加手机与平板常用机型（含 `_b` / `_v` / `_u` / `_t` / `_s` 变体）（Nord / Ace / 数字旗舰 / Pad）。勾选式入口（issue）送来的机型优先；只选 `FILE` 就只编这一台 |
 | `SUFFIX` | 文本 | 空 | 自定义内核后缀。留空自动生成随机伪官方后缀，填 `-1` 关闭后缀 |
 | `RESUBLEVEL` | 文本 | 空 | 自定义内核 SUBLEVEL 等级欺骗 |
 | `BUILD_TIME` | 文本 | `Wed Jul 15 11:18:49 UTC 2026` | 自定义构建时间。填 `F` 使用当前 UTC 时间，填 `-1` 关闭 |
@@ -206,7 +206,7 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 
 ## 五、注意事项
 
-**表单最多 25 个输入。** GitHub 对 `workflow_dispatch` 的输入数量有硬上限 25，超过整个工作流会判为无效、连 job 都不会启动。现在已经用满 25 个（含 `HOT_SWITCH`、`SU_MANAGER`），再加任何输入都会让整个工作流失效，新功能只能合并进现有参数。
+**表单最多 25 个输入。** GitHub 对 `workflow_dispatch` 的输入数量有硬上限 25，超过整个工作流会判为无效、连 job 都不会启动。现在用了 24 个（含 `HOT_SWITCH`、`SU_MANAGER`，删掉 `DEVICES` 后空出一格），再加输入要留意别到 25，超了整个工作流会失效、新功能只能合并进现有参数。
 
 **Actions 权限要开写。** 仓库 `Settings → Actions → General → Workflow permissions` 选 **Read and write**，否则产物上传和发版会失败。
 
@@ -458,7 +458,14 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 - **热切换模块写 boot**：这一步在系统运行时做，是唯一可能被 SELinux 拦的地方（`avc: denied { write }`）。`action.sh` 现在会先打印 `getenforce` 结果和分区上下文，写失败时明确提示：换 Magisk 管理器执行，或临时 `setenforce 0` → 执行 → 立刻 `setenforce 1`。
 - **构建期自检**：改完刷入文案后会对 `anykernel.sh` 跑一次 `bash -n`，引号类/上下文类的改写错误会在构建阶段就报出来（`exit 30`），不会等到刷机才发现。
 
-## 八、风驰内核（默认内核内置，ci41 实测可开机）
+## 八、风驰内核（Ace 5 走原厂模块；其它机型默认内核内置）
+
+> **2026-12-25 变更：Ace 5（`oneplus_ace5_b` / `oneplus_ace5`）不再打风驰补丁，风驰交回原厂 `oplus_bsp_sched_ext.ko`。**
+> 原因：内置风驰在 Ace 5 上一进游戏就关机重启（热路径裸指针 / cpumask 越界，见下面「进游戏就关机重启」一节）。
+> 现在 Ace 5 在前置检查里直接判 `STOCK_SCHED=1` → `SUP_HMBIRD=0`、`SCHED_MODE=stock`，
+> 勾不勾 `SCHED_HMBIRD` 都会被跳过，`patches/fengchi/oneplus_ace5_b.patch` 也不再被读取（连"补丁在不在"都不校验，不会再 `exit 13`）。
+> 原厂模块靠 `VENDOR_EXT_ABI=1`（补符号壳）+ `Patch Vendor Module CRC Slots`（定向改 4 个 `__kcrctab`）加载；
+> 兼容层现在是**按取证门控**（`HMBIRD_APPLIED != 1` 就补壳），不再是只看 `HMBIRD_ENABLE`。
 
 风驰（HMBIRD）在 Ace 5 出厂固件里其实是**模块** `oplus_bsp_sched_ext.ko`（调试信息里留着 `../vendor/oplus/kernel/cpu/sched_ext/hmbird/hmbird_misc.c`），
 但把它当模块用这条路在自编译内核上很难走通：它的 `__versions` 里有 127 条 CRC，自编译内核的 genksyms 结果对不上就整批拒载。
@@ -470,6 +477,10 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 | `HMBIRD_ENABLE` | `1` | `1` = 打风驰移植补丁，内核自带风驰；`0` = 完全不打补丁（改由原厂模块提供，需要下面的兼容层） |
 | `VENDOR_ABI_BYPASS` | `0` | 全局放行 `kernel/module/version.c` 的 `check_version()`。**默认关**：ci38 实测开启后 5 秒黑屏（因为连 ABI 真不匹配的厂商模块也放行了） |
 | `VENDOR_EXT_ABI` | `1` | 给原厂模块补符号壳（`hmbird_dir`、`ext_module_loaded`、`scx_sched_rq_stats`、`__scx_ops_enabled`、`non_ext_task`、`task_is_scx`、`scx_get_md_info` + 12 条厂商钩子）。仅在 `HMBIRD_ENABLE=0` 时启用 |
+| `MSM_SCHED_PROP` | `0` | **默认已关**。`1` = 打补丁时保留 `msm_drv.c` 里给 DRM 事件线程打的 `SCHED_PROP_DEADLINE_LEVEL3`。这一行历史上导致过 5 秒黑屏，游戏高刷场景也会把显示提交线程压进风驰 deadline 队列 |
+| `HMBIRD_GUARD` | `1` | 打完补丁后跑 `tools/hmbird-guard.py` 加固热路径：`get_hmbird_ts()` 裸指针 NULL 解引用、`find_idx_from_task()` 的 `cpumask_any()` 越界、cgroup 挂载钩子缺 `kn` 校验、`cpu.hmbird.deadline` 越界读。改不上就停在构建里，绝不产出半加固内核 |
+| `HMBIRD_GAME_SAFE` | `1` | 关掉只在游戏里才会被打开的三条附加机制：心跳超时异步退调度、`watchdog_enable` 一开等于全任务判卡死、帧率感知 yield |
+| `HMBIRD_CGROUP_DL` | `1` | 设 `0` 会连 `cpu.hmbird.deadline` 这个用户态可写通道一起摘掉（游戏框架写的就是这里），只保留风驰的调度本体 |
 | `VENDOR_EXT_MODULE` | `remove` | 刷入后删掉原厂 `oplus_bsp_sched_ext.ko`，避免和内置风驰抢活。守卫条件：`Detect In-Kernel HMBIRD` 实检源码里有 hmbird 且 `CONFIG_HMBIRD_SCHED=y`（机型不支持、`HMBIRD_ENABLE=0`、配置没启用时一律不删，否则会把唯一的调度来源删掉） |
 
 三条关键修复（都是实测踩出来的）：
@@ -480,6 +491,29 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 2. **KPM 改 kptools 直打**：旧写法跑 `patch_linux`，它内嵌的 `kpimg` 是空的（version 0 / 0x10 字节），会把内核入口分支指到文件外 → **卡第一屏**。现在改成
    `kptools-linux -p -s 123 -i ./Image -k ./kpimg -o ./oImage`，并给 Image 查找补了 `common/out/`、`out/` 候选路径。
 3. **兼容层不再和内置风驰叠加**：`VENDOR_EXT_ABI` 步骤加了 `HMBIRD_ENABLE != '1'` 条件，否则补丁里的同名定义会和符号壳重复定义、编译直接挂。
+
+### 进游戏就关机重启（Ace 5）怎么修
+
+症状：开机正常、待机正常，**一进游戏就关机重启**。原因是风驰在待机时基本不活跃
+（`scx_enable`、`yield_opt`、`partial`/`isolate` 默认都是 0，全靠用户态在游戏启动时写 `/proc/hmbird_sched/*` 打开），
+所以崩的都是「只有游戏里才走」的路径。已定位并修掉的四处：
+
+| 位置 | 问题 | 后果 |
+|---|---|---|
+| `get_top_task_prop()` / `task_is_top_task()` / `reset_top_task_prop()` / `is_critical_system_task()` | `get_hmbird_ts(p)` 取的是 `p->android_oem_data1[1]` 裸指针，初始化前/释放后是 `NULL`，四处都在 rq 锁内直接解引用 | page fault → oops → 重启 |
+| `find_idx_from_task()` 绑核分支 | `cpumask_any(p->cpus_ptr)` 掩码为空时返回 `nr_cpu_ids`，函数直接 `return`，绕过末尾 `idx` 兜底 | 调用方拿它索引 `per_cpu(pcp_ldsq, cpu)`，越界写 per-cpu 区 |
+| `hmbird_change_rt_sched_prop()`（`cpu_cgroup_attach` 里） | 游戏切 cgroup 时给 RT 线程改调度属性，只判了 `css`，没判 `css->cgroup->kn` | `strcmp(NULL, ...)` 崩在挂载路径上 |
+| `cgroup_read_hmbird_deadline()` | 用 `u8` 存索引（`i < 0` 恒不成立），且不校验 `kn->id` 就当 `cgroup_ids_table` 下标 | 游戏框架读 `cpu.hmbird.deadline` 时越界读 |
+
+加固由 `tools/hmbird-guard.py` 在打补丁之后就地改源码完成（幂等，改过的函数带 `/* HMBIRD_GUARD:xxx */` 标记），
+`HMBIRD_GUARD=1` 默认开；`HMBIRD_APPLIED=0`（这台机型没打补丁）时自动跳过。
+
+还重启时的三步定位（不用重刷）：
+
+1. 进游戏前 `adb shell su -c 'cat /proc/hmbird_sched/scx_enable'`，进游戏后再看一次，从 0 变 1 说明风驰确实被拉起。
+2. `adb shell su -c 'echo 0 > /proc/hmbird_sched/scx_enable'` 之后进游戏：不再重启 = 风驰调度本体的问题；照旧重启 = 问题在游戏侧与内核其它改动（GPU/显示/厂商模块）。
+3. 崩溃后取 log：`adb pull /sys/fs/pstore/console-ramoops-0`（没有 adb 就 root 后 `cp /sys/fs/pstore/console-ramoops* /sdcard/`），
+   里面 `Unable to handle kernel` / `BUG:` / `hmbird` 附近那几十行就是根因。没有这份日志，任何「修好了」都只是猜。
 
 ### 可选：内核内置风驰（移植补丁）
 
@@ -504,7 +538,8 @@ cat /proc/kallsyms | grep -c hmbird                    # 内核里有没有 hmbi
 
 | 场景 | 参数 |
 |---|---|
-| Ace 5 / Ace 5 Pro 内核内置风驰（默认，ci41 实测可开机有 scx） | 勾 `SCHED_HMBIRD` 即可：`HMBIRD_ENABLE=1`、`VENDOR_ABI_BYPASS=0`、`ABI_ALIGN=1`、`VENDOR_EXT_MODULE=remove`（默认值，会自动删原厂模块） |
+| Ace 5（默认：原厂模块） | 什么都不用改：`STOCK_SCHED=1` 自动生效，`HMBIRD_ENABLE=1` 也没用（补丁步骤被 `SUP_HMBIRD=0` 挡掉）。产物是原厂 `oplus_bsp_sched_ext.ko` + 内核符号壳 + 定向 CRC |
+| Ace 5 Pro 等上游有补丁的机型（内核内置，ci41 实测可开机有 scx） | 勾 `SCHED_HMBIRD`：`HMBIRD_ENABLE=1`、`VENDOR_ABI_BYPASS=0`、`ABI_ALIGN=1`、`VENDOR_EXT_MODULE=remove`（默认值，会自动删原厂模块） |
 | 改走原厂模块（不打补丁） | `HMBIRD_ENABLE=0`（此时 `VENDOR_EXT_ABI=1` 自动补符号壳）；全局放行别开，靠定向 CRC 就够 |
 | 完全不想要风驰 | `SCHED_HMBIRD` 不勾（内核不带风驰，原厂模块保留、风驰照旧由它提供）；要连它也没了只能刷完手动删 `/vendor_dlkm/lib/modules/oplus_bsp_sched_ext.ko` |
 
@@ -608,16 +643,20 @@ bash tools/verify.sh
 
 ## 十二、多选机型 + 编译加速
 
-### 多选机型（DEVICES）
+### 机型矩阵（勾选 issue 投递 / 表单单台）
 
 工作流拆成两个 job：
 
 | job | 作用 |
 |---|---|
-| `plan`（Plan device matrix） | 解析 `DEVICES`：逗号/空格分隔多台 → 校验机型名（对照 `devices.json` 的 57 台，支持简写与去重）→ 输出矩阵；留空则用 `FILE` 单台 |
+| `prep`（Resolve inputs） | 把三个来源统一成一份：`repository_dispatch` 的 `client_payload` > `workflow_dispatch` 表单 > 内置默认值。issue 勾选触发时表单是空的，靠这一层兜住全套默认值（否则功能会全被关掉），顺带拼运行标题 |
+| `plan`（Plan device matrix） | 校验机型名（对照 `devices.json` 的 57 台，支持简写、`@分组`、去重）→ 输出矩阵与缓存策略；没有多选就只用 `FILE` 单台 |
 | `build`（build） | `strategy.matrix` 每台一个独立 runner，`max-parallel: 8`，互不影响；一台失败不拖累其他（`fail-fast: false`） |
 
-- 不再有「一键编译全部机型」开关：要全量就把 57 台写进 `DEVICES`（或直接 `bash -c 'jq -r "join(",")" devices.json'` 拿现成串）。
+- 不再有「一键编译全部机型」开关：要全量就在 issue 模板里把 5 组机型全勾上；`@all` / `@ace5` 这类分组简写仍被 `plan` 支持（走 payload 时可用），只是表单里已无处可填。
+- 缓存策略：**多选（≥2 台）一律停用缓存**（`ccache` 不读也不写），避免多机型共用一个缓存互相污染；单台才按表单「停用此次缓存」的勾选走。
+
+> **为什么表单里没有勾选框**：GitHub 的 `workflow_dispatch` 只提供 `string` / `number` / `boolean` / `choice` / `environment` 五种输入，没有多选（checkbox）控件，把 57 台拆成 57 个开关也不现实。所以「点着勾」走 Issue 模板（真多选），表单里只留 `FILE` 单台下拉——手打机型名的那个输入框已经删掉了。
 - 机型名写错会**在 plan 阶段直接失败**，并打印全部可选机型，不会等到 runner 起来才报错。
 - 每台 job 名字只显示自己那台机型，产物名各带机型，不会互相覆盖。
 - 不支持的功能在 `Feature Compatibility Guard` 阶段就被判定跳过：Summary 里列出「⏭️ 已跳过」和具体原因，构建过程**不执行、不报错、不中断**。
@@ -628,15 +667,44 @@ GitHub 的 `workflow_dispatch` 本身**不支持多选控件**（`type: choice` 
 
 | 文件 | 作用 |
 |---|---|
-| `.github/ISSUE_TEMPLATE/build.yml` | issue 模板「一键编译（多选机型）」：57 台按系列分成 5 组复选框，每项形如 `Ace 5（oneplus_ace5_b）` |
-| `.github/workflows/build-from-issue.yml` | 认标题前缀 `[build]` 的 issue → 解析正文里勾上的 `- [x]` → `gh workflow run build.yml -f DEVICES=...` → 在 issue 里回评论和运行链接 |
+| `.github/ISSUE_TEMPLATE/build.yml` | issue 模板「一键编译（多选机型）」：57 台按系列分成 5 组复选框（每项形如 `Ace 5（oneplus_ace5_b）`）+ 4 组编译选项复选框（全部是勾选，**没有任何需要手打的输入框**） |
+| `.github/workflows/build-from-issue.yml` | 认标题前缀 `[build]` 的 issue → 解析正文里勾上的 `- [x]` → `gh api /dispatches`（`repository_dispatch`，机型与选项全在 `client_payload` 里）→ 抓到这次运行后回评论和链接 |
 | `scripts/issues-devices.py` | 抠 `- [x]` 行里的 `oneplus_*`，对照 `devices.json` 校验、去重、保持表单顺序；一个都没勾就输出空 |
+| `scripts/issues-options.py` | 抠选项行末尾的 `（KEY）` / `（KEY=值）`，转成 `client_payload` 的键值（没勾＝`false` / `N/A`） |
 
-用法：**Issues → New issue → 一键编译（多选机型） → 勾机型 → Submit new issue**，几秒后 issue 里就有「✅ 已触发 … 共 N 台」和运行链接。手机上同样能点。
+用法：**Issues → New issue → 一键编译（多选机型） → 勾机型 → 勾功能 → Submit new issue**，几秒后 issue 里就有「✅ 已触发 … 共 N 台」、本次选项清单和运行链接。手机上同样能点。
+
+**编译选项全在勾选里**（不勾＝不加，不用记参数名）：
+
+| 分组 | 选项 |
+|---|---|
+| 内核修补方式（三选一） | `KPM` / `KPN` / 不打 |
+| SUSFS 来源（三选一） | `CI` / `Release` / 不用 |
+| 附加功能（可多选） | 风驰 `SCHED_HMBIRD`、ZRAM `lz4kd 8G`、LZ4 升级、BBG、NETFILTER、BBRv3、NoMount、Unicode 修复、DroidSpaces、Re-Kernel、SUSFS-DEV、极速编译、热切换模块 |
+| 缓存 | 「启用缓存」勾了才复用 ccache；**多选（≥2 台）无论如何都停用缓存**，单台默认也不启用（避免读到旧对象编出脏包） |
+
+选项写进 label 的括号里（`（FAST_BUILD）`、`（KPM=KPN）`），解析脚本按括号取键，所以以后加选项只要在模板里加一行 + 在 `issues-options.py` 里登记键名，不用改工作流。
+
+**机型能力门控**：勾了但机型不支持的功能，构建里自动跳过并记进 Summary，不报错、不中断。典型例子是天玑平台（`mt*`）没有 make 快编译路径 —— `Feature Compatibility Guard` 按本机型真实平台标识判定后把 `FAST_BUILD` 置 0，直接走官方 bazel 脚本，不会先失败再回落白烧时间；6.12 以上同理。判定不看机型清单，新增机型自动跟着走。
+
+> Actions 页面里这个工作流显示 **0 workflow runs** 是正常的：它只由事件触发，不会自己跑。**先真建一个 issue**（标题带 `[build]`），那一页才会出现第一条记录。
+> 模板文件名必须是 `.github/ISSUE_TEMPLATE/build.yml`（不能叫 `ISSUE_TEMPLATE-build.yml`、也不能平铺在 `.github/` 下），否则 New issue 里不会出现「一键编译（多选机型）」这个入口。
+
+兜底两招：
+
+- **手动补跑**：Actions → Build from issue (多选机型) → Run workflow → 填 issue 编号，会把那个 issue 的勾选重新解析后触发 `build.yml`。
+- **没模板也能用**：自己建 issue，标题以 `[build]` 开头，正文写勾选行即可，简写也认：
+  ```
+  - [x] ace5_b
+  - [x] 13t
+  - [x] 6t
+  ```
+  一条简写命中多台（如 `ace5`）会被忽略并提示，不会瞎猜。
 
 - 想重编：把 issue 关掉再重新打开（`reopened` 会再解析一次），或新建一个。
 - 一台都没勾：工作流会回你一句「没有读到勾选的机型」并失败退出，不会触发空编译。
-- 其它编译选项（KPM / 风驰 / ZRAM / `SUFFIX` …）仍走 Actions 页面的 Run workflow，表单只管「编哪几台」。
+- 想改其它编译参数（`SUFFIX` / `KSU_META` / 内核版本串等自由填写的项目）仍走 Actions 页面的 Run workflow；issue 模板只放勾选项，不放需要手打的文本框。
+- 触发工作流的权限必须是 `contents: write`（建 `repository_dispatch` 用），再配 `issues: write`（回评论）。少了 `contents: write` 会在「触发 build.yml」那步被 403 拒掉。
 - 需要仓库里有一个 `build` 标签才会自动打标（模板里写了 `labels: ["build"]`）；标签不存在也不影响触发，触发只看标题前缀。
 - 想少并发、省额度：把 `build.strategy.max-parallel` 从 `8` 改小（1–20，免费账户并发上限 20）。
 
