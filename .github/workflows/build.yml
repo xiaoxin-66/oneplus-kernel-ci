@@ -119,11 +119,11 @@ on:
         description: "ZRAM(0关闭1开启)/算法名/大小//ZRAM (0: disable, 1: enable) / Algorithm name / Size"
         required: true
         default: "0/lz4kd/8589934592"
-      BUILD_ALL:
-        type: boolean
-        description: "一键编译全部机型？(勾选=同时构建下面 FILE 里全部 57 台，不支持的功能自动跳过)//Build ALL devices in one run?"
+      DEVICES:
+        type: string
+        description: "多选机型（逗号/空格分隔，可写多台；留空=只编下面 FILE 那一台）//Multi-select devices, comma/space separated (empty = FILE only)"
         required: false
-        default: false
+        default: ""
       SUFFIX:
         type: string
         description: "自定义内核后缀(不输入使用RAND_STR或-1关闭)//Custom kernel suffix (Leave blank to use RAND_STR, or -1 to disable)"
@@ -213,17 +213,68 @@ jobs:
       - uses: actions/checkout@v7
       - id: m
         env:
-          ALL: ${{ github.event.inputs.BUILD_ALL }}
           SEL: ${{ github.event.inputs.FILE }}
+          MULTI: ${{ github.event.inputs.DEVICES }}
         run: |
           set -euo pipefail
-          if [ "${ALL:-false}" != "true" ]; then
-            echo "devices=[\"${SEL}\"]" >> "$GITHUB_OUTPUT"
-            echo "count=1" >> "$GITHUB_OUTPUT"
-            echo "单机型模式：${SEL}"
-            exit 0
-          fi
-          python3 -c 'import json;d=json.load(open("devices.json"));print("devices="+json.dumps(d,separators=(",",":")));print("count=%d"%len(d))' >> "$GITHUB_OUTPUT"
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, re, sys
+
+          known = json.load(open("devices.json"))
+          raw = (os.environ.get("MULTI") or "")
+          for ch in ("，", "；", ";", "\n", "\t"):
+              raw = raw.replace(ch, " " if ch != "\n" else " ")
+          raw = raw.replace(",", " ")
+          items = [t for t in re.split(r"\s+", raw.strip()) if t]
+
+          if not items:
+              sel = (os.environ.get("SEL") or "").strip()
+              items = [sel] if sel else []
+
+          picked, bad, ambiguous = [], [], {}
+          for it in items:
+              k = it.strip().lower()
+              base = k if k.startswith("oneplus_") else "oneplus_" + k
+              # 先精确匹配，再按前缀补齐 _b/_v/_u/_t/_s 变体；一个前缀命中多台时要求写全名
+              if k in known:
+                  hits = [k]
+              elif base in known:
+                  hits = [base]
+              else:
+                  hits = [x for x in known if x.startswith(base + "_")]
+                  if not hits:
+                      # 再放宽一层：按去掉 oneplus_ 后的尾部匹配（如 6t → oneplus_ace_6t）
+                      def _tail(x):
+                          return x.split("oneplus_", 1)[-1]
+                      kk = k.replace("_", "")
+                      hits = [x for x in known
+                              if _tail(x) == k
+                              or _tail(x).endswith("_" + k)
+                              or _tail(x).replace("_", "") == kk
+                              or _tail(x).replace("_", "").endswith(kk)]
+                  if len(hits) > 1:
+                      ambiguous[it] = hits
+                      continue
+              if not hits:
+                  bad.append(it)
+              elif hits[0] not in picked:
+                  picked.append(hits[0])
+
+          if ambiguous:
+              for it, cands in ambiguous.items():
+                  print("::error title=机型名有歧义::「%s」可能是 %s，请写全名" % (it, " / ".join(cands)))
+          if bad:
+              print("::error title=机型名不认识::%s｜可选机型共 %d 台：%s" % ("、".join(bad), len(known), "、".join(known)))
+          if bad or ambiguous:
+              sys.exit(1)
+          if not picked:
+              print("::error title=没有可用机型::请填 DEVICES（可填多台）或在 FILE 里选一台")
+              sys.exit(1)
+
+          print("devices=" + json.dumps(picked, separators=(",", ":")))
+          print("count=%d" % len(picked))
+          print("::notice title=本次编译 %d 台::%s" % (len(picked), "、".join(picked)))
+          PY
 
   build:
     name: ${{ github.event.inputs.FAST_BUILD == 'true' && ' [FAST]' || '' }}${{ contains(matrix.device, '_aosp') && ' [AOSP]' || '' }}${{ github.event.inputs.KPM == 'KPM' && ' [KPM]' || github.event.inputs.KPM == 'KPN' && ' [KPN]' || '' }}${{ github.event.inputs.LSM_BBG == 'true' && ' [BBG]' || '' }}${{ github.event.inputs.SCHED_HMBIRD == 'true' && ' [HMBIRD]' || '' }}${{ github.event.inputs.DROID_SPACES == 'true' && ' [DS]' || '' }}${{ startsWith(github.event.inputs.ZRAM, '1/') && ' [ZRAM]' || '' }}${{ github.event.inputs.RE_KERNEL == 'true' && ' [REKER]' || '' }}${{ github.event.inputs.LZ4_UPDATE == 'true' && ' [LZ4UPD]' || '' }}For ${{ matrix.device }} ${{ github.event.inputs.SUFFIX }}
@@ -239,10 +290,10 @@ jobs:
       UP_SRC_ACTIONBUILD: "${{ secrets.UP_SRC_ACTIONBUILD || 'Numbersf/Action-Build' }}"        # 复刻源：scripts / patches / defconfig_utils
       UP_SRC_AK3: "${{ secrets.UP_SRC_AK3 || 'Numbersf/AnyKernel3' }}"                  # 刷机模板（含 magiskboot、SUSFS 模块安装逻辑）
       UP_SRC_SCHED: "${{ secrets.UP_SRC_SCHED || 'Numbersf/SCHED_PATCH' }}"               # 风驰补丁（mt6991 / sm8735 / sm8750）
-      HMBIRD_ENABLE: "${{ vars.HMBIRD_ENABLE || '0' }}"                                    # 0=不启用内置 hmbird（风驰交给原厂模块，默认）；1=内核内置风驰
+      HMBIRD_ENABLE: "${{ vars.HMBIRD_ENABLE || '1' }}"                                    # 1=内核内置风驰（ci41 实测可开机）；0=不打补丁，改由原厂模块提供
       VENDOR_EXT_ABI: "${{ vars.VENDOR_EXT_ABI || '1' }}"                                  # 1=给原厂 oplus_bsp_sched_ext.ko 补 ABI（导出对象 + 12 个厂商钩子）
-      VENDOR_ABI_BYPASS: "${{ vars.VENDOR_ABI_BYPASS || '1' }}"                            # 1=放行厂商模块 __versions CRC（自编译内核 CRC 必然与原厂不同）
-      VENDOR_EXT_MODULE: "${{ vars.VENDOR_EXT_MODULE || 'keep' }}"                            # keep/remove：内核内置风驰时，remove 会在刷入后删掉原厂 oplus_bsp_sched_ext.ko
+      VENDOR_ABI_BYPASS: "${{ vars.VENDOR_ABI_BYPASS || '0' }}"                            # 0=定向改 CRC（ci41 实测可开机）；1=全局放行 check_version（会让不匹配的模块也加载，实测 5 秒黑屏）
+      VENDOR_EXT_MODULE: "${{ vars.VENDOR_EXT_MODULE || 'remove' }}"                          # remove=刷入后删掉原厂 oplus_bsp_sched_ext.ko（仅内核真的内置风驰时才动手）；keep=保留（A/B 对照用）
       MSM_SCHED_PROP: "${{ vars.MSM_SCHED_PROP || '1' }}"                                   # 0=去掉 msm_drv.c 里给 DRM 事件线程打的 deadline 属性（5 秒黑屏排查开关）
       ABI_ALIGN: "${{ vars.ABI_ALIGN || '1' }}"                                            # 1=打完风驰补丁后自动对齐各版本 API 签名（set_cpus_allowed 等）
       UP_SRC_LZ4: "${{ secrets.UP_SRC_LZ4 || 'Numbersf/lz4_oplus' }}"                   # LZ4 升级脚本
@@ -1151,7 +1202,7 @@ jobs:
           sup LZ4 "$L";     mark "LZ4 升级 (LZ4_UPDATE)" "$L" "上游 lz4 只验证到 6.12（当前 ${VL}.${PATCHLEVEL:-0}，6.13 及以上未验证不启用）"
           sup BBG "$G";     mark "基带保护 (LSM_BBG)" "$G" "setup.sh 需 5.x 及以上"
           sup NOMOUNT "$N"; mark "NoMount (NOMOUNT)" "$N" "setup.sh 需 5.x 及以上"
-          sup KPM 1;        mark "KPM / KPN 修补 (KPM)" "1" "patch_linux / kptools 对 arm64 全版本可用"
+          sup KPM 1;        mark "KPM / KPN 修补 (KPM)" "1" "全部机型：kptools 直打（KPM 带 -s 123 / KPN 不带），打不了自动回退原 Image 不炸构建"
 
           SKIPPED=0
           echo "==== 本机型（${KMI_V} / ${KV} / ${CPU_V}）支持的功能 ===="
@@ -1508,23 +1559,51 @@ jobs:
         run: |
           cd kernel_workspace
           SUSFS_OK=0
+          SUSFS_PATCH_NAME=""
           if [ "${{ github.event.inputs.SUSFS_META }}" != "-1" ]; then
             SUSFS_META="${{ github.event.inputs.SUSFS_META }}"
-            # 新系统（如 android17）上游不一定有对应补丁分支，逐个候选试，全部失败就跳过 SUSFS 而不是炸掉整条构建
-            for BR in "gki-${{ env.KANDROID_VERSION }}-${{ env.KERNEL_VERSION }}${{ github.event.inputs.SUSFS_DEV == 'true' && '-dev' || '' }}" \
-                      "gki-${{ env.KANDROID_VERSION }}-${{ env.KERNEL_VERSION }}" \
-                      "gki-${{ env.KERNEL_VERSION }}"; do
-              if git ls-remote --exit-code --heads https://gitlab.com/simonpunk/susfs4ksu.git "refs/heads/$BR" >/dev/null 2>&1; then
-                if git clone --depth 50 -b "$BR" https://gitlab.com/simonpunk/susfs4ksu.git; then
-                  echo "✅ SUSFS 补丁分支：$BR"
+            KA="${{ env.KANDROID_VERSION }}"
+            KV="${{ env.KERNEL_VERSION }}"
+            SUSFS_URL="https://gitlab.com/simonpunk/susfs4ksu.git"
+
+            # 上游分支只有这些形态：gki-android1X-<KV>（部分带 -dev）、kernel-<KV>（4.9/4.14/4.19/5.4）
+            # 之前只试 gki-<KA>-<KV> / gki-<KV> 两条，android17、4.14、以及 KA 与上游不一致的机型全部落空 → 被当成"SUSFS 不支持"。
+            REMOTE_BRANCHES=$(git ls-remote --heads "$SUSFS_URL" 2>/dev/null | sed 's#.*refs/heads/##' || true)
+            CANDS=()
+            [ "${{ github.event.inputs.SUSFS_DEV }}" = "true" ] && CANDS+=("gki-${KA}-${KV}-dev")
+            CANDS+=("gki-${KA}-${KV}")
+            # 同内核版本、其它 android 代（android16 的 6.12 能用于 android17 的 6.12），同代优先、再高代到低代
+            CUR_NUM="${KA#android}"
+            for N in $(printf '%s\n' "$REMOTE_BRANCHES" | grep -E "^gki-android[0-9]+-${KV}$" | sed -E 's/^gki-android([0-9]+)-.*/\1/' | grep -vx "${CUR_NUM:-none}" | sort -rn); do
+              CANDS+=("gki-android${N}-${KV}")
+            done
+            CANDS+=("gki-${KV}" "kernel-${KV}")
+            [ "${{ github.event.inputs.SUSFS_DEV }}" = "true" ] && CANDS+=("gki-${KA}-${KV}" "gki-${KV}-dev")
+
+            echo "SUSFS 候选分支：$(printf '%s ' "${CANDS[@]}")"
+            TRIED=""
+            for BR in "${CANDS[@]}"; do
+              case " $TRIED " in *" $BR "*) continue;; esac
+              TRIED="$TRIED $BR"
+              if ! printf '%s\n' "$REMOTE_BRANCHES" | grep -qx "$BR"; then
+                echo "ℹ️ 上游没有分支 $BR"
+                continue
+              fi
+              rm -rf susfs4ksu
+              if git clone --depth 50 -q -b "$BR" "$SUSFS_URL" susfs4ksu 2>/dev/null; then
+                # 分支里的补丁文件名就是 50_add_susfs_in_<分支名>.patch，按实际文件取，别再拼字符串
+                PF=$(ls susfs4ksu/kernel_patches/50_add_susfs_in_*.patch 2>/dev/null | head -n1 || true)
+                if [ -n "$PF" ]; then
                   SUSFS_BR_USED="$BR"
+                  SUSFS_PATCH_NAME="$(basename "$PF")"
                   SUSFS_OK=1
+                  echo "✅ SUSFS 补丁分支：$BR（补丁文件 $SUSFS_PATCH_NAME）"
                   break
                 fi
-              else
-                echo "ℹ️ 上游没有分支 $BR，换下一个候选"
+                echo "⚠️ 分支 $BR 里没有 kernel_patches/50_add_susfs_in_*.patch，换下一个"
               fi
             done
+
             if [ "$SUSFS_OK" = "1" ]; then
               cd susfs4ksu
               if [ -n "$SUSFS_META" ]; then
@@ -1533,12 +1612,16 @@ jobs:
                 else
                   git checkout "$SUSFS_META" 2>/dev/null || { git fetch --unshallow 2>/dev/null || true; git checkout "$SUSFS_META"; }
                 fi
+                # META 回退后补丁文件名可能变，重新取一次
+                PF2=$(ls kernel_patches/50_add_susfs_in_*.patch 2>/dev/null | head -n1 || true)
+                [ -n "$PF2" ] && SUSFS_PATCH_NAME="$(basename "$PF2")"
+                echo "已回退到 ${SUSFS_META}，补丁文件 $SUSFS_PATCH_NAME"
               else
                 echo "SUSFS_META 为空，使用最新上游 SUSFS"
               fi
               cd ..
             else
-              echo "::warning title=SUSFS::上游没有 gki-${{ env.KANDROID_VERSION }}-${{ env.KERNEL_VERSION }} 补丁分支（新系统常见），本次跳过 SUSFS 补丁，其余功能照常"
+              echo "::warning title=SUSFS::上游没有适用于 $KA / $KV 的补丁分支（试过：$TRIED），本次不打 SUSFS 补丁、也不启用 CONFIG_KSU_SUSFS，管理器里会显示不支持。其余功能照常"
             fi
           fi
           if [ "${{ github.event.inputs.RE_KERNEL }}" = "true" ]; then
@@ -1549,12 +1632,15 @@ jobs:
           fi
           git clone https://github.com/SukiSU-Nova/SukiSU_patch.git
           echo "SUSFS_OK=$SUSFS_OK" >> $GITHUB_ENV
+          echo "SUSFS_BR_USED=${SUSFS_BR_USED:-}" >> $GITHUB_ENV
+          echo "SUSFS_PATCH_NAME=${SUSFS_PATCH_NAME:-}" >> $GITHUB_ENV
           cd kernel_platform
           if [ "${SUSFS_OK:-0}" = "1" ]; then
-            echo "正在拉取susfs补丁"
-            cp ../susfs4ksu/kernel_patches/50_add_susfs_in_gki-${{ env.KANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.patch ./common/
-            cp ../susfs4ksu/kernel_patches/fs/* ./common/fs/
-            cp ../susfs4ksu/kernel_patches/include/linux/* ./common/include/linux/
+            echo "正在拉取susfs补丁（$SUSFS_PATCH_NAME，来自 $SUSFS_BR_USED）"
+            cp "../susfs4ksu/kernel_patches/${SUSFS_PATCH_NAME}" ./common/
+            mkdir -p ./common/fs ./common/include/linux
+            cp ../susfs4ksu/kernel_patches/fs/* ./common/fs/ 2>/dev/null || true
+            cp ../susfs4ksu/kernel_patches/include/linux/* ./common/include/linux/ 2>/dev/null || true
           fi
 
           if [[ "${{ github.event.inputs.ZRAM }}" == 1* ]]; then
@@ -1580,7 +1666,12 @@ jobs:
 
           if [ "${SUSFS_OK:-0}" = "1" ]; then
             echo "正在打susfs补丁"
-            SUSFS_PATCH="50_add_susfs_in_gki-${{ env.KANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.patch"
+            SUSFS_PATCH="${SUSFS_PATCH_NAME:-50_add_susfs_in_gki-${{ env.KANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.patch}"
+            if [ ! -f "$SUSFS_PATCH" ]; then
+              SUSFS_PATCH=$(ls 50_add_susfs_in_*.patch 2>/dev/null | head -n1 || true)
+            fi
+            [ -n "$SUSFS_PATCH" ] || { echo "::error title=SUSFS::没找到要打的补丁文件"; exit 41; }
+            echo "打补丁：$SUSFS_PATCH"
 
             if [ "${KERNEL_MM:-0}" -ge 612 ]; then
               kotlin "$GITHUB_WORKSPACE/kernel_workspace/Action-Build/scripts/SusfsCompat.kts" prepare-patch "$PWD" "$PWD/$SUSFS_PATCH"
@@ -1861,6 +1952,36 @@ jobs:
             exit 12
           fi
 
+      - name: Detect In-Kernel HMBIRD
+        # 只靠输入开关判断太危险：机型不支持风驰、或 HMBIRD_ENABLE=0 时补丁根本没进来，
+        # 这时候再删原厂模块就等于把唯一的调度来源删掉。所以按源码+配置实际取证。
+        run: |
+          K=""
+          for c in kernel_workspace/kernel_platform/common kernel_workspace/kernel_platform; do
+            [ -d "$c/kernel/sched" ] && { K="$c"; break; }
+          done
+          HAS_SRC=0
+          if [ -n "$K" ]; then
+            if [ -f "$K/kernel/sched/hmbird.c" ] \
+               || ls "$K"/kernel/sched/hmbird*.c >/dev/null 2>&1 \
+               || grep -qs 'hmbird' "$K/kernel/sched/Makefile" "$K/kernel/sched/Kconfig"; then
+              HAS_SRC=1
+            fi
+          fi
+          HAS_CFG=0
+          if [ "${HMBIRD_ENABLE:-1}" = "1" ] && [ -n "$K" ]; then
+            for f in "$K/arch/arm64/configs/gki_defconfig" "$K/arch/arm64/configs/defconfig" "$K/arch/arm64/configs/vendor/"*_defconfig; do
+              [ -f "$f" ] && grep -q '^CONFIG_HMBIRD_SCHED=y' "$f" && { HAS_CFG=1; break; }
+            done
+          fi
+          if [ "$HAS_SRC" = "1" ] && [ "$HAS_CFG" = "1" ]; then
+            echo "HMBIRD_APPLIED=1" >> "$GITHUB_ENV"
+            echo "✅ 源码里有风驰（$K）且 CONFIG_HMBIRD_SCHED=y → HMBIRD_APPLIED=1，刷入后会移除原厂 sched_ext 模块"
+          else
+            echo "HMBIRD_APPLIED=0" >> "$GITHUB_ENV"
+            echo "内核里没有可用的风驰（src=$HAS_SRC cfg=$HAS_CFG）→ HMBIRD_APPLIED=0，原厂 sched_ext 模块保留，否则风驰会彻底没有"
+          fi
+
       - name: Fengchi ABI Align
         if: ${{ env.ABI_ALIGN == '1' && github.event.inputs.SCHED_HMBIRD == 'true' && env.SUP_HMBIRD != '0' }}
         run: |
@@ -1949,7 +2070,8 @@ jobs:
           echo "VENDOR_ABI_BYPASS=1：厂商模块 CRC 已放行（vermagic 仍由 AK3 整串对齐）"
 
       - name: Vendor Ext ABI Compat
-        if: ${{ env.VENDOR_EXT_ABI == '1' }}
+        # 只有 HMBIRD_ENABLE=0（不打内置风驰补丁）时才补符号壳，否则与补丁里的定义重复
+        if: ${{ env.VENDOR_EXT_ABI == '1' && env.HMBIRD_ENABLE != '1' }}
         run: |
           set -u
           KC_ROOT=""
@@ -2042,8 +2164,8 @@ jobs:
             kcfg_set "CONFIG_KPM=n"
           fi
 
-          # SUSFS配置
-          if [ "${{ github.event.inputs.SUSFS_META }}" != "-1" ]; then
+          # SUSFS配置：必须真的打上补丁才启用，否则 CONFIG_KSU_SUSFS=y 只是空配置（内核里没有 susfs 钩子）
+          if [ "${{ github.event.inputs.SUSFS_META }}" != "-1" ] && [ "${SUSFS_OK:-0}" = "1" ]; then
             kcfg_set "CONFIG_KSU_SUSFS=y"
             kcfg_set "CONFIG_KSU_SUSFS_SUS_PATH=y"
             kcfg_set "CONFIG_KSU_SUSFS_SUS_MAP=y"
@@ -2563,7 +2685,7 @@ jobs:
         run: |
           cd kernel_workspace/kernel_platform
           IMG=""
-          for c in "$KERNEL_REPOS/arch/arm64/boot/Image" common/arch/arm64/boot/Image arch/arm64/boot/Image; do
+          for c in "$KERNEL_REPOS/arch/arm64/boot/Image" common/out/arch/arm64/boot/Image out/arch/arm64/boot/Image common/arch/arm64/boot/Image arch/arm64/boot/Image; do
             [ -f "$c" ] && { IMG="$c"; break; }
           done
           if [ -z "$IMG" ]; then
@@ -2693,20 +2815,66 @@ jobs:
           [ -f "$F" ] || { echo "❌ 未找到 anykernel.sh，跳过改文案"; exit 0; }
           # 品牌名与提示语换成我们的（交互逻辑一行不动）
           sed -i 's#^kernel\.string=.*#kernel.string=OnePlus Kernel by HuiMiao#' "$F"
-          sed -i 's#^ui_print "开始安装Anykernel3\.\.\."#ui_print "开始安装一加定制内核 (HuiMiao)..."#' "$F"
-          sed -i 's#^ui_print "Powered by GitHub@Numbersf.*#ui_print "Powered by GitHub@xiaoxin-66 (HuiMiao / 灰渺)"\nui_print "QQ 频道: HX00000OvO"\nui_print "TG 频道: @OnePlusXingQiu"#' "$F"
+          # 顶部横幅：48 格框线 + 机型 + 真实内核版本（直接读包内 Image 的 release 串，不猜）
+          # 上游模板有中文版也有原版 osm0sis：不依赖某一行文案，统一插在 properties 块之后（第一句输出之前）
+          RULE=$(printf '━%.0s' $(seq 1 48))
+          REL=$(strings -a ./AnyKernel3/Image 2>/dev/null | grep -m1 -o 'Linux version [^ ]*' | awk '{print $3}' || true)
+          [ -n "${REL:-}" ] || REL="${CKERNEL_VERSION:-未知}${PRESET_TAG:-}"
+          DEV="${{ steps.extract_info.outputs.value }}"
+          [ -n "$DEV" ] || DEV="${{ matrix.device }}"
+          [ -n "$DEV" ] || DEV="未知机型"
+          : > /tmp/ak3_top.txt
+          # 开头先用 # 像素字，把 HuiMiao 一行一行慢慢打出来（每行 0.2 秒，共 7 行）
+          # 只用 ASCII 的 # 与空格：任何 recovery / 管理器字体都等宽，不会像 █ 方块那样宽度翻倍错位
+          for R in \
+            '#   # #   #  #  #   #  #   ###   ###  ' \
+            '#   # #   #     ## ##     #   # #   # ' \
+            '#   # #   #  #  # # #  #  #   # #   # ' \
+            '##### #   #  #  # # #  #  ##### #   # ' \
+            '#   # #   #  #  #   #  #  #   # #   # ' \
+            '#   # #####  #  #   #  #  #   # #   # ' \
+            '#   #        #  #   #  #   ###   ###  '
+          do
+            printf 'ui_print "%s"\n' "   $R" >> /tmp/ak3_top.txt
+            printf 'sleep 0.2\n' >> /tmp/ak3_top.txt
+          done
+          printf 'ui_print " "\n' >> /tmp/ak3_top.txt    # 空一行再进横幅
+
+          # 横幅接在像素字之后（同一个 top 文件，一次插进去）
+          printf '%s\n' \
+            "ui_print \" $RULE\"" \
+            "ui_print \"    一加定制内核   ·   HuiMiao / 灰渺\"" \
+            "ui_print \"    机型   ${DEV}\"" \
+            "ui_print \"    版本   ${REL}\"" \
+            "ui_print \"    QQ 频道   HX00000OvO\"" \
+            "ui_print \"    TG 频道   @OnePlusXingQiu   (需 VPN)\"" \
+            "ui_print \" $RULE\"" >> /tmp/ak3_top.txt
+          awk '1; /end properties/ && !d { while ((getline l < "/tmp/ak3_top.txt") > 0) print l; d=1 }' "$F" > "$F.banner" && mv "$F.banner" "$F"
+          grep -q '一加定制内核   ·' "$F" || echo "::warning title=刷入横幅::没找到 properties 块结束标记，顶部横幅未插入"
+          [ "$(grep -c '^sleep 0.2$' "$F")" -ge 7 ] && echo "✅ 开头 HuiMiao 像素字已插入（7 行，逐行 0.2 秒）"
+          # 中文版模板自带的两句旧文案（开始安装 / Powered by）直接去掉，信息已在横幅里
+          sed -i '/^ui_print "开始安装Anykernel3/d; /^ui_print "Powered by GitHub@Numbersf/d' "$F"
+          # 上游那套 ASCII 分隔线（============= / -----------------）统一换成 48 格框线
+          RMID="├$(printf '─%.0s' $(seq 1 47))"
+          awk -v R="$RULE" -v M="$RMID" '
+            {
+              if (index($0, "ui_print \"=============\"")) sub(/ui_print "============="/, "ui_print \"" R "\"")
+              if (index($0, "ui_print \"-----------------\"")) sub(/ui_print "-----------------"/, "ui_print \"" M "\"")
+              print
+            }' "$F" > "$F.rule" && mv "$F.rule" "$F"
           # 上游改文案时的兜底（作者名、鸣谢名一律替换）
           sed -i 's/Numbersf/HuiMiao/g; s/Aq1298/灰渺/g; s/咿云冷雨/灰渺/g' "$F"
           # 上游文件末尾可能没有换行，先补一个，避免 fi 和 ui_print 粘成一行
           [ -n "$(tail -c 1 "$F")" ] && printf '\n' >> "$F"
-          # 收尾横幅按我们的风格补一段
+          # 收尾横幅：与顶部同一套框线宽度
           printf '%s\n' \
-            'ui_print "================================================"' \
-            'ui_print "               刷 入 完 成"' \
-            'ui_print "================================================"' \
-            'ui_print "  制作人: HuiMiao / 灰渺"' \
-            'ui_print "  请重启设备，首次开机会耗时较长。"' \
-            'ui_print "  如卡开机，请回刷原厂 boot 恢复。"' >> "$F"
+            "ui_print \" $RULE\"" \
+            "ui_print \"     √   刷 入 完 成\"" \
+            "ui_print \" $RULE\"" \
+            "ui_print \"     制作人   HuiMiao / 灰渺\"" \
+            "ui_print \"     首次开机会慢一点，耐心等\"" \
+            "ui_print \"     卡第一屏就回刷原厂 boot\"" \
+            "ui_print \" $RULE\"" >> "$F"
           # ksud 路径回落：KernelSU 家族有的在 /data/adb/ksud，有的在 /data/adb/ksu/bin/ksud
           if grep -q 'KSUD_PATH="/data/adb/ksud"' "$F"; then
             sed -i 's#^\([[:space:]]*\)KSUD_PATH="/data/adb/ksud"#\1KSUD_PATH="/data/adb/ksud"\n\1[ -f "$KSUD_PATH" ] || KSUD_PATH="/data/adb/ksu/bin/ksud"\n\1[ -f "$KSUD_PATH" ] || KSUD_PATH="/data/adb/sukisu/ksud"#' "$F"
@@ -2720,7 +2888,7 @@ jobs:
             [ -f "$UB" ] || continue
             sed -i '/^#.*osm0sis/d; /^#.*xda-developers/d' "$UB"
             # 这一行是 recovery 里真会打印的横幅，必须换掉（不是注释）
-            sed -i 's/AnyKernel3 by osm0sis @ xda-developers/Kernel Installer by HuiMiao/g' "$UB"
+            sed -i 's/AnyKernel3 by osm0sis @ xda-developers/━━━  HuiMiao 内核安装器  ━━━/g' "$UB"
             sed -i 's/osm0sis @ xda-developers/HuiMiao/g' "$UB"
           done
 
@@ -2781,7 +2949,9 @@ jobs:
           echo "PRESET_TAG=${PRESET_TAG:-}（产物名后缀，_FENGCHI_SCX 只表示开启了风驰开关，不等于内核里带了风驰补丁）"
 
       - name: AK3 Vendor Ext Module Option
-        if: ${{ env.VENDOR_EXT_MODULE == 'remove' }}
+        # 只有 Detect In-Kernel HMBIRD 取证确认「内核真的带风驰」才删原厂模块；
+        # 没勾 SCHED_HMBIRD / 机型不支持 / HMBIRD_ENABLE=0 时都不会动手。
+        if: ${{ env.VENDOR_EXT_MODULE == 'remove' && env.HMBIRD_APPLIED == '1' }}
         run: |
           F=./AnyKernel3/anykernel.sh
           [ -f "$F" ] || { echo "::warning title=厂商模块::未找到 anykernel.sh，跳过"; exit 0; }
@@ -2791,7 +2961,7 @@ jobs:
           fi
           # 内置风驰时，原厂 oplus_bsp_sched_ext.ko 会再注册一份调度，且它索要的
           # register_hmbird_sched_ops / get_hmbird_cpu_exclusive 由别家模块提供，缺一即加载失败。
-          # 这里在刷入后把它移走，让内核内置的风驰单独生效（A/B 对照用 vars.VENDOR_EXT_MODULE=keep 回退）。
+          # 这里在刷入后把它移走，让内核内置的风驰单独生效（想 A/B 对照就设 vars.VENDOR_EXT_MODULE=keep）。
           cat > /tmp/extmod_inject.py <<'PYEX'
           import sys
           f = sys.argv[1]
@@ -2819,22 +2989,136 @@ jobs:
       - name: Apply KPX and Replace Image
         if: ${{ github.event.inputs.KPM != 'N/A' }}
         run: |
-          KPM_DIR="${GITHUB_WORKSPACE}/kernel_workspace/SukiSU_patch/kpm"
-          # KPM_DIR="${GITHUB_WORKSPACE}/kernel_workspace/Action-Build/patches/kpm"
-          KPN_DIR="${GITHUB_WORKSPACE}/kernel_workspace/Action-Build/patches/kpn"
-          OUT_DIR="${GITHUB_WORKSPACE}/kernel_workspace/kernel_platform/out/Final-Image-Find"
-          cd "${OUT_DIR}"
-          if [ "${{ github.event.inputs.KPM }}" = "KPM" ]; then
-            cp "${KPM_DIR}/patch_linux" .
-            chmod +x patch_linux
-            ./patch_linux
-          else
-            cp "${KPN_DIR}/kptools-linux" "${KPN_DIR}/kpimg-linux" .
-            chmod +x ./kptools-linux
-            ./kptools-linux -p -i ./Image -k ./kpimg-linux -o ./oImage
+          set -o pipefail
+          KP_ROOT="${GITHUB_WORKSPACE}/kernel_workspace"
+          OUT_DIR="${KP_ROOT}/kernel_platform/out/Final-Image-Find"
+          MODE="${{ github.event.inputs.KPM }}"
+          mkdir -p "$OUT_DIR"
+
+          # ===== 1. 找 Image：全部机型通用（6.6/6.12 的 GKI 落在 out/ 下，老分支落在 boot/ 下）=====
+          IMG=""
+          for c in \
+            "${OUT_DIR}/Image" \
+            "${KP_ROOT}/kernel_platform/common/out/arch/arm64/boot/Image" \
+            "${KP_ROOT}/kernel_platform/out/arch/arm64/boot/Image" \
+            "${KP_ROOT}/kernel_platform/common/arch/arm64/boot/Image" \
+            "${KP_ROOT}/kernel_platform/arch/arm64/boot/Image" \
+            "${GITHUB_WORKSPACE}/AnyKernel3/Image"; do
+            [ -f "$c" ] && { IMG="$c"; break; }
+          done
+          if [ -z "$IMG" ]; then
+            echo "::warning title=KPM/KPN::本次没找到 Image，跳过（不影响开机）"
+            exit 0
           fi
-          mv -f oImage Image
-          cp Image "${GITHUB_WORKSPACE}/AnyKernel3/Image"
+          echo "内核镜像：$IMG（$(du -h "$IMG" | cut -f1)）"
+
+          # ===== 2. 找 kptools + kpimg：KPM 走 SukiSU_patch/kpm，KPN 走 Action-Build/patches/kpn，互为兜底 =====
+          # 注意：patch_linux 内嵌的 kpimg 可能是空的（16 字节），必须检查体积，别拿空镜像去打
+          WORK="$(mktemp -d)"
+          TOOL=""; KPIMG_F=""
+          if [ "$MODE" = "KPM" ]; then
+            DIRS=("${KP_ROOT}/SukiSU_patch/kpm" "${KP_ROOT}/Action-Build/patches/kpm" "${KP_ROOT}/SukiSU_patch/other/kpm")
+            IMGS=(kpimg kpimg-linux kpimg-android)
+          else
+            DIRS=("${KP_ROOT}/Action-Build/patches/kpn" "${KP_ROOT}/SukiSU_patch/kpn")
+            IMGS=(kpimg-linux kpimg kpimg-android)
+          fi
+          for d in "${DIRS[@]}"; do
+            [ -x "$d/kptools-linux" ] || continue
+            for k in "${IMGS[@]}"; do
+              if [ -f "$d/$k" ] && [ "$(stat -c %s "$d/$k")" -gt 4096 ]; then
+                TOOL="$d/kptools-linux"; KPIMG_F="$d/$k"; break 2
+              fi
+            done
+          done
+          if [ -z "$TOOL" ]; then
+            echo "::warning title=KPM/KPN::没找到可用的 kptools/kpimg（$MODE），跳过补丁，用未打补丁的 Image 继续"
+            exit 0
+          fi
+          echo "打补丁工具：$TOOL"
+          echo "kpimg：$KPIMG_F（$(du -h "$KPIMG_F" | cut -f1)）"
+          cp "$IMG" "$WORK/Image"
+          cp "$TOOL" "$WORK/kptools-linux"
+          cp "$KPIMG_F" "$WORK/kpimg"
+          chmod +x "$WORK/kptools-linux"
+
+          # ===== 3. 打补丁（KPM 带 -s 123；KPN 不带），失败自动降级/回退，绝不产出半残 Image =====
+          cd "$WORK"
+          ORIG_SZ=$(stat -c %s Image)
+          PATCHED=0
+          run_kptools() {
+            ./kptools-linux -p "$@" -i ./Image -k ./kpimg -o ./oImage
+            rc=$?
+            if [ $rc -eq 0 ] && [ -f ./oImage ]; then
+              if python3 - ./oImage "$ORIG_SZ" <<'PYV'
+          import os, sys
+          p, orig = sys.argv[1], int(sys.argv[2])
+          head = open(p, "rb").read(64)
+          if head[0x38:0x3c] != b"ARM\x64":
+              print("magic 不是 ARM64 Image")
+              sys.exit(1)
+          sz = os.path.getsize(p)
+          if sz < orig * 9 // 10:
+              print("体积异常：%d / %d" % (sz, orig))
+              sys.exit(1)
+          print("镜像校验通过：%d 字节（原 %d）" % (sz, orig))
+          PYV
+              then return 0; fi
+              echo "::warning title=KPM/KPN::kptools 输出没过校验，放弃这次结果"
+            fi
+            rm -f ./oImage
+            return 1
+          }
+          if [ "$MODE" = "KPM" ]; then
+            if run_kptools -s 123; then PATCHED=1; else
+              echo "::warning title=KPM::-s 123 失败，降级不带 -s 重试"
+              run_kptools && PATCHED=1 || true
+            fi
+          else
+            if run_kptools; then PATCHED=1; else
+              echo "::warning title=KPN::不带 -s 失败，降级带 -s 123 重试"
+              run_kptools -s 123 && PATCHED=1 || true
+            fi
+          fi
+
+          if [ "$PATCHED" != "1" ]; then
+            echo "::warning title=KPM/KPN::kptools 打不了这台（$MODE），保持未打补丁的 Image 继续构建，不影响开机"
+            cd /; rm -rf "$WORK"
+            exit 0
+          fi
+
+          # ===== 4. 回写：AnyKernel3/Image、out 目录，以及 LEGACY_COMPAT 生成的 Image.gz =====
+          mv -f ./oImage ./Image
+          echo "✅ $MODE 已打入：$(du -h ./Image | cut -f1)"
+          cp -f ./Image "${OUT_DIR}/Image"
+          cp -f ./Image "${GITHUB_WORKSPACE}/AnyKernel3/Image"
+          GZ="${GITHUB_WORKSPACE}/AnyKernel3/Image.gz"
+          if [ -f "$GZ" ]; then
+            gzip -9 -c ./Image > "$GZ" && echo "✅ Image.gz 已按打补丁后的 Image 重新生成"
+          fi
+          # 6.6/6.12 的 GKI 还有 out/arch 下的副本，一并同步，免得后面打包取到旧图
+          for c in \
+            "${KP_ROOT}/kernel_platform/common/out/arch/arm64/boot/Image" \
+            "${KP_ROOT}/kernel_platform/out/arch/arm64/boot/Image"; do
+            [ -f "$c" ] && cp -f ./Image "$c" && echo "已同步：$c"
+          done
+          cd /; rm -rf "$WORK"
+
+      - name: Patch Vendor Module CRC Slots
+        continue-on-error: true
+        run: |
+          # 原厂 oplus_bsp_sched_ext.ko 的 __versions 里记着 4 个导出符号的 CRC
+          # （__scx_ops_enabled / non_ext_task / iso_masks / ext_module_loaded），
+          # 我们的内核因为头文件布局不同，genksyms 算出来的 CRC 与它不一致 → 模块拒载。
+          # 这里只改 Image 里这 4 个 __kcrctab 槽位，不动全局 CRC 校验（全局放行实测 5 秒黑屏）。
+          if [ ! -f tools/patch_crc_targeted.py ]; then
+            echo "::warning title=CRC 定向修补::仓库缺 tools/patch_crc_targeted.py，跳过"
+            exit 0
+          fi
+          python3 tools/patch_crc_targeted.py || {
+            echo "::warning title=CRC 定向修补::未改写成功（可能本机型源码没有这几个导出），原厂 sched_ext 模块可能装不上，但不影响开机"
+            exit 0
+          }
 
       - name: Download Latest SUSFS Module from CI
         if: ${{ github.event.inputs.SUSFS_CI == 'CI' && github.event.inputs.SUSFS_META != '-1' }}
