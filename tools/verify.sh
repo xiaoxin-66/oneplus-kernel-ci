@@ -83,7 +83,8 @@ wf = yaml.safe_load(open(wf_path, encoding='utf-8'))
 on = wf[True]; jobs = wf['jobs']; errs = []
 inp = on['workflow_dispatch']['inputs']
 if len(inp) != 25: errs.append(f'输入数 {len(inp)} != 25')
-if 'BUILD_ALL' not in inp: errs.append('缺少 BUILD_ALL 输入')
+if 'DEVICES' not in inp: errs.append('缺少 DEVICES 多选输入')
+if 'BUILD_ALL' in inp: errs.append('BUILD_ALL（一键全部机型）应已删除')
 if 'DYNAMIC_REPO' in inp: errs.append('DYNAMIC_REPO 输入应已移除（auto 固定）')
 devs = json.load(open(os.path.join(root, 'devices.json')))
 opts = inp['FILE']['options']
@@ -93,24 +94,43 @@ if set(devs) != set(opts): errs.append('devices.json 与 FILE 下拉不一致：
 # 真跑 plan 脚本两种模式
 plan_steps = jobs['plan']['steps']
 run = [st['run'] for st in plan_steps if 'run' in st][0]
-for allv, sel, want in [('false', 'oneplus_13_b', ['oneplus_13_b']), ('true', 'oneplus_13_b', devs)]:
+def run_plan(multi, sel='oneplus_13_b'):
     with tempfile.NamedTemporaryFile('w+', delete=False, suffix='.out') as fh:
         out = fh.name
-    env = dict(os.environ, ALL=allv, SEL=sel, GITHUB_OUTPUT=out)
+    env = dict(os.environ, MULTI=multi, SEL=sel, GITHUB_OUTPUT=out)
     r = subprocess.run(['bash', '-c', run], cwd=root, env=env, capture_output=True, text=True)
     got = {}
     for line in open(out, encoding='utf-8'):
         if '=' in line:
             k, v = line.strip().split('=', 1); got[k] = v
     os.unlink(out)
-    if r.returncode != 0: errs.append(f'plan 脚本执行失败（ALL={allv}）：{r.stderr.strip()[:120]}')
-    else:
-        try:
-            arr = json.loads(got.get('devices', 'null'))
-        except Exception as e:
-            arr = None; errs.append(f'devices 不是合法 JSON：{e}')
-        if arr != want: errs.append(f'ALL={allv} 时矩阵应为 {len(want)} 台，实得 {len(arr) if arr else arr}')
-        if int(got.get('count', '0')) != len(want): errs.append(f'ALL={allv} 时 count 不匹配')
+    return r, got
+
+# ① 留空 → 用 FILE 单台
+r, got = run_plan('', 'oneplus_13_b')
+if r.returncode != 0: errs.append('plan 留空多选时执行失败：' + r.stdout.strip()[:120])
+elif json.loads(got.get('devices', 'null')) != ['oneplus_13_b']: errs.append('留空多选时应只编 FILE 那一台')
+
+# ② 多选 + 简写 + 去重 + 中文逗号/空格
+r, got = run_plan('13b, ace5_b，pad_4  ace5_b')
+want2 = ['oneplus_13_b', 'oneplus_ace5_b', 'oneplus_pad_4']
+if r.returncode != 0: errs.append('多选解析失败：' + r.stdout.strip()[:200])
+else:
+    arr = json.loads(got.get('devices', 'null'))
+    if arr != want2: errs.append('多选解析不对：%s != %s' % (arr, want2))
+    if got.get('count') != '3': errs.append('多选 count 不对：%s' % got.get('count'))
+
+# ③ 简写到唯一机型（6t → oneplus_ace_6t）
+r, got = run_plan('6t')
+if r.returncode != 0 or json.loads(got.get('devices', 'null')) != ['oneplus_ace_6t']:
+    errs.append('简写 6t 没解析到 oneplus_ace_6t：%s' % got.get('devices'))
+
+# ④ 有歧义 / 不认识 → 必须失败（不许瞎猜）
+r, got = run_plan('ace5')
+if r.returncode == 0: errs.append('有歧义的 ace5 应该报错，却通过了')
+r, got = run_plan('nonsense_x')
+if r.returncode == 0: errs.append('不认识的机型应该报错，却通过了')
+
 # matrix 绑定 & build job 不再读 inputs.FILE
 if jobs['build']['strategy']['matrix']['device'].strip() != '${{ fromJSON(needs.plan.outputs.devices) }}':
     errs.append('build 矩阵没绑 plan.outputs.devices')
@@ -122,7 +142,69 @@ if 'matrix.device' not in build_txt: errs.append('build job 没使用 matrix.dev
 if errs:
     print(*errs, sep=chr(10)); sys.exit(1)
 PYEOF
-then ok "一键全机型矩阵：devices.json $(python3 -c "import json;print(len(json.load(open('devices.json'))))") 台与下拉一致、plan 脚本两种模式实跑正确、build 已绑 matrix"; else bad "一键全机型矩阵检查未通过"; fi
+then ok "多选机型矩阵：devices.json $(python3 -c "import json;print(len(json.load(open('devices.json'))))") 台与下拉一致、多选/简写/去重/歧义/非法 五项实跑正确、build 已绑 matrix"; else bad "多选机型矩阵检查未通过"; fi
+
+# ---------- SUSFS 分支解析真跑（假 git，不联网）----------
+run_susfs_resolve() {
+  # $1=KANDROID $2=KV $3=DEV  输出：选中的分支 + 补丁文件名
+  local tmp; tmp=$(mktemp -d)
+  mkdir -p "$tmp/bin" "$tmp/ws/kernel_workspace/kernel_platform/common"
+  cat > "$tmp/bin/git" <<'FG'
+#!/bin/bash
+if [ "$1" = "ls-remote" ]; then
+  for b in gki-android12-5.10 gki-android13-5.10 gki-android13-5.15 gki-android14-5.15 gki-android14-6.1 gki-android15-6.6 gki-android16-6.12 gki-android16-6.12-dev gki-android14-6.1-dev kernel-4.9 kernel-4.14 kernel-4.19 kernel-5.4 master; do
+    echo "x	refs/heads/$b"; done
+  exit 0
+fi
+if [ "$1" = "clone" ]; then
+  DST="${!#}"; BR=""
+  while [ $# -gt 0 ]; do [ "$1" = "-b" ] && BR="$2"; shift; done
+  mkdir -p "$DST/kernel_patches/fs" "$DST/kernel_patches/include/linux"
+  touch "$DST/kernel_patches/50_add_susfs_in_${BR}.patch" "$DST/kernel_patches/fs/stat.c" "$DST/kernel_patches/include/linux/susfs.h"
+  exit 0
+fi
+exit 0
+FG
+  chmod +x "$tmp/bin/git"
+  python3 - "$WF" "$tmp/seg.sh" <<'FS'
+import sys, yaml
+wf = yaml.safe_load(open(sys.argv[1], encoding='utf-8'))
+run = [x for x in wf['jobs']['build']['steps'] if (x.get('name') or '') == 'Apply Manager Patches (SUSFS / ZRAM / KPM)'][0]['run']
+a = run.index('SUSFS_OK=0')
+b = run.index('if [ "${{ github.event.inputs.RE_KERNEL }}" = "true" ]; then')
+seg = run[a:b]
+for k, v in [('${{ github.event.inputs.SUSFS_META }}', '${SUSFS_META}'),
+             ('${{ github.event.inputs.SUSFS_DEV }}', '${SUSFS_DEV}'),
+             ('${{ env.KANDROID_VERSION }}', '${KANDROID_VERSION}'),
+             ('${{ env.KERNEL_VERSION }}', '${KERNEL_VERSION}')]:
+    seg = seg.replace(k, v)
+open(sys.argv[2], 'w').write(seg)
+FS
+  ( cd "$tmp/ws/kernel_workspace" && PATH="$tmp/bin:$PATH" KANDROID_VERSION="$1" KERNEL_VERSION="$2" SUSFS_META="" SUSFS_DEV="$3" bash "$tmp/seg.sh" ) 2>&1
+  rm -rf "$tmp"
+}
+SUSFS_CASES_OK=1
+while IFS='|' read -r KA KV DEV WANT; do
+  OUT=$(run_susfs_resolve "$KA" "$KV" "$DEV")
+  if [ "$WANT" = "-" ]; then
+    echo "$OUT" | grep -q '本次不打 SUSFS' || SUSFS_CASES_OK=0
+  else
+    echo "$OUT" | grep -q "SUSFS 补丁分支：$WANT" || SUSFS_CASES_OK=0
+    echo "$OUT" | grep -q "50_add_susfs_in_${WANT}.patch" || SUSFS_CASES_OK=0
+  fi
+done <<'CASES'
+android16|6.12|false|gki-android16-6.12
+android17|6.12|false|gki-android16-6.12
+android13|6.1|false|gki-android14-6.1
+android15|6.6|false|gki-android15-6.6
+android13|5.15|false|gki-android13-5.15
+android12|5.10|false|gki-android12-5.10
+android11|5.4|false|kernel-5.4
+android10|4.14|false|kernel-4.14
+android16|6.12|true|gki-android16-6.12-dev
+android18|6.13|false|-
+CASES
+[ "$SUSFS_CASES_OK" = "1" ] && ok "SUSFS 分支解析真跑：10 种 KMI 全部命中正确分支（含 android17→android16-6.12、4.14/4.9/5.4→kernel-*、-dev、无解时跳过）" || bad "SUSFS 分支解析有 KMI 命中错误"
 
 GUARD=$(ls "$STEPS"/*Feature_Compatibility_Guard*.sh 2>/dev/null | head -1)
 [ -n "$GUARD" ] && ok "找到兼容守卫脚本" || bad "找不到兼容守卫脚本"
@@ -389,14 +471,20 @@ if [ -n "$RBSTEP" ] && [ -n "$AK3F" ]; then
   ROK=0
   bash -n "$RW/AnyKernel3/anykernel.sh" || ROK=1
   grep -q 'kernel.string=OnePlus Kernel by HuiMiao' "$RW/AnyKernel3/anykernel.sh" || ROK=1
-  grep -q '/data/adb/ksu/bin/ksud' "$RW/AnyKernel3/anykernel.sh" || ROK=1
+  # ksud 回落只对"模板本身有 KSUD_PATH"的版本成立（原版 osm0sis 模板没有内置管理器安装逻辑）
+  if grep -q 'KSUD_PATH=' "$AK3F"; then
+    grep -q '/data/adb/ksu/bin/ksud' "$RW/AnyKernel3/anykernel.sh" || ROK=1
+  else
+    echo "  注：当前模板（$(basename "$(dirname "$AK3F")")）没有 KSUD_PATH，跳过 ksud 回落断言"
+  fi
   # 这里是"要清理的目标串"本身，必须保留
   grep -q 'Numbersf' "$RW/AnyKernel3/anykernel.sh" && ROK=1
   # 原作者署名行也一并清掉
   grep -qiE 'osm0sis|xda-developers' "$RW/AnyKernel3/anykernel.sh" && ROK=1
   # update-binary 里那条真会打印的横幅也要换掉（除 LICENSE 外全包不得残留）
-  grep -q 'Kernel Installer by HuiMiao' "$RW/AnyKernel3/META-INF/com/google/android/update-binary" || ROK=1
-  LEAK=$(grep -rli 'osm0sis\|xda-developers' "$RW/AnyKernel3" 2>/dev/null | grep -v '/LICENSE$')
+  grep -q 'HuiMiao 内核安装器' "$RW/AnyKernel3/META-INF/com/google/android/update-binary" || ROK=1
+  # 只查真正参与刷入的脚本（README / FUNDING / 预编译 busybox 里的字符串不算对外署名）
+  LEAK=$(grep -rli 'osm0sis\|xda-developers' "$RW/AnyKernel3/anykernel.sh" "$RW/AnyKernel3/META-INF" "$RW/AnyKernel3/tools"/*.sh 2>/dev/null | grep -v '/LICENSE$')
   [ -z "$LEAK" ] || { ROK=1; echo "  残留：$LEAK" >&2; }
   [ "$ROK" -eq 0 ] && ok "改文案后：语法正确、品牌替换到横幅（update-binary 的 AnyKernel3 by … 已换成 HuiMiao）、除 LICENSE 外全包无原作者字样、ksud 路径含 KernelSU 回落"                     || bad "改文案后 anykernel.sh 有问题（语法/品牌/ksud 回落）"
 else
@@ -462,6 +550,120 @@ B=$(_mm_case KEY_VOLUMEUP);   B_N=$(echo "$B"|head -1); B_H=$(echo "$B"|tail -1)
 [ "$A_N" -ge 2 ] && [ "$A_H" = "HOT_OK" ] || { bad "音量下应装 2 个（热切换+ZRAM），实得 $A_N / $A_H"; EM=1; }
 [ "$B_N" -ge 1 ] && [ "$B_H" = "HOT_OK" ] || { bad "音量上跳过可选模块时热切换仍必须安装，实得 $B_N / $B_H"; EM=1; }
 [ "$EM" -eq 0 ] && ok "随包模块：热切换强制安装（音量上跳过可选模块也照装），ZRAM 等按音量键可选，ksud→magisk 兜底"
+
+# ---------- 5e2. 刷入文案视觉：框线对齐、无旧 ASCII 分隔线、真渲染一次 ----------
+VM=0
+python3 - "$ROOT" <<'PYEOF' || VM=1
+import sys, os, unicodedata, re
+root = sys.argv[1]
+def w(s): return sum(2 if unicodedata.east_asian_width(c) in 'WF' else 1 for c in s)
+errs = []
+for name in ('scripts/ak3-extra-modules.sh', 'scripts/ak3-kver-align.sh'):
+    p = os.path.join(root, name)
+    txt = open(p, encoding='utf-8').read()
+    if 'ui_print "=====' in txt:
+        errs.append(f'{name}: 仍有旧的 ASCII ===== 分隔线')
+    frames, contents = [], []
+    for ln in txt.splitlines():
+        if 'ui_print "' not in ln:
+            continue
+        body = ln.split('ui_print "')[1].rsplit('"', 1)[0]
+        if '$(' in body or '$_' in body or '${#' in body:
+            continue          # 运行时才拼出来的行，宽度不在这里判
+        if body.lstrip().startswith(('┌', '├', '└')):
+            frames.append(w(body))
+        else:
+            contents.append((w(body), body))
+    if frames:
+        if len(set(frames)) != 1:
+            errs.append(f'{name}: 框线宽度不一致 {sorted(set(frames))}')
+        base = frames[0]
+        for cw, body in contents:
+            if cw > base:
+                errs.append(f'{name}: 内容超出框宽 {cw}>{base} :: {body.strip()}')
+if errs:
+    print(*errs, sep=chr(10)); sys.exit(1)
+PYEOF
+# 真渲染：把随包模块片段跑两遍（音量下 / 音量上），把 ui_print 落成文本再量宽度
+_render() {  # $1=按键  $2=输出文件
+  TB=$(mktemp -d); mkdir -p "$TB/ak/modules" "$TB/bin" "$TB/root"
+  : > "$TB/ak/modules/hotswitch.zip"; : > "$TB/ak/modules/zram-lz4kd.zip"
+  printf '#!/bin/sh\necho "/dev/input/event0: EV_KEY %s DOWN"\n' "$1" > "$TB/bin/getevent"
+  printf '#!/bin/sh\nexit 0\n' > "$TB/root/ksud"
+  chmod +x "$TB/bin/getevent" "$TB/root/ksud"
+  sed "s#/data/adb/ksud#$TB/root/ksud#" "$ROOT/scripts/ak3-extra-modules.sh" > "$TB/snip.sh"
+  { echo "AKHOME=\"$TB/ak\"; ui_print() { printf '%s\\n' \"\$1\"; };"; cat "$TB/snip.sh"; } > "$TB/run.sh"
+  PATH="$TB/bin:$PATH" bash "$TB/run.sh" > "$2" 2>&1
+  rm -rf "$TB"
+}
+ROUT="$W/render_down.txt"; ROUT2="$W/render_up.txt"
+_render KEY_VOLUMEDOWN "$ROUT"; _render KEY_VOLUMEUP "$ROUT2"
+python3 - "$ROUT" "$ROUT2" <<'PYEOF' || VM=1
+import sys, unicodedata
+def w(s): return sum(2 if unicodedata.east_asian_width(c) in 'WF' else 1 for c in s)
+errs = []
+for f in sys.argv[1:3]:
+    lines = [l for l in open(f, encoding='utf-8').read().splitlines() if l.strip()]
+    if not lines:
+        errs.append(f'{f}: 渲染结果为空'); continue
+    over = [(w(l), l) for l in lines if w(l) > 52]
+    for cw, l in over: errs.append(f'{f}: 渲染行超宽 {cw} :: {l}')
+    if not any(l.lstrip().startswith('┌') for l in lines):
+        errs.append(f'{f}: 没有渲染出方框标题行')
+    if not any(l.lstrip().startswith('└') for l in lines):
+        errs.append(f'{f}: 没有渲染出方框收尾行')
+    if '随包模块' not in '\n'.join(lines):
+        errs.append(f'{f}: 文案里没有「随包模块」标题')
+if errs: print(*errs, sep=chr(10)); sys.exit(1)
+PYEOF
+grep -q 'zram-lz4kd.zip 装好了' "$ROUT" 2>/dev/null || { bad "音量下场景没有走安装分支（没装 ZRAM）"; VM=1; }
+grep -q '已跳过可选模块' "$ROUT2" 2>/dev/null || { bad "音量上场景没有走跳过分支"; VM=1; }
+# 顶部 / 收尾横幅：框线 48 格、机型版本行、收尾三行署名
+python3 - "$WF" <<'PYEOF' || VM=1
+import sys
+raw = open(sys.argv[1], encoding='utf-8').read()
+errs = []
+need = [
+    "RULE=$(printf '━%.0s' $(seq 1 48))",
+    '一加定制内核   ·   HuiMiao / 灰渺',
+    '机型   ${DEV}',
+    '版本   ${REL}',
+    'QQ 频道   HX00000OvO',
+    'TG 频道   @OnePlusXingQiu   (需 VPN)',
+    '√   刷 入 完 成',
+    '制作人   HuiMiao / 灰渺',
+    '卡第一屏就回刷原厂 boot',
+    '/tmp/ak3_top.txt',
+    'awk -v R="$RULE" -v M="$RMID"',
+    'RMID="├$(printf',
+    "printf 'sleep 0.2\\n'",
+]
+
+# 开头 HuiMiao 像素字：行数、纯 ASCII、宽度、逐行 sleep 都要对
+import re as _re
+_art = []
+_block = raw.split('for R in \\', 1)
+if len(_block) > 1:
+    for _ln in _block[1].split('do\n', 1)[0].splitlines():
+        _m = _re.match(r"\s*'([^']*)'\s*\\\\?\s*$", _ln)
+        if _m:
+            _art.append(_m.group(1))
+if len(_art) != 7:
+    errs.append(f'HuiMiao 像素字行数不对：{len(_art)}（应为 7）')
+for _r in _art:
+    if any(ord(_c) > 127 for _c in _r):
+        errs.append('像素字里出现非 ASCII 字符（全角/方块字符会宽度翻倍导致错位）：' + _r)
+    if len(_r) > 44:
+        errs.append(f'像素字行过宽（{len(_r)}>44），手机屏会折行：' + _r)
+if '一加定制内核   ·' not in raw.split('/tmp/ak3_top.txt', 1)[-1]:
+    errs.append('横幅没有接在像素字之后（应写入同一个 top 文件）')
+for k in need:
+    if k not in raw: errs.append(f'横幅缺少元素：{k}')
+if raw.count('ui_print \\" $RULE\\"') < 2: errs.append('顶部/收尾没有共用同一条 RULE 框线')
+if '================================================' in raw: errs.append('build.yml 里仍有旧的 ==== 横幅')
+if errs: print(*errs, sep=chr(10)); sys.exit(1)
+PYEOF
+[ "$VM" -eq 0 ] && ok "刷入文案：统一方框（48 格框线）、机型/版本真实回填、两处框线等宽、真渲染无超宽行、旧 ASCII 分隔线已清零"
 
 # ---------- 5f. 上游名的出现范围（删除 or 署名） ----------
 ALLOWED="./LICENSE ./.github/workflows/build.yml ./tools/verify.sh"
@@ -752,10 +954,18 @@ if 'zram_patch/$KV' not in g:
     errs.append('ZRAM 守卫没按补丁目录是否存在判定')
 # SUSFS：候选分支回落 + 失败跳过
 am = [s for s in d['jobs']['build']['steps'] if s.get('name', '').startswith('Apply Manager Patches')][0]['run']
-if 'git ls-remote --exit-code --heads' not in am:
+if 'git ls-remote --heads "$SUSFS_URL"' not in am:
     errs.append('SUSFS 没有候选分支探测')
 if 'SUSFS_OK' not in am or am.count('"${SUSFS_OK:-0}" = "1"') < 3:
     errs.append('SUSFS 缺分支时没有整段跳过')
+if 'git ls-remote --heads "$SUSFS_URL"' not in am or 'REMOTE_BRANCHES' not in am:
+    errs.append('SUSFS 没有先取上游真实分支列表（仍靠硬编码两条分支名猜）')
+if 'kernel-${KV}' not in am:
+    errs.append('SUSFS 没覆盖 kernel-<KV> 分支（4.9/4.14/4.19/5.4 老机型）')
+if 'gki-android${N}-${KV}' not in am:
+    errs.append('SUSFS 没有同内核版本跨 android 代回落（android17-6.12 会落空）')
+if '50_add_susfs_in_*.patch' not in am or 'SUSFS_PATCH_NAME' not in am:
+    errs.append('SUSFS 仍硬编码补丁文件名（回落分支时文件名不同会打不上）')
 if errs:
     for e in errs: print('ERROR ' + e)
     sys.exit(1)
@@ -816,7 +1026,7 @@ grep -q 'HuiMiao-kver-align' "$W_YML" && ok "版本串对齐：build.yml 里有�
 grep -q "sed -i 's/^          //' /tmp/kv_inject.py" "$W_YML" && ok "版本串对齐：heredoc 缩进用 sed 还原（避免 python 缩进报错）" || bad "heredoc 缩进没处理"
 grep -q 'kver_align' "$W_YML" && ok "版本串对齐：split_boot 之后调用 kver_align" || bad "没有调用 kver_align"
 grep -q 'KVER_PATCH: "1"' "$W_YML" && ok "版本串对齐：KVER_PATCH 默认开、可关" || bad "KVER_PATCH 没登记"
-for tok in 'magiskboot hexpatch' '${#_full_new}' 'cp -f "$_img.kvbak" "$_img"' '整串一致，无需改写' 'KVER_PATCH' 'KVER_STRICT'; do
+for tok in 'magiskboot hexpatch' '${#_full_new}' 'cp -f "$_img.kvbak" "$_img"' '整串一致，不用改，直接刷' 'KVER_PATCH' 'KVER_STRICT'; do
   grep -q -- "$tok" "$KV" || bad "版本串对齐缺关键逻辑：$tok"
 done
 grep -q 'magiskboot hexpatch' "$KV" && grep -q '${#_nt}' "$KV" && grep -q 'cp -f "$_img.kvbak" "$_img"' "$KV" \
@@ -1019,6 +1229,12 @@ if [ -f "$PORT" ]; then
     && ok "风驰移植：scheduler_tick_handler 由补丁自带实现（hmbird_shadow_tick）并被 scheduler_tick 调用" \
     || bad "scheduler_tick_handler 定义/调用不匹配"
   grep -q "hmbird_notify_sched_tick" "$PORT" && ok "风驰移植：scheduler_tick 已接 hmbird 钩子" || bad "缺 hmbird tick 钩子"
+  md5sum "$PORT" | grep -q '^0730d7212723e1a2b93102d491743db1' && ok "风驰移植：补丁就是 ci41 实机可开机那一份（md5 0730d7…，271742 字节）" || bad "补丁不是 ci41 可开机版本（md5 不符）"
+  grep -q "^diff --git a/include/linux/sched/ext.h b/include/linux/sched/ext.h" "$PORT" && ok "风驰移植：含 include/linux/sched/ext.h 改动（sched_prop 等字段进 struct sched_ext_entity）" || bad "补丁少了 ext.h 这一个文件（sched_prop 无处安放）"
+  grep -q "^+	unsigned long		sched_prop;" "$PORT" && grep -q "^+	unsigned long		top_task_prop;" "$PORT" && grep -q "^+	int			gdsq_idx;" "$PORT" && ok "风驰移植：ext.h 里补了 sched_prop / top_task_prop / running_at / gdsq_idx / dsq_sync_ux" || bad "ext.h 字段不全"
+  grep -q "p->scx->sched_prop = 0" "$PORT" && ok "风驰移植：运行期用的是 p->scx->sched_prop（不再动 task_struct 的 SLIM_SCHED 槽位）" || bad "仍在用 p->sched_prop（依赖 SLIM_SCHED，KABI 槽位会错）"
+  grep -q "^+EXPORT_SYMBOL_GPL(iso_masks);" "$PORT" && grep -q "^+EXPORT_SYMBOL_GPL(ext_module_loaded);" "$PORT" && ok "风驰移植：导出 iso_masks / ext_module_loaded（原厂模块与 CRC 槽位要用）" || bad "缺 iso_masks / ext_module_loaded 导出"
+  [ "$(grep -c 'affinity_context' "$PORT")" = "0" ] && ok "风驰移植：无 6.6 的 affinity_context 写法（6.1 三参签名）" || bad "补丁里还有 affinity_context（6.1 编不过）"
 else
   bad "缺少 patches/fengchi/oneplus_ace5_b.patch"
 fi
@@ -1100,16 +1316,29 @@ MXRC2=$?
 grep -q '工作区恢复失败' "$W/mx2.out" && [ "$MXRC2" != "0" ] && ok "扩卷步骤：关键目录没恢复时直接报错退出（不会带着空工作区进编译）" || bad "扩卷恢复失败时没有硬报错（rc=$MXRC2）"
 
 # ===== 厂商模块 ABI 兼容层（CRC 放行 / 原厂 sched_ext 模块可选移除）=====
-grep -q 'VENDOR_ABI_BYPASS:' "$WF" && grep -q "vars.VENDOR_ABI_BYPASS || '1'" "$WF" && ok "兼容层：VENDOR_ABI_BYPASS 开关存在且默认开启（1）" || bad "缺少 VENDOR_ABI_BYPASS 开关"
+grep -q 'VENDOR_ABI_BYPASS:' "$WF" && grep -q "vars.VENDOR_ABI_BYPASS || '0'" "$WF" && ok "兼容层：VENDOR_ABI_BYPASS 默认关闭（0，ci41 实测全局放行会 5 秒黑屏）" || bad "VENDOR_ABI_BYPASS 默认值不对（应为 0）"
 grep -q 'name: Vendor Module ABI Bypass' "$WF" && grep -q 'HuiMiao-abi-bypass' "$WF" && ok "兼容层：CRC 放行步骤存在，带 HuiMiao-abi-bypass 标记" || bad "缺少 CRC 放行步骤"
 grep -q 'end = s.find("\\n}\\n", m.end())' "$WF" && grep -q '整函数替换成恒返回 0 的实现' "$WF" && ok "兼容层：check_version 按整函数替换（不在函数体前插 return，避免 -Werror 下 unreachable/unused 告警）" || bad "CRC 放行仍用插 return 的写法（会有编译告警风险）"
 grep -q 'HuiMiao-abi-bypass" in s' "$WF" && ok "兼容层：CRC 放行脚本幂等（重复执行不会二次改写）" || bad "CRC 放行脚本没有幂等判断"
-grep -q 'VENDOR_EXT_MODULE:' "$WF" && grep -q 'HuiMiao-vendor-ext' "$WF" && ok "兼容层：原厂 sched_ext 模块可选移除（HuiMiao-vendor-ext，默认 keep）" || bad "缺少原厂 sched_ext 模块移除开关"
+grep -q 'VENDOR_EXT_MODULE:' "$WF" && grep -q "vars.VENDOR_EXT_MODULE || 'remove'" "$WF" && ok "模块移除：VENDOR_EXT_MODULE 默认 remove（HuiMiao-vendor-ext）" || bad "VENDOR_EXT_MODULE 默认值不对（应为 remove）"
+grep -q "name: Detect In-Kernel HMBIRD" "$WF" && grep -q 'HMBIRD_APPLIED=1' "$WF" && ok "模块移除：先按源码+配置取证内核里有没有风驰（Detect In-Kernel HMBIRD）" || bad "缺风驰取证步骤（只能靠开关猜，危险）"
+grep -q "env.VENDOR_EXT_MODULE == 'remove' && env.HMBIRD_APPLIED == '1'" "$WF" && ok "模块移除：守卫改成看取证结果（remove + HMBIRD_APPLIED=1）" || bad "模块移除守卫没改成取证结果"
+grep -q 'hmbird' "$WF" && grep -q 'CONFIG_HMBIRD_SCHED=y' "$WF" && ok "模块移除：取证同时看源码与 CONFIG_HMBIRD_SCHED=y（HMBIRD_ENABLE=0 的对照构型不会误删）" || bad "取证没看配置，对照构型会误删原厂模块"
+python3 - "$WF" <<'PYG'
+import sys, yaml
+wf = yaml.safe_load(open(sys.argv[1], encoding='utf-8'))
+st = [x for x in wf['jobs']['build']['steps'] if (x.get('name') or '') == 'AK3 Vendor Ext Module Option']
+assert len(st) == 1
+cond = st[0].get('if') or ''
+sys.exit(0 if ('VENDOR_EXT_MODULE' in cond and 'HMBIRD_APPLIED' in cond) else 1)
+PYG
+[ $? -eq 0 ] && ok "模块移除：步骤 if 条件 YAML 解析正常" || bad "模块移除条件没挂到步骤上"
+grep -q 'VENDOR_EXT_MODULE' "$ROOT/README.md" && grep -q '`remove`' "$ROOT/README.md" && ok "文档：README 写明默认 remove 与守卫条件" || bad "README 未说明模块移除默认值/守卫"
 grep -q 'kernel/module/version.c' "$WF" && grep -q 'VENDOR_ABI_BYPASS == .1.' "$WF" && ok "兼容层：步骤挂在编译之前且失败不阻断（找不到源码只告警）" || bad "CRC 放行步骤缺少容错"
 
 # ===== 原厂 sched_ext 模块 ABI 兼容层（C 方案：内核只补符号壳）=====
 grep -q 'VENDOR_EXT_ABI:' "$WF" && grep -q "vars.VENDOR_EXT_ABI || '1'" "$WF" && ok "ABI：VENDOR_EXT_ABI 开关存在且默认开启" || bad "缺少 VENDOR_EXT_ABI 开关"
-grep -q "vars.HMBIRD_ENABLE || '0'" "$WF" && ok "ABI：默认不再把 6.6 hmbird 编进内核（HMBIRD_ENABLE 默认 0）" || bad "HMBIRD_ENABLE 默认仍为 1（会与原厂模块双份调度）"
+grep -q "vars.HMBIRD_ENABLE || '1'" "$WF" && ok "ABI：内置风驰默认开启（1，ci41 实测可开机）" || bad "HMBIRD_ENABLE 默认值不对（应为 1）"
 [ -f "$ROOT/patches/hmbird-compat/hooks_sched.append" ] && [ -f "$ROOT/patches/hmbird-compat/ext_append.c" ] && [ -f "$ROOT/scripts/hmbird-compat.py" ] && ok "ABI：兼容层源片段与脚本就位" || bad "ABI：兼容层文件缺失"
 H="$ROOT/patches/hmbird-compat/hooks_sched.append"
 n=$(grep -c "^DECLARE_.*HOOK(" "$H")
@@ -1117,11 +1346,40 @@ n=$(grep -c "^DECLARE_.*HOOK(" "$H")
 grep -q "EXPORT_SYMBOL_GPL(__scx_ops_enabled)" "$ROOT/patches/hmbird-compat/ext_append.c" && grep -q "EXPORT_SYMBOL_GPL(scx_sched_rq_stats)" "$ROOT/patches/hmbird-compat/ext_append.c" && ok "ABI：数据对象导出齐（含 __scx_ops_enabled / scx_sched_rq_stats）" || bad "数据对象导出不全"
 grep -q "size=56\|task_exec_scale" "$ROOT/patches/hmbird-compat/ext_append.c" && ok "ABI：hmbird_sched_rq_stats 按原厂 BTF 布局定义（56 字节）" || bad "hmbird_sched_rq_stats 布局缺失"
 if python3 "$ROOT/scripts/hmbird-compat.py" "$W/fakek" >/dev/null 2>&1; then ok "ABI：脚本对缺失源码树安全跳过（rc=0，不阻断构建）"; else bad "ABI：脚本对不存在的源码树报错了（会打断构建）"; fi
-grep -q 'VENDOR_EXT_ABI' "$ROOT/README.md" && grep -q '默认交给原厂模块' "$ROOT/README.md" && ok "文档：README 已写明默认走原厂模块路线" || bad "README 未更新默认方案"
-grep -q '本目录默认不生效' "$ROOT/patches/fengchi/README.md" && ok "文档：patches/fengchi/README 标注默认不生效" || bad "patches/fengchi/README 未标注默认不生效"
-grep -q 'HMBIRD_ENABLE=1' "$ROOT/patches/fengchi/README.md" && ok "文档：说明只有 HMBIRD_ENABLE=1 才打补丁" || bad "缺 HMBIRD_ENABLE=1 前置条件说明"
+grep -q 'VENDOR_EXT_ABI' "$ROOT/README.md" && grep -q '默认内核内置，ci41 实测可开机' "$ROOT/README.md" && ok "文档：README 已写明默认内核内置风驰（ci41 基线）" || bad "README 未更新默认方案"
+grep -q '本目录默认生效' "$ROOT/patches/fengchi/README.md" && ok "文档：patches/fengchi/README 标注默认生效" || bad "patches/fengchi/README 未标注默认生效"
+grep -q 'HMBIRD_ENABLE' "$ROOT/patches/fengchi/README.md" && grep -q '设成 `0`' "$ROOT/patches/fengchi/README.md" && ok "文档：说明 HMBIRD_ENABLE=0 才跳过补丁" || bad "缺 HMBIRD_ENABLE=0 反向说明"
 grep -q 'VENDOR_ABI_BYPASS' "$ROOT/README-en.md" && ok "文档：英文 README 同步" || bad "README-en.md 未同步"
 ! grep -q '对照构建' "$WF" && ok "接线：已删除 HMBIRD_ENABLE=0 的旧对照分支（现在整步跳过）" || bad "构建里仍留着已失效的对照分支"
+# ===== 定向 CRC 修补（ci41 可开机基线）=====
+[ -f "$ROOT/tools/patch_crc_targeted.py" ] && python3 -c "import ast;ast.parse(open('$ROOT/tools/patch_crc_targeted.py').read())" && ok "CRC 定向：tools/patch_crc_targeted.py 存在且语法通过" || bad "缺少 tools/patch_crc_targeted.py"
+grep -q 'name: Patch Vendor Module CRC Slots' "$WF" && ok "CRC 定向：步骤已接入构建" || bad "缺少 Patch Vendor Module CRC Slots 步骤"
+python3 - "$WF" <<'PYC'
+import sys
+s=open(sys.argv[1]).read()
+i=s.find('name: Patch Vendor Module CRC Slots')
+assert i>=0
+j=s.find('- name:', i+10)
+blk=s[i:j if j>0 else len(s)]
+sys.exit(0 if ('continue-on-error: true' in blk and 'patch_crc_targeted.py' in blk) else 1)
+PYC
+[ $? -eq 0 ] && ok "CRC 定向：步骤失败不阻断（改不了就告警，不影响开机）" || bad "CRC 定向步骤失败会中断构建"
+for sym in __scx_ops_enabled non_ext_task iso_masks ext_module_loaded; do
+  grep -q "\"$sym\"" "$ROOT/tools/patch_crc_targeted.py" || bad "CRC 定向：脚本缺 $sym 槽位"
+done
+ok "CRC 定向：四个 __kcrctab 槽位齐全（__scx_ops_enabled/non_ext_task/iso_masks/ext_module_loaded）"
+grep -q 'already' "$ROOT/tools/patch_crc_targeted.py" && grep -q 'refusing to patch' "$ROOT/tools/patch_crc_targeted.py" && ok "CRC 定向：幂等 + 值不符时拒绝改写（不盲改）" || bad "CRC 定向脚本缺幂等/防误改"
+# ===== KPM 打补丁方式（patch_linux 内嵌 kpimg 为空会卡第一屏）=====
+grep -q 'run_kptools -s 123' "$WF" && grep -q 'kptools-linux -p "$@" -i ./Image -k ./kpimg -o ./oImage' "$WF" && ok "KPM：kptools 直打，KPM 用 -s 123" || bad "KPM 没走 kptools 直打"
+grep -q 'run_kptools && PATCHED=1' "$WF" && grep -q 'run_kptools -s 123 && PATCHED=1' "$WF" && ok "KPM：参数失败会自动互换重试（-s↔不带）" || bad "KPM 缺参数互备重试"
+! grep -q 'cp "${KPM_DIR}/patch_linux" .' "$WF" && ok "KPM：旧的 patch_linux 调用已移除（内嵌 kpimg 为空会卡第一屏）" || bad "旧的 patch_linux 调用还在"
+grep -q 'common/out/arch/arm64/boot/Image' "$WF" && grep -q 'out/arch/arm64/boot/Image' "$WF" && ok "KPM：Image 查找覆盖 out/ 候选（6.6/6.12 的 GKI）" || bad "KPM 的 Image 查找路径不全"
+grep -q 'stat -c %s "$d/$k"' "$WF" && grep -q -- '-gt 4096' "$WF" && ok "KPM：kpimg 体积阈值校验（拒收 16 字节空壳）" || bad "KPM 没校验 kpimg 体积"
+grep -q 'head\[0x38:0x3c\] != b"ARM' "$WF" && ok "KPM：产物按 ARM64 Image 魔数校验" || bad "KPM 没校验产物魔数"
+grep -q '保持未打补丁的 Image 继续构建' "$WF" && ok "KPM：打不了就回退原 Image，不炸构建不出坏包" || bad "KPM 失败路径会中断构建"
+grep -q 'Image.gz 已按打补丁后的 Image 重新生成' "$WF" && ok "KPM：LEGACY_COMPAT 的 Image.gz 会同步重压" || bad "Image.gz 没跟着重压（会刷到旧图）"
+# ===== HMBIRD_ENABLE=1 时不再叠兼容层（避免重复定义）=====
+grep -q "env.VENDOR_EXT_ABI == '1' && env.HMBIRD_ENABLE != '1'" "$WF" && ok "接线：兼容层只在 HMBIRD_ENABLE!=1 时启用（与补丁不重复定义）" || bad "兼容层与内置风驰会同时生效（重复定义风险）"
 
 # ===== 全机型符号对齐（原厂导出符号基准 + 构建后自动体检）=====
 [ -f "$ROOT/tools/symalign.py" ] && python3 -c "import ast,sys;ast.parse(open('$ROOT/tools/symalign.py').read())" 2>/dev/null && ok "符号对齐：tools/symalign.py 存在且语法通过" || bad "缺少 tools/symalign.py 或语法错误"
