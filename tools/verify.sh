@@ -1207,6 +1207,8 @@ grep -q 'end = s.find("\\n}\\n", m.end())' "$WF" && grep -q '整函数替换成�
 grep -q 'HuiMiao-abi-bypass" in s' "$WF" && ok "兼容层：CRC 放行脚本幂等（重复执行不会二次改写）" || bad "CRC 放行脚本没有幂等判断"
 grep -q 'VENDOR_EXT_MODULE:' "$WF" && grep -q 'HuiMiao-vendor-ext' "$WF" && ok "兼容层：原厂 sched_ext 模块可选移除（HuiMiao-vendor-ext，默认 keep）" || bad "缺少原厂 sched_ext 模块移除开关"
 grep -q 'kernel/module/version.c' "$WF" && grep -q 'VENDOR_ABI_BYPASS == .1.' "$WF" && ok "兼容层：步骤挂在编译之前且失败不阻断（找不到源码只告警）" || bad "CRC 放行步骤缺少容错"
+# ===== SUSFS 内核支持：KSU 内置分支检出兜底（v11）=====
+grep -q '内置分支未检出' "$WF" && grep -q 'git checkout -B "$KSU_BUILTIN_BRANCH"' "$WF" && grep -q 'refs/remotes/origin/$KSU_BUILTIN_BRANCH' "$WF" && ok "Root 管理器：setup.sh 的镜像仓库没有内置分支时会从官方仓库拉取并切换（SUSFS Kconfig 不再因落到 main 而丢失）" || bad "缺少 KSU 内置分支检出兜底（SUSFS 会被 olddefconfig 静默丢弃）"
 rm -rf "$MXT" "$MXT2"
 
 # ---------- 7. 报告 ----------
@@ -1229,6 +1231,7 @@ rm -rf "$MXT" "$MXT2"
   echo "| 风驰模式 | Ace 5：固定使用仓内移植补丁（HMBIRD + sched_ext 并存）/ Ace 5 Pro 原版 / 无补丁机型不显示 |"
   echo "| 风驰兼容 | 设备模块 oplus_bsp_sched_ext.ko 的 v8/v9/v10 导出符号、tracepoint/hook、modversions CRC 定向修正、task_struct/scx_entity ABI 对齐 |"
   echo "| 兼容层 | HMBIRD_ENABLE 对照构建、VENDOR_ABI_BYPASS CRC 放行、VENDOR_EXT_MODULE 原厂模块移除开关 |"
+  echo "| SUSFS 内核支持 | KSU 内置分支检出兜底（SukiSU Nova builtin-new；镜像缺分支时从官方仓库补拉） |"
   echo "| Root 管理器 | SukiSU Nova / FinaSU / BaKaSU 集成参数 + 兜底路径 |"
   echo "| 热切换 | 模块打包 e2e + action.sh 三种场景 |"
   echo "| 管理器取包 | 完全上游写法：workflow 文件 + 精确产物名 + 上游原文提示（无自定义兜底） |"
