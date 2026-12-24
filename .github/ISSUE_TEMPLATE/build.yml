@@ -1,15 +1,17 @@
 name: 一键编译（多选机型）
-description: 勾选想编的机型，提交即自动开跑（可多选，不用手打机型名）
+description: 勾选想编的机型（可多选），需要的话再勾编译选项，提交即自动开跑
 title: "[build] 编译请求"
 labels: ["build"]
 body:
   - type: markdown
     attributes:
       value: |
-        勾选机型后点 **Submit new issue**，机器人会自动触发 `build.yml` 编译，编完在本 issue 回复产物名。
+        勾选机型后点 **Submit new issue**，机器人会自动触发 `build.yml` 编译，编完在本 issue 回复产物名与运行链接。
 
-        - 可以多选：勾多少台编多少台（并行 job，注意分钟数与磁盘）
-        - 其它编译选项（KPM / 风驰 / ZRAM / SUFFIX 等）请走 Actions 页面的 Run workflow
+        - 可以多选：勾多少台编多少台（并行 8 台一路，注意账号分钟数与磁盘）
+        - **多选（≥2 台）会自动停用缓存**，单台才走 ccache，避免多机型共用一个缓存互相污染
+        - 机型不支持的功能会自动跳过（天玑不用极速编译、没补丁的机型不打风驰、内核版本没补丁的功能不启用），不报错、不中断
+        - 想改勾选：改完把本 issue **关闭再重新打开**，会按新勾选重跑
 
   - type: checkboxes
     id: group1
@@ -93,11 +95,46 @@ body:
         - label: "Turbo 6（oneplus_turbo_6）"
         - label: "Turbo 6V（oneplus_turbo_6v）"
         - label: "Turbo 6X（oneplus_turbo_6x_b）"
-  - type: input
-    id: note
+
+  - type: checkboxes
+    id: patch_mode
     attributes:
-      label: 备注（可留空）
-      description: 需要的后缀或补充说明写这里
-      placeholder: 例如 SUFFIX=-HuiMiao
-    validations:
-      required: false
+      label: "内核修补方式（三选一，不勾＝不打修补）"
+      options:
+        - label: "KPM 修补（kptools -p -s 123，推荐）（KPM=KPM）"
+        - label: "KPN 兼容模式（kptools -p，老管理器用）（KPM=KPN）"
+        - label: "不打修补（KPM=N/A）"
+  - type: checkboxes
+    id: susfs_mode
+    attributes:
+      label: "SUSFS 来源（三选一，不勾＝不用 SUSFS）"
+      options:
+        - label: "走 CI 产物（最新，但要等构建）（SUSFS_CI=CI）"
+        - label: "走 Release 产物（稳定版）（SUSFS_CI=Release）"
+        - label: "不用 SUSFS（SUSFS_CI=N/A）"
+
+  - type: checkboxes
+    id: features
+    attributes:
+      label: "附加功能（可多选，不勾＝不加）"
+      options:
+        - label: "风驰驱动 HMBIRD 1.0（SCHED_HMBIRD）"
+        - label: "ZRAM 附加模块 lz4kd 8G（ZRAM_ON）"
+        - label: "LZ4 升级到上游最新（LZ4_UPDATE）"
+        - label: "关键分区写入保护 BBG（LSM_BBG）"
+        - label: "网络功能拓展 NETFILTER（NETFILTER）"
+        - label: "网络拥塞控制 BBRv3+ECN（CCM）"
+        - label: "NoMount 挂载元模块（NOMOUNT）"
+        - label: "Unicode 不可见字码点修复（UNICODE_BYPASS）"
+        - label: "DroidSpaces 轻量容器支持（DROID_SPACES）"
+        - label: "Re-Kernel（RE_KERNEL）"
+        - label: "SUSFS 拉 DEV 分支（SUSFS_DEV）"
+        - label: "极速编译（天玑机型自动跳过）（FAST_BUILD）"
+        - label: "管理器内热切换模块（HOT_SWITCH）"
+
+  - type: checkboxes
+    id: cache_mode
+    attributes:
+      label: "缓存"
+      options:
+        - label: "启用缓存（复用 ccache，编得更快；改了编译参数可能读到旧对象）（CACHE）"
