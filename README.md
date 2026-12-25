@@ -277,27 +277,24 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 - 内核层同理：`curl -LSs "https://raw.githubusercontent.com/<repo>/${KSU_MANAGER_BRANCH}/kernel/setup.sh" | bash -s "$KSU_BUILTIN_BRANCH"`（KernelSU / KernelSU-Next 的 URL 带上游那个 `refs/heads/`），`KSUVER` = 该仓库 `git rev-list --count` + 固定偏移（Nova 30996 / BaKaSU 30700 / 其余 30000）。
 - 关于版本：编进内核的 `KSUVER` 和包里 apk 的名字都由各自上游算出来，不再做额外比对（上游怎么做就怎么做）；如果两边不同步，日志里能看到实际取到的包名和 `KSUVER`，自行判断。
 
-### 内核版本串（vermagic）对不上就不开机
+### 内核版本串（vermagic）：不一致到底会不会挡模块
 
-内核的 release 串是**整串**参与 vermagic 比对的，不只是 `6.1.141` 这个数字：
+先给结论（2026-12-25 对 Linux v6.1 源码核对，见文末「release 串不一样到底会不会挡模块」）：
 
-```
-6.1.141-android14-0-o-g9e10265f1fc42c     ← 原厂（设置 → 关于手机 → 内核版本）
-6.1.141-android14-3-o-g0a1b2c3d4e5f6-HuiMiao  ← 自己编的，比上面的多/少了字符
-```
-
-后三位 hash、带不带 `-HuiMiao`、随机后缀是几位，**任何一位不同，`vendor_dlkm` 里的 .ko 就全部加载失败**，表现是卡第一屏、闪一下自动重启。实测：一加 Ace 5 `16.0.7.200` 的原厂串是 `6.1.141-android14-0-o-g9e10265f1fc42c`，sublevel 与 OSS 源码一致，问题全在后缀。
+- **带 `__versions`（`CONFIG_MODVERSIONS=y` 编出来的）模块，release 串不参与比较。** 上游 `same_magic()` 在 `has_crcs` 时会 `strcspn` 跳过第一段，只比后面的 `SMP preempt mod_unload modversions aarch64`。
+- 也就是说 `-g9e10265f1fc42c`、`-HuiMiao`、随机后缀这些**不会让 `vendor_dlkm` 的模块拒载**；历史上「串不一致 → 卡第一屏」的真实原因是 `__kcrctab` 逐符号校验失败（CRC 对不上才是模块加载失败的那一把刀）。
+- release 串仍然建议对齐：`uname -r` / 「关于手机」显示一致、`KVER_PATCH` 的等长替换逻辑才生效、老内核（`MODVERSIONS=n`，此时会退化成整串 `strcmp`）也不会踩坑。
 
 两条修法，建议**先用第一条**：
 
 1. **构建时对齐（干净、零风险）**：表单里 `SUFFIX` 直接贴原厂整段，例如
    `android14-0-o-g9e10265f1fc42c`（就是"关于手机 → 内核版本"里 `6.1.141-` 之后的部分）。
    填以 `android` 开头的值时会走**整段模式**，不再拼 `KANDROID_VERSION`，编出来的串与原厂逐字相同。
-   **不要**留空（留空会生成随机伪官方后缀，位数和 hash 都不可能跟原厂一样，必炸）。
+   留空时会生成随机伪官方后缀，位数和 hash 不可能跟原厂一样——带 modversions 的模块照样能加载，但显示不一致，**能填就填**。
 2. **安装时对齐（兜底）**：`KVER_PATCH=1`（默认）时，AK3 会解出原机内核的整串，与包内 `Image` 的整串比对：
    - 完全一致 → 直接刷；
    - 长度相同、只有 hash 不同 → `magiskboot hexpatch` 把整串（`Linux version` 与 vermagic 两处）等长替换成本机的；
-   - 长度不同（例如带 `-HuiMiao`、随机后缀位数不对）→ 无法等长改写，**默认告警后继续刷**（2026-12-22 实测：Ace 5 用与 Stock 不同串的包能正常开机，说明 vendor 模块并不逐字校验 vermagic）；要严格拦截则把 `KVER_STRICT` 设成 `1`，那时会中止不写 boot。
+   - 长度不同（例如带 `-HuiMiao`、随机后缀位数不对）→ 无法等长改写，**默认告警后继续刷**（2026-12-22 实测：Ace 5 用与 Stock 不同串的包能正常开机）；要严格拦截则把 `KVER_STRICT` 设成 `1`，那时会中止不写 boot。
 
 改完后刷入界面会打印三行：`包内内核版本 / 本机内核版本 / 已改写为`，刷之前就能确认。
 
@@ -464,11 +461,116 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 > 原因：内置风驰在 Ace 5 上一进游戏就关机重启（热路径裸指针 / cpumask 越界，见下面「进游戏就关机重启」一节）。
 > 现在 Ace 5 在前置检查里直接判 `STOCK_SCHED=1` → `SUP_HMBIRD=0`、`SCHED_MODE=stock`，
 > 勾不勾 `SCHED_HMBIRD` 都会被跳过，`patches/fengchi/oneplus_ace5_b.patch` 也不再被读取（连"补丁在不在"都不校验，不会再 `exit 13`）。
-> 原厂模块靠 `VENDOR_EXT_ABI=1`（补符号壳）+ `Patch Vendor Module CRC Slots`（定向改 4 个 `__kcrctab`）加载；
-> 兼容层现在是**按取证门控**（`HMBIRD_APPLIED != 1` 就补壳），不再是只看 `HMBIRD_ENABLE`。
+> 原厂模块靠四样东西同时成立才挂得上：`VENDOR_EXT_ABI=1`（补符号壳）、`Patch Vendor Module CRC Slots`
+> （按模块自己的 `__versions` **全量对齐 127 条** `__kcrctab`）、构建期强制 `MODVERSIONS/MODULE_UNLOAD`、
+> AK3 安装时整串对齐 `uname -r`。兼容层是按取证门控的（`HMBIRD_APPLIED != 1` 就补壳），不再是只看 `HMBIRD_ENABLE`。
 
 风驰（HMBIRD）在 Ace 5 出厂固件里其实是**模块** `oplus_bsp_sched_ext.ko`（调试信息里留着 `../vendor/oplus/kernel/cpu/sched_ext/hmbird/hmbird_misc.c`），
-但把它当模块用这条路在自编译内核上很难走通：它的 `__versions` 里有 127 条 CRC，自编译内核的 genksyms 结果对不上就整批拒载。
+把它当模块用的难点全在「四道门」，任何一门不过都是**静默拒载**（手机照常开机，只是对应功能没有）：
+
+| 门 | 要求 | 谁负责 |
+|---|---|---|
+| vermagic | 带 `__versions` 的模块**不比 release 串**（上游 `same_magic()` 会先跳过第一段），只比 flags | 只要内核 `CONFIG_MODVERSIONS=y`（构建期已强制）；串是否等长只影响 `uname -r` 显示，不挡加载。厂商若把 `has_crcs` 分支去掉，`tools/relax-vermagic.py` 会自动放宽成只比 X.Y.Z |
+| 内核配置 | `MODULES=y`、`MODULE_UNLOAD=y`、`MODVERSIONS=y`；不能 `TRIM_UNUSED_KSYMS=y`、不能 `MODULE_SIG_FORCE=y`；`CFI_CLANG` 必须与模块一致（模块带 `__kcfi_typeid_*`，是 KCFI 编的） | 构建期 `scripts/config` 强制前三项、关后两项；CFI 只在预检里报结果 |
+| 导入符号 | 4257 条导入符号里，内核得自己导出绝大部分 | 内核源码本身；`VENDOR_EXT_ABI` 符号壳只在源码真缺时补 |
+| `__kcrctab` | 每条槽位等于模块 `__versions` 里的值 | `tools/patch_crc_all.py` 全量对齐 |
+
+`vendor-modules/` 里现在有 `oplus_bsp_sched_ext.ko`（87840 B，vermagic `6.1.157-android14-11-o-gc2caebd65330`）、
+`oplus_bsp_game_opt_oki.ko`，以及从整份 vendor_dlkm（442 个 .ko）算出来的 `vendor_dlkm.versions.txt`：
+**27106 条导入去重成 4257 个符号，同一符号在所有模块里 CRC 完全一致（冲突 0）**。
+只对齐风驰那 127 条没用 —— `CONFIG_MODVERSIONS` 是逐符号校验的，其它模块照样全挂（这才是历史上「5 秒黑屏」的真相）。
+所以现在是按整份分区对齐：4257 条全写，再逐条核。
+
+`sched_ext` 的 `.modinfo` 里 `depends=` 写着 `sched-walt,game_opt_oki,sched_assist,minidump`，
+但 `modules.dep` 只写出真实依赖两个（`game_opt_oki` + `qcom_lpm`）：`sched-walt` / `sched_assist` / `minidump`
+在 vendor_dlkm 里根本不存在，它们导出的 `walt_rq`、`register_hmbird_sched_ops`、`msm_minidump_add_region`
+这些符号是**内核内置**的。也就是说：不用再找这几个 `.ko`，要保证的是我们的内核照样导出它们。
+
+### 低系统版本能不能用高系统版本的模块（反之亦然）
+
+实测（`tools/ko-diff.py` 逐段比两份 `oplus_bsp_sched_ext.ko`，各 87840 字节）：
+
+```
+✅ .text 逐字节相同 → 代码、字段访问偏移、内联展开全都一致
+⚠ __versions 里 1 条 CRC 不同：walt_rq  a9fadbdf → f245cbc1
+⚠ depends 变了：...,oplus_bsp_game_opt,... → ...,oplus_bsp_game_opt_oki,...
+· vermagic 变了：6.1.141-...-g28503fa74f29 → 6.1.157-...-gc2caebd65330
+其余差异全在元数据：.modinfo / .symtab / .strtab / .note.gnu.build-id / __bug_table
+```
+
+1902 个不同字节，**没有一个落在 `.text`**。所以跨系统版本这件事，实际障碍只有两条，而且都能解：
+
+| 障碍 | 后果 | 解法 |
+|---|---|---|
+| `walt_rq` 一条 CRC 不同 | `insmod` 报 `walt_rq: disagrees about version of symbol` 拒载 | `tools/patch_crc_all.py` 全量对齐 `__kcrctab`（构建期自动做） |
+| `depends` 里模块名 `game_opt` → `game_opt_oki` | 只影响 `modprobe` 依赖解析；`insmod` 不查 `depends` | 同一分区里存在新名字的 `.ko` 就行（新系统分区本来就有）；在旧系统上换新模块则需手工按序 `insmod` |
+
+关键点：**`.text` 一致就意味着模块编译时用的字段偏移一分没变**，所以「跨版本会让模块按新布局读旧结构、热路径崩」这个担心在本例里不成立（这条我先前说重了，实测推翻）。CRC 变化只说明头文件里的声明文本变了（例如尾部追加字段、`__UNIQUE_ID`/tracepoint 变动），模块真正访问的那几个偏移没动。
+
+但这是**逐案结论，不是通用规律**——所以给了 `tools/ko-diff.py`：任何两份 `.ko` 丢进去，10 秒出「`.text` 是否一致 / 哪些 CRC 不同 / depends 是否变」和一行判定。`.text` 不同就必须整版本配套，别赌。
+
+### 能不能逆向上游内核源码来对齐 ABI（而不是改 Image 的 __kcrctab）
+
+结论先说：**能对齐，但不能"反编译出 C 代码"，只能"用 CRC 当指纹去校源码/配置"**。
+
+CRC 的来源是 genksyms：它把符号的**规范化类型声明文本**做 crc32，同一段声明 → 同一个 CRC，
+确定性、可复算。所以对齐的本质是「让 genksyms 看到的声明文本和厂商编的时候一模一样」，
+而不是从 32 位 CRC 反推出结构体字段（那是 2^32 对 1 的有损映射，反解不存在）。
+
+三层可做，成本从低到高：
+
+| 层 | 做什么 | 能解决多少 | 成本 |
+|---|---|---|---|
+| 1. 清单核对 | `tools/abi-diff.py` 把原厂 4257 条 CRC 和本内核 `Module.symvers` 逐条比，给出对齐率 + 差异分类 | 定位 100%，一个不落 | 秒级，已接进构建 |
+| 2. 配置对齐 | 差异符号里绝大多数是 `#ifdef CONFIG_*` 包着的字段（`struct module`、tracepoint、`struct walt_rq`）；照着提示逐项比 defconfig、开关复算 | 通常能清掉大半 | 小时级 |
+| 3. 源码对齐 | 差异指向 OTA 新增字段时，只能找**对应版本**的厂商源码；`OnePlusOSS/android_kernel_common_oneplus_sm8650` 目前只到 `oneplus/sm8650_b_16.0.0_ace_5`（Makefile SUBLEVEL=141），真机 16.0.7.x 的 6.1.157 源码未发布 | 剩下的硬骨头 | 可能无解 |
+
+关键前提：**旧系统版本和新系统版本的模块 ABI 不是一回事**。`walt_rq` 在旧系统（6.1.141）那份模块里是
+`f245cbc1`，在新系统（6.1.157）那份里是 `a9fadbdf` —— 同一个符号两种 CRC，因为两个系统版本各自编内核、
+各自的 `struct` 定义。所以：
+
+| 目标系统 | 厂商源码 | 源码对齐可行性 | 建议 |
+|---|---|---|---|
+| 旧系统 6.1.141 | OSS 有（`oneplus/sm8650_b_16.0.0_ace_5`，SUBLEVEL=141） | **高**：同源同配置时 CRC 天然一致 | 优先源码对齐，`abi-diff.py` 核对到 100% 后一个字节都不用改 |
+| 新系统 6.1.157 | OSS **没发布**（16 个分支里没有 6.1.157） | 只到配置层，struct 差异修不掉 | `patch_crc_all.py` 按 6.1.157 清单写 `__kcrctab` |
+
+也就是说「拿 6.1.141 的源码去对齐 6.1.157 的模块」这条路本身是错的——差异不是配置没对上，
+而是**跨系统版本**。工具现在会自动处理这件事：按本内核的 `kernel.release` / Makefile 版本挑
+`profiles/<kver>` 那一档，挑不到同版本才回落最大档，并打 `::warning title=模块分档::` 明确告诉你
+「这是跨系统版本的 CRC 表，写进本版本内核会让本版本的模块加载失败」。
+
+因此本仓库的取舍是：**源码侧只做客 1 + 客 2（可视、可收敛），最终一致性交给 `tools/patch_crc_all.py`
+把模块要的 CRC 直接写到 Image 的 `__kcrctab` 槽位**——两者数学等价（模块只认槽里的 4 字节），
+但改产物不动源码，不会引入编译期风险，也不会因为一次 OTA 又要重啃一遍结构体。
+
+### release 串不一样到底会不会挡模块（2026-12-25 核对源码后的结论）
+
+会被挡的说法不准确。Linux v6.1 `kernel/module/version.c`：
+
+```c
+int same_magic(const char *amagic, const char *bmagic, bool has_crcs)
+{
+        if (has_crcs) {                      /* 模块有 __versions 段 */
+                amagic += strcspn(amagic, " ");   /* 跳过第一段 = release 串 */
+                bmagic += strcspn(bmagic, " ");
+        }
+        return strcmp(amagic, bmagic) == 0;
+}
+```
+
+原厂 vendor_dlkm 的 `.ko` 全部带 `__versions`，所以 `6.1.157-android14-11-o-gc2caebd65330` 与
+`6.1.157-android14-11-HuiMiao` 只比后面那段 `SMP preempt mod_unload modversions aarch64`，**能过**。
+真正让模块挂不上的是 `__kcrctab` 的 CRC（历史「5 秒黑屏」也是这个，不是串）。
+
+只有两条路会被串挡住，都有兜底：
+
+| 情况 | 后果 | 兜底 |
+|---|---|---|
+| 内核没开 `CONFIG_MODVERSIONS` | `has_crcs=0` → `strcmp` 全串比 | 构建期强制 `MODVERSIONS=y`（且没有 CRC 表本来也不该混用厂商模块） |
+| 厂商删掉了 `has_crcs` 分支 | 退化成逐字比全串 | `Module Vermagic Policy` 步骤核对源码语义，发现就自动放宽成只比 `X.Y.Z`（`tools/relax-vermagic.py`，幂等） |
+
+AK3 的 `kver-align` 仍然保留：它改的是 `uname -r` 的显示值（有些用户态 / 检测脚本会读），
+但它**只有等长才能改**，所以别再把它当成"模块能不能加载"的开关。
 
 所以默认走**内核内置**：勾上 `SCHED_HMBIRD`、`HMBIRD_ENABLE=1`（默认），把 `patches/fengchi/oneplus_ace5_b.patch` 打进内核。
 
@@ -476,7 +578,7 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 |---|---|---|
 | `HMBIRD_ENABLE` | `1` | `1` = 打风驰移植补丁，内核自带风驰；`0` = 完全不打补丁（改由原厂模块提供，需要下面的兼容层） |
 | `VENDOR_ABI_BYPASS` | `0` | 全局放行 `kernel/module/version.c` 的 `check_version()`。**默认关**：ci38 实测开启后 5 秒黑屏（因为连 ABI 真不匹配的厂商模块也放行了） |
-| `VENDOR_EXT_ABI` | `1` | 给原厂模块补符号壳（`hmbird_dir`、`ext_module_loaded`、`scx_sched_rq_stats`、`__scx_ops_enabled`、`non_ext_task`、`task_is_scx`、`scx_get_md_info` + 12 条厂商钩子）。仅在 `HMBIRD_ENABLE=0` 时启用 |
+| `VENDOR_EXT_ABI` | `1` | 给原厂模块补符号壳（`hmbird_dir`、`ext_module_loaded`、`scx_sched_rq_stats`、`__scx_ops_enabled`、`non_ext_task`、`task_is_scx`、`scx_get_md_info` + 12 条厂商钩子）。门控是「内核里真没内置风驰」（`HMBIRD_APPLIED != 1`），源码里已有 `kernel/sched/hmbird*` 时自动跳过避免重复定义 |
 | `MSM_SCHED_PROP` | `0` | **默认已关**。`1` = 打补丁时保留 `msm_drv.c` 里给 DRM 事件线程打的 `SCHED_PROP_DEADLINE_LEVEL3`。这一行历史上导致过 5 秒黑屏，游戏高刷场景也会把显示提交线程压进风驰 deadline 队列 |
 | `HMBIRD_GUARD` | `1` | 打完补丁后跑 `tools/hmbird-guard.py` 加固热路径：`get_hmbird_ts()` 裸指针 NULL 解引用、`find_idx_from_task()` 的 `cpumask_any()` 越界、cgroup 挂载钩子缺 `kn` 校验、`cpu.hmbird.deadline` 越界读。改不上就停在构建里，绝不产出半加固内核 |
 | `HMBIRD_GAME_SAFE` | `1` | 关掉只在游戏里才会被打开的三条附加机制：心跳超时异步退调度、`watchdog_enable` 一开等于全任务判卡死、帧率感知 yield |
@@ -485,9 +587,12 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 
 三条关键修复（都是实测踩出来的）：
 
-1. **定向改 CRC 槽（`Patch Vendor Module CRC Slots`）**：不再全局放行，只用新编 `vmlinux` 里 `__crc_*` 的地址，把 Image 里 4 个 `__kcrctab` 槽位改写成原厂模块期望的值
-   —— `__scx_ops_enabled` `0x85F027AB`、`non_ext_task` `0xFD0701E9`、`iso_masks` `0xCB6A4C44`、`ext_module_loaded` `0x2D91F265`（取自 Ace 5 ColorOS 16 / 6.1.141 的 `oplus_bsp_sched_ext.ko`）。
-   脚本 `tools/patch_crc_targeted.py` 是 stdlib-only、幂等，槽位当前值既不是期望值也不是本次 symvers 值时会**拒绝改写**（不盲改）。这一步 `continue-on-error`，改不了只告警，不影响开机。
+1. **按模块清单全量改 CRC 槽（`Patch Vendor Module CRC Slots`）**：不再全局放行 `check_version()`（ci38 实测那样会 5 秒黑屏），
+   也不只写死改 4 个槽。现在直接读原厂 `.ko` 自己的 `__versions`，把 Image 里对应 `__kcrctab` 槽位**全量**改写成它期望的值
+   （Ace 5 那份是 127 条；历史上写死的 4 条 `__scx_ops_enabled=0x85F027AB` / `non_ext_task=0xFD0701E9` / `iso_masks=0xCB6A4C44` / `ext_module_loaded=0x2D91F265` 经核对就在这 127 条里，来源同一份模块）。
+   `tools/patch_crc_all.py` 是 stdlib-only、幂等，槽位当前值既不是期望值也不是本次 symvers 值时会**拒绝改写**（不盲改）；
+   找不到 `.ko` 才回落到老的 `tools/patch_crc_targeted.py` 4 槽版。这一步 `continue-on-error`，改不了只告警，不影响开机。
+   改完紧接着 `Vendor Module ABI Preflight` 把四道门实测结果摊在日志里（搜 `[门 1]`~`[门 4]`），缺哪条一眼能看到。
 2. **KPM 改 kptools 直打**：旧写法跑 `patch_linux`，它内嵌的 `kpimg` 是空的（version 0 / 0x10 字节），会把内核入口分支指到文件外 → **卡第一屏**。现在改成
    `kptools-linux -p -s 123 -i ./Image -k ./kpimg -o ./oImage`，并给 Image 查找补了 `common/out/`、`out/` 候选路径。
 3. **兼容层不再和内置风驰叠加**：`VENDOR_EXT_ABI` 步骤加了 `HMBIRD_ENABLE != '1'` 条件，否则补丁里的同名定义会和符号壳重复定义、编译直接挂。
@@ -538,9 +643,9 @@ cat /proc/kallsyms | grep -c hmbird                    # 内核里有没有 hmbi
 
 | 场景 | 参数 |
 |---|---|
-| Ace 5（默认：原厂模块） | 什么都不用改：`STOCK_SCHED=1` 自动生效，`HMBIRD_ENABLE=1` 也没用（补丁步骤被 `SUP_HMBIRD=0` 挡掉）。产物是原厂 `oplus_bsp_sched_ext.ko` + 内核符号壳 + 定向 CRC |
+| Ace 5（默认：原厂模块） | 什么都不用改：`STOCK_SCHED=1` 自动生效，`HMBIRD_ENABLE=1` 也没用（补丁步骤被 `SUP_HMBIRD=0` 挡掉）。产物是原厂 `oplus_bsp_sched_ext.ko` + 内核符号壳 + 127 条全量 CRC |
 | Ace 5 Pro 等上游有补丁的机型（内核内置，ci41 实测可开机有 scx） | 勾 `SCHED_HMBIRD`：`HMBIRD_ENABLE=1`、`VENDOR_ABI_BYPASS=0`、`ABI_ALIGN=1`、`VENDOR_EXT_MODULE=remove`（默认值，会自动删原厂模块） |
-| 改走原厂模块（不打补丁） | `HMBIRD_ENABLE=0`（此时 `VENDOR_EXT_ABI=1` 自动补符号壳）；全局放行别开，靠定向 CRC 就够 |
+| 改走原厂模块（不打补丁） | `HMBIRD_ENABLE=0`（此时 `VENDOR_EXT_ABI=1` 自动补符号壳）；全局放行别开，靠全量 CRC 就够 |
 | 完全不想要风驰 | `SCHED_HMBIRD` 不勾（内核不带风驰，原厂模块保留、风驰照旧由它提供）；要连它也没了只能刷完手动删 `/vendor_dlkm/lib/modules/oplus_bsp_sched_ext.ko` |
 
 行为说明：
