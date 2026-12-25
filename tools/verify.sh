@@ -1196,6 +1196,55 @@ else
   bad "HMBIRD 启用切类循环缺少 reject_change_to_hmbird 过滤（v12）"
 fi
 
+# ---------- 6.10g HMBIRD 全 RT 拒绝与 fork 顺序修正（v13） ----------
+if python3 - "$PORT" <<'PYRT'
+import sys
+s = open(sys.argv[1], encoding='utf-8').read()
+def block(path):
+    i = s.find('diff --git a/%s b/%s' % (path, path))
+    if i < 0:
+        return ''
+    j = s.find('diff --git ', i + 10)
+    return s[i:j if j != -1 else None]
+def added(path):
+    b = block(path)
+    out = []
+    for l in b.splitlines():
+        if l.startswith('+++') or l.startswith('---') or l.startswith('@@'):
+            continue
+        if l.startswith('+') or l.startswith(' '):
+            out.append(l[1:])
+    return '\n'.join(out)
+hb = added('kernel/sched/hmbird/hmbird.c')
+core = added('kernel/sched/core.c')
+reject_ok = ('bool reject_change_to_hmbird(struct task_struct *p, int prio)\n'
+             '{\n\treturn rt_prio(prio);\n}') in hb
+crit_ok = ('int sp_dl = get_hmbird_ts(p)->sched_prop & SCHED_PROP_DEADLINE_MASK;\n'
+           '\n\treturn (p->prio < (MAX_RT_PRIO >> 1) &&\n'
+           '\t\t(sp_dl < SCHED_PROP_DEADLINE_LEVEL3));') in hb
+prio_ok = ('else if (on_hmbird && rt_prio(prio) &&\n'
+           '\t\t\t!reject_change_to_hmbird(p, prio))\n'
+           '\t\tp->sched_class = &hmbird_sched_class;') in hb
+fork_ok = ('#ifdef CONFIG_HMBIRD_SCHED\n'
+           '\t} else if (rt_prio(p->prio)) {\n'
+           '\t\tp->sched_class = &rt_sched_class;\n'
+           '\t} else if (task_on_hmbird(p)) {\n'
+           '\t\tp->sched_class = &hmbird_sched_class;\n'
+           '#else\n'
+           '\t} else if (rt_prio(p->prio)) {\n'
+           '\t\tp->sched_class = &rt_sched_class;\n'
+           '#endif\n'
+           '\t} else {\n'
+           '\t\tp->sched_class = &fair_sched_class;\n'
+           '\t}') in core
+sys.exit(0 if reject_ok and crit_ok and prio_ok and fork_ok else 1)
+PYRT
+then
+  ok "风驰兼容：reject_change_to_hmbird 拒绝全部 RT 任务、is_critical_system_task 保持原判据、hmbird_setscheduler_prio 与 sched_fork 先判 rt_prio（v13，消除 RT 切类遗留 balance_callback 的 WARN/硬挂）"
+else
+  bad "HMBIRD 仍会放进低优先级 RT 任务或 fork 的 RT 子任务（v13）"
+fi
+
 # ---------- 6.10b 编译失败要能自己说出是哪个文件挂了 ----------
 FASTLOG=$(python3 - "$W_YML" <<'PYF'
 import sys, yaml
@@ -1275,7 +1324,7 @@ rm -rf "$MXT" "$MXT2"
   echo "| 机型决策 | $(grep -vc '^#' "$TSV") 机型 × 6 种 KMI 兼容守卫（含 Android 17 / 6.17） |"
   echo "| 功能开关 | 10 个功能的 SUP_* 输出 |"
   echo "| 风驰模式 | Ace 5：固定使用仓内移植补丁（HMBIRD + sched_ext 并存）/ Ace 5 Pro 原版 / 无补丁机型不显示 |"
-  echo "| 风驰兼容 | 设备模块 oplus_bsp_sched_ext.ko 的 v8/v9/v10/v11/v12 导出符号、tracepoint/hook、modversions CRC 定向修正、task_struct/scx_entity ABI 对齐、影子 tick 定时器初始化、关键系统 RT 任务切类过滤 |"
+  echo "| 风驰兼容 | 设备模块 oplus_bsp_sched_ext.ko 的 v8/v9/v10/v11/v12/v13 导出符号、tracepoint/hook、modversions CRC 定向修正、task_struct/scx_entity ABI 对齐、影子 tick 定时器初始化、全 RT 任务切类拒绝与 fork 顺序修正 |"
   echo "| 兼容层 | HMBIRD_ENABLE 对照构建、VENDOR_ABI_BYPASS CRC 放行、VENDOR_EXT_MODULE 原厂模块移除开关 |"
   echo "| Root 管理器 | SukiSU Nova / FinaSU / BaKaSU 集成参数 + 兜底路径 |"
   echo "| 热切换 | 模块打包 e2e + action.sh 三种场景 |"
