@@ -1,0 +1,362 @@
+diff --git a/include/linux/sched/hmbird.h b/include/linux/sched/hmbird.h
+new file mode 100644
+index 000000000..07766f725
+--- /dev/null
++++ b/include/linux/sched/hmbird.h
+@@ -0,0 +1,82 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * HMBIRD (风驰) vendor interface definitions.
++ *
++ * The vendor module oplus_bsp_sched_ext.ko carries the whole HMBIRD
++ * policy implementation.  The kernel side only has to provide the
++ * handful of symbols that module imports.
++ *
++ * Slot layout inside android_oem_data1[], reverse engineered from the
++ * shipping oplus_bsp_sched_ext.ko of OnePlus Ace 5 (sm8650, 6.1.141):
++ *   task_struct::android_oem_data1[1]   -> struct hmbird_entity *
++ *   rq::android_oem_data1[14]           -> struct hmbird_ops *
++ *   rq::android_oem_data1[15]           -> struct hmbird_rq *
++ */
++#ifndef _LINUX_SCHED_HMBIRD_H
++#define _LINUX_SCHED_HMBIRD_H
++
++#include <linux/types.h>
++#include <linux/atomic.h>
++#include <linux/cpumask.h>
++
++#define HMBIRD_TS_IDX	1
++#define HMBIRD_OPS_IDX	14
++#define HMBIRD_RQ_IDX	15
++
++struct task_struct;
++struct rq;
++struct proc_dir_entry;
++
++#define get_hmbird_ts(p)	\
++	((struct hmbird_entity *)((p)->android_oem_data1[HMBIRD_TS_IDX]))
++
++#define get_hmbird_rq(rq)	\
++	((struct hmbird_rq *)((rq)->android_oem_data1[HMBIRD_RQ_IDX]))
++
++#define get_hmbird_ops(rq)	\
++	((struct hmbird_ops *)((rq)->android_oem_data1[HMBIRD_OPS_IDX]))
++
++/*
++ * Callback set handed over by oplus_bsp_sched_ext.ko through
++ * register_hmbird_sched_ops().  Only the first slot is populated by the
++ * shipping module, so this struct is exactly one pointer wide.
++ */
++struct hmbird_ops {
++	bool (*task_is_scx)(struct task_struct *p);
++};
++
++/*
++ * Callback set handed over by oplus_bsp_sched_ext.ko through
++ * register_walt_ops().  sched_walt uses these to decide whether normal
++ * WALT accounting still applies to a task.
++ */
++struct walt_ops {
++	bool (*scx_enabled)(void);
++	bool (*has_non_ext_task)(void);
++};
++
++/* /proc/hmbird_sched parent entry (created by the vendor module) */
++extern struct proc_dir_entry *hmbird_dir;
++
++/* per-cpu isolation bookkeeping, written by the vendor module */
++extern int iso_masks[NR_CPUS];
++
++/* number of tasks currently not owned by sched_ext */
++extern atomic_t non_ext_task;
++
++/* non-zero once the sched_ext class is available */
++extern int ext_module_loaded;
++
++/*
++ * Queries whether a cpu is currently held exclusively by HMBIRD.  The vendor
++ * module calls it with the cpu number in w0 and branches on the low bit of the
++ * result, so the bookkeeping is plain per-cpu state.
++ */
++int get_hmbird_cpu_exclusive(unsigned int cpu);
++
++bool task_is_scx(struct task_struct *p);
++void scx_get_md_info(unsigned long *vaddr, unsigned long *size);
++int register_hmbird_sched_ops(struct hmbird_ops *ops);
++int register_walt_ops(struct walt_ops *ops);
++
++#endif /* _LINUX_SCHED_HMBIRD_H */
+diff --git a/include/trace/hooks/sched.h b/include/trace/hooks/sched.h
+index 127fecea5..2c6966c3f 100755
+--- a/include/trace/hooks/sched.h
++++ b/include/trace/hooks/sched.h
+@@ -474,6 +474,23 @@ DECLARE_HOOK(android_vh_set_task_comm,
+ 	TP_PROTO(struct task_struct *p),
+ 	TP_ARGS(p));
+ 
++/*
++ * HMBIRD (风驰) vendor hooks.  The shipping oplus_bsp_sched_ext module
++ * registers empty probes on these and only needs the tracepoints to exist,
++ * so the argument lists are kept minimal and advisory.
++ */
++DECLARE_HOOK(android_vh_hmbird_init_task,
++	TP_PROTO(struct task_struct *p),
++	TP_ARGS(p));
++
++DECLARE_HOOK(android_vh_hmbird_update_load,
++	TP_PROTO(struct rq *rq, struct task_struct *p),
++	TP_ARGS(rq, p));
++
++DECLARE_HOOK(android_vh_hmbird_update_load_enable,
++	TP_PROTO(bool *enable),
++	TP_ARGS(enable));
++
+ DECLARE_HOOK(android_vh_task_ux_op,
+ 	TP_PROTO(struct task_struct *tsk, int op, void *buf),
+ 	TP_ARGS(tsk, op, buf));
+diff --git a/kernel/Kconfig.preempt b/kernel/Kconfig.preempt
+index cf22ef610..5d67e2072 100644
+--- a/kernel/Kconfig.preempt
++++ b/kernel/Kconfig.preempt
+@@ -159,3 +159,21 @@ config SCHED_CLASS_EXT
+ 	  similar to struct sched_class.
+ 
+ 	  See Documentation/scheduler/sched-ext.rst for more details.
++
++config HMBIRD_SCHED
++	bool "HMBIRD (Fengchi) vendor module interface"
++	depends on SCHED_CLASS_EXT
++	default y
++	help
++	  Provides the kernel side symbols that the close sourced
++	  oplus_bsp_sched_ext module imports on OnePlus sm8650 devices:
++	  register_hmbird_sched_ops, register_walt_ops, scx_get_md_info,
++	  task_is_scx, get_hmbird_cpu_exclusive, hmbird_dir, iso_masks,
++	  non_ext_task and ext_module_loaded.
++
++	  Without this the vendor module fails to load with unknown symbol
++	  errors and the Fengchi scheduler never comes up.  The policy itself
++	  stays inside the vendor module; this only restores the interface.
++
++	  If unsure, say Y.
++
+diff --git a/kernel/sched/Makefile b/kernel/sched/Makefile
+index 5ffb0e1a4..14863a44f 100644
+--- a/kernel/sched/Makefile
++++ b/kernel/sched/Makefile
+@@ -35,3 +35,4 @@ obj-y += fair.o
+ obj-y += build_policy.o
+ obj-y += build_utility.o
+ obj-$(CONFIG_ANDROID_VENDOR_HOOKS) += vendor_hooks.o
++obj-$(CONFIG_HMBIRD_SCHED) += hmbird_vendor.o
+diff --git a/kernel/sched/ext.c b/kernel/sched/ext.c
+index 0ceb32288..b7ac04b5e 100755
+--- a/kernel/sched/ext.c
++++ b/kernel/sched/ext.c
+@@ -79,6 +79,7 @@ static LIST_HEAD(scx_tasks);
+ static struct kthread_worker *scx_ops_helper;
+ static DEFINE_MUTEX(scx_ops_enable_mutex);
+ DEFINE_STATIC_KEY_FALSE(__scx_ops_enabled);
++EXPORT_SYMBOL_GPL(__scx_ops_enabled);
+ DEFINE_STATIC_PERCPU_RWSEM(scx_fork_rwsem);
+ static atomic_t scx_ops_enable_state_var = ATOMIC_INIT(SCX_OPS_DISABLED);
+ static bool scx_switch_all_req;
+diff --git a/kernel/sched/hmbird_vendor.c b/kernel/sched/hmbird_vendor.c
+new file mode 100644
+index 000000000..a8d0278c3
+--- /dev/null
++++ b/kernel/sched/hmbird_vendor.c
+@@ -0,0 +1,181 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * HMBIRD (风驰) vendor interface for OnePlus Ace 5 (sm8650 / pineapple).
++ *
++ * The complete HMBIRD policy lives in the closed vendor module
++ * oplus_bsp_sched_ext.ko.  That module is built against the stock kernel
++ * and imports a fixed set of symbols.  OPPO removed all of them from the
++ * open source drop, so a self-built kernel refuses to load the module with
++ * "Unknown symbol" errors.
++ *
++ * This file restores exactly the interface surface the shipping module
++ * needs, and nothing else:
++ *
++ *   register_hmbird_sched_ops   called by the module to hand over callbacks
++ *   register_walt_ops           called by the module to hand WALT its hooks
++ *   scx_get_md_info             module asks for the kernel md_info buffer
++ *   task_is_scx                 is this task owned by sched_ext
++ *   hmbird_dir                  /proc/hmbird_sched parent entry
++ *   iso_masks                   per-cpu isolation bookkeeping
++ *   non_ext_task                count of tasks outside sched_ext
++ *   ext_module_loaded           whether sched_ext class is available
++ *
++ * Signatures and data widths were recovered by disassembling the shipping
++ * oplus_bsp_sched_ext.ko (md5 872fa4ad161e5d086c89c989d3e403d0):
++ *
++ *   0x2754  adrp/add x0, ops            ; struct hmbird_ops
++ *   0x2774  str      x8, [x0]           ; ops->task_is_scx only, 8 bytes
++ *   0x2784  bl       register_hmbird_sched_ops
++ *   0x2780  stp      x8, x9, [walt_ops] ; two callbacks, 16 bytes
++ *   0x278c  bl       register_walt_ops
++ *   0x27a4  bl       scx_get_md_info    ; x0=&vaddr, x1=&size
++ *
++ * hmbird_dir is a 64bit pointer (LDST64), non_ext_task is read as 32bit
++ * atomic, iso_masks is used as a 32bit per-cpu array, ext_module_loaded is
++ * read as a 32bit scalar.
++ */
++
++#define pr_fmt(fmt) "hmbird: " fmt
++
++#include <linux/sched.h>
++#include <linux/sched/hmbird.h>
++#include <linux/sched/task.h>
++#include <linux/proc_fs.h>
++#include <linux/cpumask.h>
++#include <linux/atomic.h>
++#include <linux/export.h>
++#include <linux/kernel.h>
++#include <linux/errno.h>
++
++#include "sched.h"
++#include "ext.h"
++
++/*
++ * /proc/hmbird_sched.  The vendor module creates the directory itself and
++ * publishes the pointer here for the rest of the kernel.  Start out NULL so
++ * the module can tell it has not been set up yet.
++ */
++struct proc_dir_entry *hmbird_dir;
++EXPORT_SYMBOL_GPL(hmbird_dir);
++
++/* Per-cpu isolation bookkeeping.  Zero means "not isolated". */
++int iso_masks[NR_CPUS];
++EXPORT_SYMBOL_GPL(iso_masks);
++
++/* Tasks that are currently not scheduled by sched_ext. */
++atomic_t non_ext_task = ATOMIC_INIT(0);
++EXPORT_SYMBOL_GPL(non_ext_task);
++
++/* Reflects whether the sched_ext class exists in this kernel. */
++int ext_module_loaded = IS_ENABLED(CONFIG_SCHED_CLASS_EXT);
++EXPORT_SYMBOL_GPL(ext_module_loaded);
++
++/*
++ * Both pointers are published once during module init and only read
++ * afterwards, so plain READ_ONCE/WRITE_ONCE is enough.  Never take a lock
++ * here: the accessors below are meant to be callable from scheduler hot
++ * paths.
++ */
++static struct hmbird_ops *hmbird_ops_registered __read_mostly;
++static struct walt_ops *walt_ops_registered __read_mostly;
++
++/*
++ * The module hands this function over inside struct hmbird_ops, so it must
++ * be callable both directly and through the callback pointer.
++ */
++bool task_is_scx(struct task_struct *p)
++{
++	if (!p)
++		return false;
++
++	return READ_ONCE(p->sched_class) == &ext_sched_class;
++}
++EXPORT_SYMBOL_GPL(task_is_scx);
++
++/*
++ * The module asks for the kernel side md_info buffer so it can publish
++ * scheduling snapshots for minidump.  The shipping module tolerates a NULL
++ * buffer (it branches on the returned vaddr before doing anything), so leave
++ * it empty until a real snapshot buffer is wired up.
++ */
++void scx_get_md_info(unsigned long *vaddr, unsigned long *size)
++{
++	if (vaddr)
++		*vaddr = 0UL;
++	if (size)
++		*size = 0UL;
++}
++EXPORT_SYMBOL_GPL(scx_get_md_info);
++
++int register_hmbird_sched_ops(struct hmbird_ops *ops)
++{
++	if (!ops || !ops->task_is_scx)
++		return -EINVAL;
++
++	WRITE_ONCE(hmbird_ops_registered, ops);
++
++	pr_info("sched ops registered\n");
++	return 0;
++}
++EXPORT_SYMBOL_GPL(register_hmbird_sched_ops);
++
++int register_walt_ops(struct walt_ops *ops)
++{
++	if (!ops || !ops->scx_enabled)
++		return -EINVAL;
++
++	WRITE_ONCE(walt_ops_registered, ops);
++
++	pr_info("walt ops registered\n");
++	return 0;
++}
++EXPORT_SYMBOL_GPL(register_walt_ops);
++
++/*
++ * The module owns iso_masks and asks the kernel back for individual entries
++ * while it walks the cpu list, so this is a plain unlocked read of the array
++ * it writes.  Called from the module's scheduling path, hence READ_ONCE and no
++ * locking.
++ */
++int get_hmbird_cpu_exclusive(unsigned int cpu)
++{
++	if (cpu >= NR_CPUS)
++		return 0;
++
++	return READ_ONCE(iso_masks[cpu]);
++}
++EXPORT_SYMBOL_GPL(get_hmbird_cpu_exclusive);
++
++/*
++ * Accessors for the kernel side scheduler paths.  They stay valid when no
++ * module is loaded and simply report "no policy" then.
++ */
++bool hmbird_sched_ops_task_is_scx(struct task_struct *p)
++{
++	struct hmbird_ops *ops = READ_ONCE(hmbird_ops_registered);
++
++	if (!ops || !ops->task_is_scx)
++		return false;
++
++	return ops->task_is_scx(p);
++}
++
++bool walt_ops_scx_enabled(void)
++{
++	struct walt_ops *ops = READ_ONCE(walt_ops_registered);
++
++	if (!ops || !ops->scx_enabled)
++		return false;
++
++	return ops->scx_enabled();
++}
++
++bool walt_ops_has_non_ext_task(void)
++{
++	struct walt_ops *ops = READ_ONCE(walt_ops_registered);
++
++	if (!ops || !ops->has_non_ext_task)
++		return false;
++
++	return ops->has_non_ext_task();
++}
+diff --git a/kernel/sched/vendor_hooks.c b/kernel/sched/vendor_hooks.c
+index f74c34a62..55882a78e 100755
+--- a/kernel/sched/vendor_hooks.c
++++ b/kernel/sched/vendor_hooks.c
+@@ -119,4 +119,7 @@ EXPORT_TRACEPOINT_SYMBOL_GPL(android_rvh_update_rt_rq_load_avg);
+ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_prio_inheritance);
+ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_prio_restore);
+ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_set_task_comm);
++EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_hmbird_init_task);
++EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_hmbird_update_load);
++EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_hmbird_update_load_enable);
+ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_task_ux_op);
