@@ -654,44 +654,101 @@ jobs:
           REPOS["Appendix"]="${UP_SRC_APPENDIX}"
 
           FOUND_REPO=""
+          FOUND_REPO_NAME=""
           FOUND_BRANCH=""
+
+          get_branches() {
+            local OWNER=$1
+            local REPO_NAME=$2
+            local TRY OUT API_JSON
+            for TRY in 1 2 3; do
+              OUT=$(timeout 30 git ls-remote --heads "https://github.com/${OWNER}/${REPO_NAME}.git" 2>/dev/null | sed 's|.*refs/heads/||' || true)
+              if [[ -n "$OUT" ]]; then
+                printf '%s\n' "$OUT"
+                return 0
+              fi
+              echo "⚠️ ${OWNER}/${REPO_NAME} 分支列表第 ${TRY} 次获取失败" >&2
+              sleep 2
+            done
+            API_JSON=$(curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 30 \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${OWNER}/${REPO_NAME}/branches?per_page=100" 2>/dev/null || true)
+            if [[ -n "$API_JSON" ]]; then
+              printf '%s\n' "$API_JSON" | grep -oP '"name"[[:space:]]*:[[:space:]]*"\K[^"]+' || true
+              return 0
+            fi
+            return 1
+          }
+
+          download_xml() {
+            local URL=$1
+            local OUT=$2
+            local TRY CODE
+            for TRY in 1 2; do
+              CODE=$(curl -sSL --connect-timeout 10 --max-time 30 -o "$OUT" -w '%{http_code}' "$URL" 2>/dev/null || true)
+              if [[ "$CODE" == "200" && -s "$OUT" ]] && grep -q '<manifest' "$OUT"; then
+                return 0
+              fi
+              if [[ "$CODE" == "404" ]]; then
+                return 2
+              fi
+              sleep 2
+            done
+            return 1
+          }
 
           check_repo() {
             local ENTRY=$1
             local OWNER=${ENTRY%%|*}
             local REPO_NAME=${ENTRY##*|}
+            local BRANCHES BRANCH="" TMP="" XML_URL README_URL
 
             echo "🌐 尝试拉取 ${OWNER}/${REPO_NAME} 分支列表..."
-            BRANCHES=$(git ls-remote --heads https://github.com/${OWNER}/${REPO_NAME}.git | sed 's|.*refs/heads/||')
-
+            BRANCHES=$(get_branches "$OWNER" "$REPO_NAME" || true)
             if [[ -z "$BRANCHES" ]]; then
               echo "⚠️ ${OWNER}/${REPO_NAME} 分支列表获取失败，请尝试重新运行工作流。"
               return 1
             fi
-            for BRANCH in $BRANCHES; do
+
+            # 首选 git 镜像克隆：不依赖 raw.githubusercontent.com，避免 HEAD 被限流/断连时整段失败。
+            TMP=$(mktemp -d)
+            if timeout 120 git clone --quiet --mirror "https://github.com/${OWNER}/${REPO_NAME}.git" "$TMP/repo.git" 2>/dev/null; then
+              while IFS= read -r BRANCH; do
+                [[ -z "$BRANCH" ]] && continue
+                if git --git-dir="$TMP/repo.git" show "refs/heads/${BRANCH}:${FILE}.xml" > "$XML_PATH" 2>/dev/null && [[ -s "$XML_PATH" ]] && grep -q '<manifest' "$XML_PATH"; then
+                  git --git-dir="$TMP/repo.git" show "refs/heads/${BRANCH}:README.md" > "$README_PATH" 2>/dev/null || true
+                  echo "✅ 在 ${OWNER}/${REPO_NAME} 找到 ${FILE}.xml (分支: ${BRANCH})"
+                  FOUND_REPO="$OWNER"
+                  FOUND_REPO_NAME="$REPO_NAME"
+                  FOUND_BRANCH="$BRANCH"
+                  rm -rf "$TMP"
+                  return 0
+                fi
+              done <<< "$BRANCHES"
+              rm -rf "$TMP"
+              return 1
+            fi
+            rm -rf "$TMP"
+
+            # git 克隆失败时的兜底：按分支逐个 GET 下载（带重试，不再用 HEAD 探测）。
+            while IFS= read -r BRANCH; do
+              [[ -z "$BRANCH" ]] && continue
               XML_URL="https://raw.githubusercontent.com/${OWNER}/${REPO_NAME}/${BRANCH}/${FILE}.xml"
               README_URL="https://raw.githubusercontent.com/${OWNER}/${REPO_NAME}/${BRANCH}/README.md"
-
-              if curl -sf --head "$XML_URL" >/dev/null; then
+              if download_xml "$XML_URL" "$XML_PATH"; then
                 echo "✅ 在 ${OWNER}/${REPO_NAME} 找到 ${FILE}.xml (分支: ${BRANCH})"
-                if ! curl -fsSL --retry 3 --retry-delay 2 -o "$XML_PATH" "$XML_URL"; then
-                  echo "⚠️ 下载 ${FILE}.xml 失败，换下一个候选分支/仓库"
-                  continue
-                fi
-                curl -fsSL --retry 3 --retry-delay 2 -o "$README_PATH" "$README_URL" || true
-
+                curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 45 -o "$README_PATH" "$README_URL" || true
                 FOUND_REPO="$OWNER"
                 FOUND_REPO_NAME="$REPO_NAME"
                 FOUND_BRANCH="$BRANCH"
-
                 return 0
               fi
-            done
+            done <<< "$BRANCHES"
             return 1
           }
           if ! check_repo "${REPOS["OnePlusOSS"]}"; then
             if ! check_repo "${REPOS["Dynamic"]}"; then
-              check_repo "${REPOS["Appendix"]}"
+              check_repo "${REPOS["Appendix"]}" || true
             fi
           fi
           if [[ -z "$FOUND_REPO" || ! -s "$XML_PATH" ]]; then
