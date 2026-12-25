@@ -433,6 +433,7 @@ jobs:
       UP_SRC_AK3: "${{ secrets.UP_SRC_AK3 || 'Numbersf/AnyKernel3' }}"                  # 刷机模板（含 magiskboot、SUSFS 模块安装逻辑）
       UP_SRC_SCHED: "${{ secrets.UP_SRC_SCHED || 'Numbersf/SCHED_PATCH' }}"               # 风驰补丁（mt6991 / sm8735 / sm8750）
       HMBIRD_ENABLE: "${{ vars.HMBIRD_ENABLE || '1' }}"                                    # 1=内核内置风驰（ci41 实测可开机）；0=不打补丁，改由原厂模块提供
+      HMBIRD_MODE: "${{ vars.HMBIRD_MODE || 'auto' }}"                                     # auto=Ace 5 走原厂模块（默认）| patch=Ace 5 改回内置风驰补丁 | stock=强制原厂模块
       VENDOR_EXT_ABI: "${{ vars.VENDOR_EXT_ABI || '1' }}"                                  # 1=给原厂 oplus_bsp_sched_ext.ko 补 ABI（导出对象 + 12 个厂商钩子）
       VENDOR_ABI_BYPASS: "${{ vars.VENDOR_ABI_BYPASS || '0' }}"                            # 0=定向改 CRC（ci41 实测可开机）；1=全局放行 check_version（会让不匹配的模块也加载，实测 5 秒黑屏）
       VENDOR_EXT_MODULE: "${{ vars.VENDOR_EXT_MODULE || 'remove' }}"                          # remove=刷入后删掉原厂 oplus_bsp_sched_ext.ko（仅内核真的内置风驰时才动手）；keep=保留（A/B 对照用）
@@ -1287,9 +1288,20 @@ jobs:
           FENGCHI_PORT=0
           PORT_FILE=0
           STOCK_SCHED=0
+          # 风驰走哪条路：auto（默认，Ace 5 用原厂模块）/ patch（Ace 5 改回内置风驰补丁，靠移植补丁）
+          # / stock（强制原厂模块）。只影响 Ace 5，其它机型仍按上游补丁判定，不动。
+          HMODE="${HMBIRD_MODE:-auto}"
+          case "$HMODE" in
+            patch|stock|auto) ;;
+            *) echo "::warning title=风驰模式::未知 HMBIRD_MODE=$HMODE，按 auto 处理"; HMODE=auto;;
+          esac
           case "${FILE_V}" in
-            # Ace 5（sm8650）：按需求不再打风驰补丁，风驰交回原厂 oplus_bsp_sched_ext.ko
-            oneplus_ace5_b|oneplus_ace5) STOCK_SCHED=1;;
+            # Ace 5（sm8650）：默认不打风驰补丁，风驰交回原厂 oplus_bsp_sched_ext.ko
+            oneplus_ace5_b|oneplus_ace5)
+              case "$HMODE" in
+                patch) HF=1; PORT_FILE=1;;
+                *)     STOCK_SCHED=1;;
+              esac;;
             oneplus_ace5_pro_b|oneplus_ace5_pro) HF=1;;
             oneplus_13_b|oneplus_13|oneplus_13t_b|oneplus_13t|oneplus_13s_b|oneplus_13s) HF=1;;
             oneplus_pad_2_pro_b|oneplus_pad_3_b|oneplus_ace_6) HF=1;;
@@ -1298,13 +1310,42 @@ jobs:
             *) HF=0;;
           esac
           if [ "$STOCK_SCHED" = "1" ]; then
-            # Ace 5：不但不打补丁，连"补丁在不在"都不再校验（不再 exit 13）。
-            # 风驰改由原厂 oplus_bsp_sched_ext.ko 提供，符号壳由 Vendor Ext ABI Compat 补，
-            # 模块 __versions 的 4 个 CRC 由 Patch Vendor Module CRC Slots 定向改写。
+            # Ace 5：不打整包风驰移植补丁，风驰策略仍由原厂 oplus_bsp_sched_ext.ko 提供。
+            # 但内核侧必须真的有它导入的那批符号，否则模块被 Unknown symbol 拒载。
+            # 所以这里打「接口补丁」：只补符号与钩子，不动调度策略本体。
+            # 关键：必须打进 common —— Ace 5 的 pineapple_gki 变体 build_boot=False，
+            #       boot.img 里的内核直接取自 //common:kernel_aarch64，而且只有 common 的
+            #       gki_defconfig 带 CONFIG_SCHED_CLASS_EXT=y / CONFIG_SLIM_SCHED=y。
+            #       msm-kernel 只编 vendor 模块（含 sched-walt.ko），不提供内核符号，
+            #       打进 msm-kernel 的话原厂模块照样 Unknown symbol。
             H=0
             echo "FENGCHI_PORT=0" >> $GITHUB_ENV
             echo "SCHED_MODE=stock" >> $GITHUB_ENV
-            echo "Ace 5（${FILE_V}）：不打风驰补丁，风驰交回原厂 sched_ext 模块（HMBIRD_APPLIED 会是 0，原厂模块保留）"
+            MROOT="kernel_workspace/kernel_platform/common"
+            IPCH="${GITHUB_WORKSPACE:-.}/patches/fengchi/ace5-hmbird-interface.patch"
+            if [ "${HMBIRD_IFACE:-1}" != "1" ]; then
+              echo "::notice title=风驰接口::HMBIRD_IFACE=0，按要求不打接口补丁（回落符号壳）"
+            elif [ ! -f "$IPCH" ]; then
+              echo "::warning title=风驰接口::未找到 $(basename "$IPCH")，回落符号壳"
+            elif [ ! -d "$MROOT/kernel/sched" ]; then
+              echo "::warning title=风驰接口::没找到 $MROOT/kernel/sched，回落符号壳"
+            elif ( cd "$MROOT" && patch -p1 -F0 --dry-run < "$IPCH" >/dev/null 2>&1 ); then
+              if ( cd "$MROOT" && patch -p1 -F0 < "$IPCH" ); then
+                echo "HMBIRD_IFACE_APPLIED=1" >> $GITHUB_ENV
+                echo "✅ Ace 5 风驰接口补丁已打入 msm-kernel：内核提供 10 个符号，调度策略仍由原厂模块跑"
+                echo "   符号：register_hmbird_sched_ops / register_walt_ops / scx_get_md_info / task_is_scx"
+                echo "         get_hmbird_cpu_exclusive / hmbird_dir / iso_masks / non_ext_task"
+                echo "         ext_module_loaded / __scx_ops_enabled"
+                grep -c "^EXPORT_SYMBOL_GPL" "$MROOT/kernel/sched/hmbird_vendor.c" | sed 's/^/   EXPORT_SYMBOL_GPL 条数: /'
+              else
+                echo "::warning title=风驰接口::补丁应用失败，回落符号壳"
+              fi
+            else
+              echo "::warning title=风驰接口::补丁无法零容错应用（源码已变动？），回落符号壳"
+            fi
+            echo "Ace 5（${FILE_V}）：不打整包风驰补丁，风驰交回原厂 sched_ext 模块（HMBIRD_APPLIED 保持 0，原厂模块保留）"
+            echo "  风驰模式 HMBIRD_MODE=${HMODE}（想要内核内置风驰就把仓库变量设成 patch）"
+
           elif [ "$PORT_FILE" = "1" ]; then
             H=1
             # Ace 5 系列：一律走补丁移植，不再走 scx 直通（scx 只是「内核提供 sched_ext、调度交给设备模块」，
@@ -1313,6 +1354,10 @@ jobs:
             [ -f "$LOCAL_PORT_HINT" ] || LOCAL_PORT_HINT="${GITHUB_WORKSPACE:-.}/patches/fengchi/${FILE_V%_b}.patch"
             SCHED_MODE=port
             FENGCHI_PORT=1
+            if [ "${HMBIRD_ENABLE:-1}" != "1" ]; then
+              echo "::notice title=风驰模式::HMBIRD_MODE=patch 要求内核内置风驰，已把 HMBIRD_ENABLE 临时置 1"
+              echo "HMBIRD_ENABLE=1" >> $GITHUB_ENV
+            fi
             echo "SCHED_MODE=port" >> $GITHUB_ENV
             echo "FENGCHI_PORT=1" >> $GITHUB_ENV
             echo "FENGCHI_PORT_BRANCH=sm8750" >> $GITHUB_ENV
@@ -1322,14 +1367,11 @@ jobs:
               echo "FENGCHI_LOCAL_PATCH=$LOCAL_PORT_HINT" >> $GITHUB_ENV
               ls -l "$LOCAL_PORT_HINT" | sed 's/^/    /'
             else
-              echo "::error title=仓库缺风驰移植补丁::没找到 patches/fengchi/${FILE_V}.patch。上游没有 Ace 5 补丁，用 Ace 5 Pro 补丁 fuzz 一定会留 reject 编不下去，所以这里直接停（源码同步后立刻停，不进入 30~40 分钟的编译）。"
-              echo "把仓库 zip 里的 patches/fengchi/ 整个目录传上去即可（至少这两个文件）："
-              echo "  patches/fengchi/oneplus_ace5_b.patch"
-              echo "  patches/fengchi/README.md"
-              echo "当前仓库根目录内容："
-              ls -1 "${GITHUB_WORKSPACE:-.}" | head -40 || true
-              echo "当前 patches/ 下内容："
-              ls -R "${GITHUB_WORKSPACE:-.}/patches" 2>/dev/null | head -40 || echo "  （patches/ 不存在）"
+              echo "::error title=整包移植路径已下线::HMBIRD_MODE=patch 需要的 patches/fengchi/${FILE_V}.patch 已按计划移除（ci41 那份整包移植补丁不再维护）。"
+              echo "Ace 5 现在走接口补丁：把 HMBIRD_MODE 保持 auto（默认）或 stock 即可，内核只补 10 个符号，调度策略仍由原厂 oplus_bsp_sched_ext.ko 跑。"
+              echo "  接口补丁应在：patches/fengchi/ace5-hmbird-interface.patch"
+              echo "当前 patches/fengchi 内容："
+              ls -1 "${GITHUB_WORKSPACE:-.}/patches/fengchi" 2>/dev/null | head -20 || echo "  （目录不存在）"
               exit 13
             fi
           else
@@ -1360,14 +1402,10 @@ jobs:
           fi
           sup LZ4 "$L";     mark "LZ4 升级 (LZ4_UPDATE)" "$L" "上游 lz4 只验证到 6.12（当前 ${VL}.${PATCHLEVEL:-0}，6.13 及以上未验证不启用）"
 
-          # 极速编译：make 直编这条快路径只在 Qualcomm（sm*）树上验证过；天玑（mt*）树用的是另一套
-          # bazel 变体脚本与产物布局，硬走 make 只会编到一半失败再回落，白烧二十分钟。这里按「本机型
-          # 真实平台标识 + 内核主版本」判定，不写死机型清单，新增机型自动跟着走。
+          # 极速编译：只看「有没有勾 + 内核主版本」。天玑（mt*）也走同一套快路径，不再按平台自动跳过；
+          # 万一 make 快编失败，下面仍有官方脚本回落，所以放行不会让构建白烧。
           F=1
           FB_REASON=""
-          case "${CPU_V}" in
-            mt*) F=0; FB_REASON="天玑平台（${CPU_V}）不支持 make 快编译，自动改用官方 bazel 脚本";;
-          esac
           if [ "$F" = "1" ] && [ "$MM" -ge 612 ]; then
             F=0; FB_REASON="6.12 起只有 Kleaf/bazel 构建，make 快编译不可用"
           fi
@@ -2300,10 +2338,12 @@ jobs:
 
       - name: Vendor Ext ABI Compat
         # 按「内核里到底有没有内置风驰」取证决定，而不是只看 HMBIRD_ENABLE：
-        # Detect In-Kernel HMBIRD 已经算过 HMBIRD_APPLIED，补丁真打上了（1）才跳过，
+        # Detect In-Kernel HMBIRD 已经算过 HMBIRD_APPLIED，补丁真打上了（1）才跳过；
+        # 接口补丁真打上了（HMBIRD_IFACE_APPLIED=1）也跳过，因为符号已由 msm-kernel 真实现提供，
+        # 再补一份符号壳会重复定义；
         # 其余情况（含 Ace 5 改成走原厂模块、HMBIRD_ENABLE=1 但没勾/机型不支持）都要补符号壳，
         # 否则原厂 oplus_bsp_sched_ext.ko 会 Unknown symbol 拒载，风驰彻底没有。
-        if: ${{ env.VENDOR_EXT_ABI == '1' && env.HMBIRD_APPLIED != '1' }}
+        if: ${{ env.VENDOR_EXT_ABI == '1' && env.HMBIRD_APPLIED != '1' && env.HMBIRD_IFACE_APPLIED != '1' }}
         run: |
           set -u
           KC_ROOT=""
