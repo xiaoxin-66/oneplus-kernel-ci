@@ -2087,7 +2087,7 @@ index 005025f55..01dff774d 100644
 +#include "hmbird/hmbird_misc.c"
  #endif
 diff --git a/kernel/sched/core.c b/kernel/sched/core.c
-index cc7906b62..b541872bf 100755
+index cc7906b62..ebab29bc7 100755
 --- a/kernel/sched/core.c
 +++ b/kernel/sched/core.c
 @@ -95,6 +95,12 @@
@@ -2373,13 +2373,14 @@ index cc7906b62..b541872bf 100755
  	/*
  	 * After switching all rt and fair class to ext,
  	 * stop class is switched to ext class too. Just
-@@ -7162,9 +7274,17 @@ void __setscheduler_prio(struct task_struct *p, int prio)
+@@ -7162,9 +7274,18 @@ void __setscheduler_prio(struct task_struct *p, int prio)
  #ifdef CONFIG_SCHED_CLASS_EXT
  	else if (task_on_scx(p))
  		p->sched_class = &ext_sched_class;
 +#endif
 +#ifdef CONFIG_HMBIRD_SCHED
-+	else if (rt_prio(prio) && on_hmbird)
++	else if (rt_prio(prio) && on_hmbird &&
++			!reject_change_to_hmbird(p, prio))
 +		p->sched_class = &hmbird_sched_class;
  #endif
  	else if (rt_prio(prio))
@@ -2391,7 +2392,7 @@ index cc7906b62..b541872bf 100755
  	else
  		p->sched_class = &fair_sched_class;
  
-@@ -7202,7 +7322,7 @@ static inline int rt_effective_prio(struct task_struct *p, int prio)
+@@ -7202,7 +7323,7 @@ static inline int rt_effective_prio(struct task_struct *p, int prio)
   */
  void rt_mutex_setprio(struct task_struct *p, struct task_struct *pi_task)
  {
@@ -2400,7 +2401,7 @@ index cc7906b62..b541872bf 100755
  		DEQUEUE_SAVE | DEQUEUE_MOVE | DEQUEUE_NOCLOCK;
  	const struct sched_class *prev_class;
  	struct rq_flags rf;
-@@ -7320,7 +7440,7 @@ static inline int rt_effective_prio(struct task_struct *p, int prio)
+@@ -7320,7 +7441,7 @@ static inline int rt_effective_prio(struct task_struct *p, int prio)
  
  void set_user_nice(struct task_struct *p, long nice)
  {
@@ -2409,7 +2410,7 @@ index cc7906b62..b541872bf 100755
  	int old_prio;
  	struct rq_flags rf;
  	struct rq *rq;
-@@ -7349,13 +7469,22 @@ void set_user_nice(struct task_struct *p, long nice)
+@@ -7349,13 +7470,22 @@ void set_user_nice(struct task_struct *p, long nice)
  		p->static_prio = NICE_TO_PRIO(nice);
  		goto out_unlock;
  	}
@@ -2438,7 +2439,7 @@ index cc7906b62..b541872bf 100755
  
  	/*
  	 * If the task increased its priority or is running and
-@@ -7759,7 +7888,7 @@ static int __sched_setscheduler(struct task_struct *p,
+@@ -7759,7 +7889,7 @@ static int __sched_setscheduler(struct task_struct *p,
  				bool user, bool pi)
  {
  	int oldpolicy = -1, policy = attr->sched_policy;
@@ -2447,7 +2448,7 @@ index cc7906b62..b541872bf 100755
  	const struct sched_class *prev_class;
  	struct balance_callback *head;
  	struct rq_flags rf;
-@@ -7767,6 +7896,9 @@ static int __sched_setscheduler(struct task_struct *p,
+@@ -7767,6 +7897,9 @@ static int __sched_setscheduler(struct task_struct *p,
  	int queue_flags = DEQUEUE_SAVE | DEQUEUE_MOVE | DEQUEUE_NOCLOCK;
  	struct rq *rq;
  	bool cpuset_locked = false;
@@ -2457,7 +2458,7 @@ index cc7906b62..b541872bf 100755
  
  	/* The pi code expects interrupts enabled */
  	BUG_ON(pi && in_interrupt());
-@@ -7832,6 +7964,9 @@ static int __sched_setscheduler(struct task_struct *p,
+@@ -7832,6 +7965,9 @@ static int __sched_setscheduler(struct task_struct *p,
  	 * To be able to change p->policy safely, the appropriate
  	 * runqueue lock must be held.
  	 */
@@ -2467,7 +2468,7 @@ index cc7906b62..b541872bf 100755
  	rq = task_rq_lock(p, &rf);
  	update_rq_clock(rq);
  
-@@ -7843,10 +7978,16 @@ static int __sched_setscheduler(struct task_struct *p,
+@@ -7843,10 +7979,16 @@ static int __sched_setscheduler(struct task_struct *p,
  		goto unlock;
  	}
  
@@ -2485,7 +2486,7 @@ index cc7906b62..b541872bf 100755
  	/*
  	 * If not changing anything there's no need to proceed further,
  	 * but store a possible modification of reset_on_fork.
-@@ -7903,6 +8044,9 @@ static int __sched_setscheduler(struct task_struct *p,
+@@ -7903,6 +8045,9 @@ static int __sched_setscheduler(struct task_struct *p,
  	if (unlikely(oldpolicy != -1 && oldpolicy != p->policy)) {
  		policy = oldpolicy = -1;
  		task_rq_unlock(rq, p, &rf);
@@ -2495,7 +2496,7 @@ index cc7906b62..b541872bf 100755
  		if (cpuset_locked)
  			cpuset_unlock();
  		goto recheck;
-@@ -7935,16 +8079,23 @@ static int __sched_setscheduler(struct task_struct *p,
+@@ -7935,16 +8080,23 @@ static int __sched_setscheduler(struct task_struct *p,
  			queue_flags &= ~DEQUEUE_MOVE;
  	}
  
@@ -2527,7 +2528,7 @@ index cc7906b62..b541872bf 100755
  		/*
  		 * We enqueue to tail when the priority of a task is
  		 * increased (user space view).
-@@ -7952,7 +8103,10 @@ static int __sched_setscheduler(struct task_struct *p,
+@@ -7952,7 +8104,10 @@ static int __sched_setscheduler(struct task_struct *p,
  		if (oldprio < p->prio)
  			queue_flags |= ENQUEUE_HEAD;
  
@@ -2538,7 +2539,7 @@ index cc7906b62..b541872bf 100755
  
  	check_class_changed(rq, p, prev_class, oldprio);
  
-@@ -7960,7 +8114,9 @@ static int __sched_setscheduler(struct task_struct *p,
+@@ -7960,7 +8115,9 @@ static int __sched_setscheduler(struct task_struct *p,
  	preempt_disable();
  	head = splice_balance_callbacks(rq);
  	task_rq_unlock(rq, p, &rf);
@@ -2549,7 +2550,7 @@ index cc7906b62..b541872bf 100755
  	if (pi) {
  		if (cpuset_locked)
  			cpuset_unlock();
-@@ -7975,6 +8131,9 @@ static int __sched_setscheduler(struct task_struct *p,
+@@ -7975,6 +8132,9 @@ static int __sched_setscheduler(struct task_struct *p,
  
  unlock:
  	task_rq_unlock(rq, p, &rf);
@@ -2559,7 +2560,7 @@ index cc7906b62..b541872bf 100755
  	if (cpuset_locked)
  		cpuset_unlock();
  	return retval;
-@@ -9435,15 +9594,25 @@ int migrate_task_to(struct task_struct *p, int target_cpu)
+@@ -9435,15 +9595,25 @@ int migrate_task_to(struct task_struct *p, int target_cpu)
   */
  void sched_setnuma(struct task_struct *p, int nid)
  {
@@ -2588,7 +2589,7 @@ index cc7906b62..b541872bf 100755
  	task_rq_unlock(rq, p, &rf);
  }
  #endif /* CONFIG_NUMA_BALANCING */
-@@ -9996,6 +10165,21 @@ void __init sched_init(void)
+@@ -9996,6 +10166,21 @@ void __init sched_init(void)
  	int i;
  
  	/* Make sure the linker didn't screw up */
@@ -2610,7 +2611,7 @@ index cc7906b62..b541872bf 100755
  #ifdef CONFIG_SMP
  	BUG_ON(!sched_class_above(&stop_sched_class, &dl_sched_class));
  #endif
-@@ -10005,6 +10189,7 @@ void __init sched_init(void)
+@@ -10005,6 +10190,7 @@ void __init sched_init(void)
  #ifdef CONFIG_SCHED_CLASS_EXT
  	BUG_ON(!sched_class_above(&fair_sched_class, &ext_sched_class));
  	BUG_ON(!sched_class_above(&ext_sched_class, &idle_sched_class));
@@ -2618,7 +2619,7 @@ index cc7906b62..b541872bf 100755
  #endif
  
  	wait_bit_init();
-@@ -10175,7 +10360,9 @@ void __init sched_init(void)
+@@ -10175,7 +10361,9 @@ void __init sched_init(void)
  #endif
  	init_sched_fair_class();
  	init_sched_ext_class();
@@ -2629,7 +2630,7 @@ index cc7906b62..b541872bf 100755
  	psi_init();
  
  	init_uclamp();
-@@ -10579,6 +10766,8 @@ static void sched_change_group(struct task_struct *tsk)
+@@ -10579,6 +10767,8 @@ static void sched_change_group(struct task_struct *tsk)
   */
  void sched_move_task(struct task_struct *tsk)
  {
@@ -2638,7 +2639,7 @@ index cc7906b62..b541872bf 100755
  	struct rq_flags rf;
  	struct rq *rq;
  
-@@ -10590,18 +10779,27 @@ void sched_move_task(struct task_struct *tsk)
+@@ -10590,18 +10780,27 @@ void sched_move_task(struct task_struct *tsk)
  	rq = task_rq_lock(tsk, &rf);
  	update_rq_clock(rq);
  
@@ -2676,7 +2677,7 @@ index cc7906b62..b541872bf 100755
  
  	task_rq_unlock(rq, tsk, &rf);
  }
-@@ -10642,6 +10840,10 @@ static int cpu_cgroup_css_online(struct cgroup_subsys_state *css)
+@@ -10642,6 +10841,10 @@ static int cpu_cgroup_css_online(struct cgroup_subsys_state *css)
  	struct task_group *tg = css_tg(css);
  	struct task_group *parent = css_tg(css->parent);
  
@@ -2687,7 +2688,7 @@ index cc7906b62..b541872bf 100755
  	if (parent)
  		sched_online_group(tg, parent);
  
-@@ -10692,13 +10894,79 @@ static int cpu_cgroup_can_attach(struct cgroup_taskset *tset)
+@@ -10692,13 +10895,79 @@ static int cpu_cgroup_can_attach(struct cgroup_taskset *tset)
  }
  #endif
  
@@ -2768,7 +2769,7 @@ index cc7906b62..b541872bf 100755
  
  	trace_android_rvh_cpu_cgroup_attach(tset);
  }
-@@ -11354,6 +11622,13 @@ static struct cftype cpu_legacy_files[] = {
+@@ -11354,6 +11623,13 @@ static struct cftype cpu_legacy_files[] = {
  		.read_s64 = schedtune_boost_read,
  		.write_s64 = schedtune_boost_write,
  	},
@@ -2782,7 +2783,7 @@ index cc7906b62..b541872bf 100755
  #endif
  	{ }	/* Terminate */
  };
-@@ -11385,7 +11660,6 @@ static int cpu_extra_stat_show(struct seq_file *sf,
+@@ -11385,7 +11661,6 @@ static int cpu_extra_stat_show(struct seq_file *sf,
  }
  
  #ifdef CONFIG_FAIR_GROUP_SCHED
@@ -3035,10 +3036,10 @@ index fba8ed845..cdfb52fea 100755
  
 diff --git a/kernel/sched/hmbird.h b/kernel/sched/hmbird.h
 new file mode 100644
-index 000000000..5647fdf06
+index 000000000..888613943
 --- /dev/null
 +++ b/kernel/sched/hmbird.h
-@@ -0,0 +1,328 @@
+@@ -0,0 +1,329 @@
 +/* SPDX-License-Identifier: GPL-2.0 */
 +/*
 + * HMBIRD scheduler class
@@ -3262,6 +3263,7 @@ index 000000000..5647fdf06
 +DECLARE_STATIC_KEY_FALSE(hmbird_ops_cpu_preempt);
 +
 +bool task_on_hmbird(struct task_struct *p);
++bool reject_change_to_hmbird(struct task_struct *p, int prio);
 +int hmbird_pre_fork(struct task_struct *p);
 +int hmbird_fork(struct task_struct *p);
 +void hmbird_post_fork(struct task_struct *p);
@@ -3369,10 +3371,10 @@ index 000000000..5647fdf06
 +#endif /*_EXT_H_*/
 diff --git a/kernel/sched/hmbird/hmbird.c b/kernel/sched/hmbird/hmbird.c
 new file mode 100644
-index 000000000..8a0f49b65
+index 000000000..2560d65f5
 --- /dev/null
 +++ b/kernel/sched/hmbird/hmbird.c
-@@ -0,0 +1,4325 @@
+@@ -0,0 +1,4333 @@
 +// SPDX-License-Identifier: GPL-2.0
 +
 +/*
@@ -4052,12 +4054,17 @@ index 000000000..8a0f49b65
 +	return idx >= MAX_GLOBAL_DSQS;
 +}
 +
-+static bool is_critical_system_task(struct task_struct *p)
++bool reject_change_to_hmbird(struct task_struct *p, int prio)
 +{
 +	int sp_dl = get_hmbird_ts(p)->sched_prop & SCHED_PROP_DEADLINE_MASK;
 +
-+	return (p->prio < (MAX_RT_PRIO >> 1) &&
++	return (prio < (MAX_RT_PRIO >> 1) &&
 +		(sp_dl < SCHED_PROP_DEADLINE_LEVEL3));
++}
++
++static bool is_critical_system_task(struct task_struct *p)
++{
++	return reject_change_to_hmbird(p, p->prio);
 +}
 +
 +#define ISOLATE_TASK_TOP_BIT	(1 << 17)
@@ -7258,6 +7265,9 @@ index 000000000..8a0f49b65
 +	hmbird_switch_log(HMBIRD_RQ_SWITCH_BEGIN, 0, 1, "");
 +	hmbird_task_iter_init(&sti);
 +	while ((p = hmbird_task_iter_next_filtered_locked(&sti))) {
++		if (reject_change_to_hmbird(p, p->prio))
++			continue;
++
 +		tcnt++;
 +		if (READ_ONCE(p->__state) != TASK_DEAD) {
 +			const struct sched_class *old_class = p->sched_class;
