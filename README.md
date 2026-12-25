@@ -459,6 +459,7 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 
 > **2026-12-25 变更：Ace 5（`oneplus_ace5_b` / `oneplus_ace5`）不再打风驰补丁，风驰交回原厂 `oplus_bsp_sched_ext.ko`。**
 > 原因：内置风驰在 Ace 5 上一进游戏就关机重启（热路径裸指针 / cpumask 越界，见下面「进游戏就关机重启」一节）。
+> 想改回内置风驰不用改代码：把仓库变量 `HMBIRD_MODE` 设成 `patch` 即可（设回 `auto`/`stock` 就恢复原厂模块）。
 > 现在 Ace 5 在前置检查里直接判 `STOCK_SCHED=1` → `SUP_HMBIRD=0`、`SCHED_MODE=stock`，
 > 勾不勾 `SCHED_HMBIRD` 都会被跳过，`patches/fengchi/oneplus_ace5_b.patch` 也不再被读取（连"补丁在不在"都不校验，不会再 `exit 13`）。
 > 原厂模块靠四样东西同时成立才挂得上：`VENDOR_EXT_ABI=1`（补符号壳）、`Patch Vendor Module CRC Slots`
@@ -485,6 +486,52 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 但 `modules.dep` 只写出真实依赖两个（`game_opt_oki` + `qcom_lpm`）：`sched-walt` / `sched_assist` / `minidump`
 在 vendor_dlkm 里根本不存在，它们导出的 `walt_rq`、`register_hmbird_sched_ops`、`msm_minidump_add_region`
 这些符号是**内核内置**的。也就是说：不用再找这几个 `.ko`，要保证的是我们的内核照样导出它们。
+
+### 2026-12-26：整包移植下线，改走「接口补丁」
+
+ci41 那份整包移植补丁（`oneplus_ace5_b.patch`，271742 B，把约 4300 行 `kernel/sched/hmbird/` 编进内核）已按计划移除。
+它的硬伤正是下面这段早先记下的：**只导出 `__scx_ops_enabled` 和 `hmbird_dir`，缺 `register_hmbird_sched_ops`、`get_hmbird_cpu_exclusive`** ——
+而原厂 `oplus_bsp_sched_ext.ko` 的 `__versions` 要的就是这两个。所以那份补丁能让自己跑风驰，但**留不下原厂模块**；
+两条路只能二选一，而原厂模块是给 6.1 精确编的，比移植来的 6.6 代码更匹配 Ace 5。
+
+现在换成接口补丁 `patches/fengchi/ace5-hmbird-interface.patch`：
+
+| 项 | 整包移植（已下线） | 接口补丁（现行） |
+|---|---|---|
+| 体量 | 271742 B / 44 文件 | 12141 B / 7 文件 |
+| 内核里跑什么 | 自己那份 hmbird 实现 | 什么都不跑，只提供符号 |
+| 风驰策略在哪 | 内核 | 原厂 `oplus_bsp_sched_ext.ko` |
+| 原厂模块 | 必须删（缺符号挂不上） | **保留**，正常加载 |
+| 真正的接口函数 | 缺 `register_hmbird_sched_ops` / `get_hmbird_cpu_exclusive` | 10 个符号全给 |
+
+导出的 10 个符号正好是原厂 ko 未定义表里内核缺的那一批：`register_hmbird_sched_ops`、`register_walt_ops`、
+`scx_get_md_info`、`task_is_scx`、`get_hmbird_cpu_exclusive`、`hmbird_dir`、`iso_masks`、`non_ext_task`、
+`ext_module_loaded`、`__scx_ops_enabled`。另有 3 个 hmbird tracepoint（`android_vh_hmbird_init_task` /
+`_update_load` / `_update_load_enable`），原厂 ko 里注册的 handler 反汇编出来全是单条 `ret`，声明成最简形态即可。
+
+**打在 `kernel_platform/common`，不是 msm-kernel**：`pineapple.bzl` 的 `define_msm_la(variant="gki")` 走 `define_abi_targets=True`，
+`_define_image_build` 里 `build_boot = False if define_abi_targets else True` —— **boot.img 的内核直接取 `//common:kernel_aarch64`**，
+msm-kernel 只编 vendor 模块（含 `sched-walt.ko`）。也只有 common 的 `gki_defconfig` 带 `CONFIG_SCHED_CLASS_EXT=y` / `CONFIG_SLIM_SCHED=y`。
+打错树的话符号编不进 boot.img，原厂模块照样 `Unknown symbol`。
+
+一键切：
+
+| 仓库变量 | Ace 5 行为 | 产物 |
+|---|---|---|
+| `HMBIRD_MODE=auto`（默认） | 打接口补丁，风驰由原厂模块跑 | `SCHED_MODE=stock`，原厂 `.ko` 保留 |
+| `HMBIRD_MODE=stock` | 与 auto 同（明确表达"不要整包补丁"） | 同 auto |
+| `HMBIRD_IFACE=0` | 不打接口补丁，回落符号壳 | 兼容层兜底，符号是壳不是实现 |
+| `HMBIRD_MODE=patch` | **已下线**，直接 exit 13 并说明原因 | —— |
+
+接口补丁先 `patch -p1 -F0 --dry-run` 试、通过才实打；任何一步不成立只 warning 并回落符号壳，不会让构建失败。
+打成功后设 `HMBIRD_IFACE_APPLIED=1`，`Vendor Ext ABI Compat` 随即跳过——符号已是真实现，再补一份壳会重复定义。
+
+**注意没用 `HMBIRD_APPLIED`**：那个变量会触发 AK3 删掉原厂 `oplus_bsp_sched_ext.ko`，而这条路线恰恰要保留它。
+
+风险要说清楚：这条路历史上就是「进游戏关机重启」（热路径 `scx_enable` / `yield_opt_params` / `partial` / `isolate`
+只在游戏时被用户态打开）。`HMBIRD_GUARD=1` 的 10 条加固只是防裸指针/越界，**不是根因修复**。
+真想走通，得在 `patch` 模式下打一次、进游戏崩一次，然后把 `dmesg | grep -iE "hmbird|scx|Oops|BUG"` 和
+`/sys/fs/pstore/console-ramoops*` 拿出来定位；没有这两份数据，只能靠猜。
 
 ### 低系统版本能不能用高系统版本的模块（反之亦然）
 
@@ -790,7 +837,7 @@ GitHub 的 `workflow_dispatch` 本身**不支持多选控件**（`type: choice` 
 
 选项写进 label 的括号里（`（FAST_BUILD）`、`（KPM=KPN）`），解析脚本按括号取键，所以以后加选项只要在模板里加一行 + 在 `issues-options.py` 里登记键名，不用改工作流。
 
-**机型能力门控**：勾了但机型不支持的功能，构建里自动跳过并记进 Summary，不报错、不中断。典型例子是天玑平台（`mt*`）没有 make 快编译路径 —— `Feature Compatibility Guard` 按本机型真实平台标识判定后把 `FAST_BUILD` 置 0，直接走官方 bazel 脚本，不会先失败再回落白烧时间；6.12 以上同理。判定不看机型清单，新增机型自动跟着走。
+**机型能力门控**：勾了但机型不支持的功能，构建里自动跳过并记进 Summary，不报错、不中断。极速编译现在只看「有没有勾 + 内核主版本」——天玑（`mt*`）不再按平台自动跳过，和骁龙走同一条 make 快路径；6.12 及以上仍然只有 Kleaf/bazel，`FAST_BUILD` 会置 0 并直接走官方脚本。判定不看机型清单，新增机型自动跟着走。
 
 > Actions 页面里这个工作流显示 **0 workflow runs** 是正常的：它只由事件触发，不会自己跑。**先真建一个 issue**（标题带 `[build]`），那一页才会出现第一条记录。
 > 模板文件名必须是 `.github/ISSUE_TEMPLATE/build.yml`（不能叫 `ISSUE_TEMPLATE-build.yml`、也不能平铺在 `.github/` 下），否则 New issue 里不会出现「一键编译（多选机型）」这个入口。
