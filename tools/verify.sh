@@ -294,9 +294,34 @@ if [ -n "$GUARD" ] && [ -f "$TSV" ]; then
   HMBIRD_DEV=$(python3 - "$GUARD" <<'PY2'
 import re,sys
 src=open(sys.argv[1],encoding='utf-8').read()
-blk=src.split('case "${FILE_V}" in')[1].split('esac')[0]
-# STOCK_SCHED=1 的机型（Ace 5）走原厂模块，不再算「风驰补丁支持」
-blk='\n'.join(l for l in blk.split('\n') if 'STOCK_SCHED=1' not in l)
+# 按 case/esac 配对取出整个机型分支（里面可能嵌了 case "$HMODE"），不能用第一个 esac 截断
+start=src.index('case "${FILE_V}" in')
+lines=src[start:].split('\n')
+depth=0; buf=[]
+for line in lines:
+    st=line.strip()
+    if st.startswith('case '):
+        depth+=1
+    buf.append(line)
+    if st.startswith('esac'):
+        depth-=1
+        if depth==0:
+            break
+blk='\n'.join(buf)
+# Ace 5 的分支是嵌套 case（auto=原厂模块 / patch=移植补丁），auto 模式下不算「风驰补丁支持」，整块剔除
+out=[]; skip=False
+for line in blk.split('\n'):
+    st=line.strip()
+    if st.startswith('oneplus_ace5_b|oneplus_ace5)'):
+        skip=True
+        continue
+    if skip:
+        if st.startswith('esac;;'):
+            skip=False
+        continue
+    out.append(line)
+blk='\n'.join(out)
+blk='\n'.join(l for l in blk.split('\n') if 'STOCK_SCHED=1' not in l and 'PORT_FILE=1' not in l)
 print(' '.join(sorted(set(re.findall(r'oneplus_[a-z0-9_]+', blk)))))
 PY2
 )
@@ -363,12 +388,12 @@ PY3
     && ok "风驰：Ace 5 改为不打补丁（HMBIRD=0 / SCHED_MODE=stock / 不打标签），风驰交回原厂模块" \
     || { FP=1; bad "Ace 5 仍在走补丁路径（rc=$rc）"; }
   # 不再依赖仓库里的补丁文件：删掉补丁也不该前置失败（旧行为是 exit 13）
-  mv "$ROOT/patches/fengchi/oneplus_ace5_b.patch" "$W/ace5.patch.off" 2>/dev/null
+  mv "$ROOT/patches/fengchi/ace5-hmbird-interface.patch" "$W/ace5.patch.off" 2>/dev/null
   rc=$(run_guard android14-6.1 6.1 sm8650 true oneplus_ace5_b)
   { [ "$rc" = "0" ] && ! grep -q '仓库缺风驰移植补丁' "$W/guard.out"; } \
     && ok "风驰：Ace 5 缺 patches/fengchi 补丁也不再前置失败（已完全不依赖移植补丁）" \
     || { FP=1; bad "Ace 5 仍因缺补丁失败（rc=$rc）"; }
-  mv "$W/ace5.patch.off" "$ROOT/patches/fengchi/oneplus_ace5_b.patch" 2>/dev/null
+  mv "$W/ace5.patch.off" "$ROOT/patches/fengchi/ace5-hmbird-interface.patch" 2>/dev/null
   run_guard android15-6.6 6.6 sm8750 true oneplus_ace5_pro_b >/dev/null
   [ "$(supof HMBIRD)" = "1" ] && grep -q '^FENGCHI_PORT=0$' "$W/env.txt" && grep -q '^PRESET_TAG=_FENGCHI$' "$W/env.txt" || { FP=1; bad "Ace 5 Pro 应走原版风驰（HMBIRD=1 / FENGCHI_PORT=0）"; }
   run_guard android14-6.1 6.1 mt6983 true oneplus_nord_3_b >/dev/null
@@ -843,7 +868,7 @@ body = """### 机型
 - [x] 不打修补（KPM=N/A）
 ### 功能
 - [x] 风驰驱动 HMBIRD 1.0（SCHED_HMBIRD）
-- [x] 极速编译（天玑机型自动跳过）（FAST_BUILD）
+- [x] 极速编译（FAST_BUILD）
 - [x] ZRAM 附加模块 lz4kd 8G（ZRAM_ON）
 - [ ] 关键分区写入保护 BBG（LSM_BBG）
 - [x] 管理器内热切换模块（HOT_SWITCH）
@@ -884,16 +909,32 @@ PYEOF
 [ "$MS" -eq 0 ] && [ "$MI" -eq 0 ] && ok "多选机型+选项：issue 表单 57 台与 devices.json 一一对应、全是勾选无自由文本、勾选解析按序去重且丢脏 id、编译选项转 -f 参数且缓存默认关、空勾选拦住、触发工作流权限与参数齐备" || MS=1
 [ "$MS" -eq 0 ]
 
-# ---------- 5e4. 机型能力门控：天玑不支持极速编译就自动跳过 ----------
+BF0="$ROOT/.github/workflows/build.yml"
+# ---------- 5e3b. 风驰模式开关：Ace 5 能在「原厂模块 / 内置补丁」之间一键切 ----------
+MC=0
+for k in 'HMBIRD_MODE: "${{ vars.HMBIRD_MODE' 'HMODE="${HMBIRD_MODE:-auto}"' 'patch) HF=1; PORT_FILE=1;;' 'STOCK_SCHED=1;;' 'HMBIRD_MODE=patch 要求内核内置风驰'; do
+  grep -qF -- "$k" "$BF0" || { bad "build.yml 缺少风驰模式开关片段：$k"; MC=1; }
+done
+# patch 模式必须真能找到移植补丁，否则构建该停（exit 13），不能被 stock 分支吃掉
+[ -f "$ROOT/patches/fengchi/ace5-hmbird-interface.patch" ] && ok "风驰模式：Ace 5 接口补丁在位（$(stat -c %s "$ROOT/patches/fengchi/ace5-hmbird-interface.patch") 字节）" || { bad "patches/fengchi/ace5-hmbird-interface.patch 缺失，Ace 5 会退回符号壳"; MC=1; }
+[ "$MC" -eq 0 ] && ok "风驰模式：HMBIRD_MODE=auto|patch|stock 三态可切，只作用于 Ace 5，其它机型判定不动" || MS=1
+
+# ---------- 5e4. 极速编译门控：只看勾选 + 内核主版本（天玑不再自动跳过）----------
 MB=0
 BF="$ROOT/.github/workflows/build.yml"
-for k in 'case "${CPU_V}" in' 'mt*) F=0' 'sup FAST "$F"' 'FAST_BUILD_OK=$F' "env.FAST_BUILD_OK != '0'" "env.FAST_BUILD_OK == '0'" 'FAST_ON:'; do
+for k in 'sup FAST "$F"' 'FAST_BUILD_OK=$F' "env.FAST_BUILD_OK != '0'" "env.FAST_BUILD_OK == '0'" 'FAST_ON:' 'FB_REASON="6.12 起只有 Kleaf/bazel 构建，make 快编译不可用"'; do
   grep -qF -- "$k" "$BF" || { bad "build.yml 缺少极速编译门控片段：$k"; MB=1; }
 done
+# 天玑（mt*）不能再有按平台自动跳过 FAST 的分支
+grep -qF -- 'mt*) F=0' "$BF" && { bad "极速编译又按天玑平台自动跳过了（要求：天玑也走快编译）"; MB=1; }
+grep -q '天玑平台.*不支持 make 快编译' "$BF" && { bad "build.yml 还留着「天玑不支持快编译」的跳过理由"; MB=1; }
+# 模板与提示文案不能再写"天玑机型自动跳过"
+grep -q '天玑机型自动跳过' "$ROOT/.github/ISSUE_TEMPLATE/build.yml" && { bad "issue 模板还写着「天玑机型自动跳过」"; MB=1; }
+grep -q '天玑.*不用极速编译' "$ROOT/.github/ISSUE_TEMPLATE/build.yml" "$ROOT/.github/workflows/build-from-issue.yml" && { bad "提示文案还写着天玑不用极速编译"; MB=1; }
 # FAST 未放行时官方脚本必须接上（否则两个构建步骤都不跑，矩阵空转）
 grep -qF -- "needs.prep.outputs.fast_build == 'false' || env.FAST_BUILD_OK == '0' || steps.fast_build.outputs.fallback == 'true'" "$BF" \
   || { bad "轻编译被跳过时官方构建脚本没接上（条件没加 env.FAST_BUILD_OK == '0'）"; MB=1; }
-[ "$MB" -eq 0 ] && ok "机型能力门控：天玑（mt*）/6.12+ 自动跳过极速编译并回落官方脚本，SUP 矩阵里如实记一行" || MS=1
+[ "$MB" -eq 0 ] && ok "机型能力门控：极速编译只看勾选 + 内核主版本（天玑不再自动跳过），6.12+ 仍跳过并回落官方脚本" || MS=1
 
 # ---------- 5f. 上游名的出现范围（删除 or 署名） ----------
 ALLOWED="./LICENSE ./.github/workflows/build.yml ./tools/verify.sh"
@@ -1447,45 +1488,35 @@ grep -q 'SCHED_MODE=${SCHED_MODE' "$WF" && ok "构建摘要会打印调度模式
 grep -q 'for IMG2 in $(find \. -maxdepth 6 -name Image' "$WF" && ok "产物改名覆盖 out/ 与 boot/ 下的每一份 Image（不只改第一份）" || bad "改名未覆盖多份 Image"
 
 # ---------- 6.10 风驰移植（Ace 5 / sm8650 6.1） ----------
-PORT="$ROOT/patches/fengchi/oneplus_ace5_b.patch"
-if [ -f "$PORT" ]; then
-  n=$(grep -c "^diff --git" "$PORT")
-  [ "$n" -ge 40 ] && ok "风驰移植：oneplus_ace5_b.patch 就位（${n} 个文件）" || bad "移植补丁文件数异常（$n）"
-  grep -q "CONFIG_HMBIRD_SCHED" "$PORT" && ok "风驰移植：补丁内含 CONFIG_HMBIRD_SCHED 开关" || bad "移植补丁缺 HMBIRD 开关"
-  grep -q '#include "hmbird/hmbird.c"' "$PORT" \
-    && ok "风驰移植：ext.c 通过 #include \"hmbird/hmbird.c\" 接管（改造保留，不是整文件删除）" || bad "移植补丁未把 hmbird 接进 ext.c"
-  grep -q "^+void scheduler_tick_handler(struct\|^+void scheduler_tick_handler(void" "$PORT" \
-    && grep -q "^+.*scheduler_tick_handler(NULL, NULL);" "$PORT" \
-    && ok "风驰移植：scheduler_tick_handler 由补丁自带实现（hmbird_shadow_tick）并被 scheduler_tick 调用" \
-    || bad "scheduler_tick_handler 定义/调用不匹配"
-  grep -q "hmbird_notify_sched_tick" "$PORT" && ok "风驰移植：scheduler_tick 已接 hmbird 钩子" || bad "缺 hmbird tick 钩子"
-  md5sum "$PORT" | grep -q '^0730d7212723e1a2b93102d491743db1' && ok "风驰移植：补丁就是 ci41 实机可开机那一份（md5 0730d7…，271742 字节）" || bad "补丁不是 ci41 可开机版本（md5 不符）"
-  grep -q "^diff --git a/include/linux/sched/ext.h b/include/linux/sched/ext.h" "$PORT" && ok "风驰移植：含 include/linux/sched/ext.h 改动（sched_prop 等字段进 struct sched_ext_entity）" || bad "补丁少了 ext.h 这一个文件（sched_prop 无处安放）"
-  grep -q "^+	unsigned long		sched_prop;" "$PORT" && grep -q "^+	unsigned long		top_task_prop;" "$PORT" && grep -q "^+	int			gdsq_idx;" "$PORT" && ok "风驰移植：ext.h 里补了 sched_prop / top_task_prop / running_at / gdsq_idx / dsq_sync_ux" || bad "ext.h 字段不全"
-  grep -q "p->scx->sched_prop = 0" "$PORT" && ok "风驰移植：运行期用的是 p->scx->sched_prop（不再动 task_struct 的 SLIM_SCHED 槽位）" || bad "仍在用 p->sched_prop（依赖 SLIM_SCHED，KABI 槽位会错）"
-  grep -q "^+EXPORT_SYMBOL_GPL(iso_masks);" "$PORT" && grep -q "^+EXPORT_SYMBOL_GPL(ext_module_loaded);" "$PORT" && ok "风驰移植：导出 iso_masks / ext_module_loaded（原厂模块与 CRC 槽位要用）" || bad "缺 iso_masks / ext_module_loaded 导出"
-  [ "$(grep -c 'affinity_context' "$PORT")" = "0" ] && ok "风驰移植：无 6.6 的 affinity_context 写法（6.1 三参签名）" || bad "补丁里还有 affinity_context（6.1 编不过）"
+IPORT="$ROOT/patches/fengchi/ace5-hmbird-interface.patch"
+if [ -f "$IPORT" ]; then
+  n=$(grep -c "^diff --git" "$IPORT")
+  [ "$n" = "7" ] && ok "风驰接口：ace5-hmbird-interface.patch 就位（${n} 个文件）" || bad "接口补丁文件数异常（$n，应为 7）"
+  cnt=$(grep -c '^+EXPORT_SYMBOL_GPL' "$IPORT")
+  [ "$cnt" = "10" ] && ok "风驰接口：导出 10 个符号（原厂 ko 导入的全集）" || bad "接口补丁导出符号数不对（$cnt，应为 10）"
+  miss=""
+  for s in register_hmbird_sched_ops register_walt_ops scx_get_md_info task_is_scx get_hmbird_cpu_exclusive hmbird_dir iso_masks non_ext_task ext_module_loaded __scx_ops_enabled; do
+    grep -q "EXPORT_SYMBOL_GPL($s);" "$IPORT" || miss="$miss $s"
+  done
+  [ -z "$miss" ] && ok "风驰接口：10 个符号逐个核对齐全" || bad "接口补丁缺导出：$miss"
+  grep -q 'config HMBIRD_SCHED' "$IPORT" && grep -q 'depends on SCHED_CLASS_EXT' "$IPORT" && ok "风驰接口：CONFIG_HMBIRD_SCHED 带 SCHED_CLASS_EXT 依赖" || bad "接口补丁 Kconfig 块不对"
+  grep -q 'obj-$(CONFIG_HMBIRD_SCHED) += hmbird_vendor.o' "$IPORT" && ok "风驰接口：sched/Makefile 接上 hmbird_vendor.o" || bad "接口补丁没把 hmbird_vendor.o 接进 Makefile"
+  tpbad=""
+  for tp in android_vh_hmbird_init_task android_vh_hmbird_update_load android_vh_hmbird_update_load_enable; do
+    { grep -q "DECLARE_HOOK($tp," "$IPORT" && grep -q "EXPORT_TRACEPOINT_SYMBOL_GPL($tp);" "$IPORT"; } || tpbad="$tpbad $tp"
+  done
+  [ -z "$tpbad" ] && ok "风驰接口：3 个 hmbird tracepoint 的 DECLARE 与 EXPORT 都齐" || bad "tracepoint 不完整：$tpbad"
+  grep -q 'EXPORT_SYMBOL_GPL(__scx_ops_enabled);' "$IPORT" && grep -q 'DEFINE_STATIC_KEY_FALSE(__scx_ops_enabled)' "$IPORT" && ok "风驰接口：__scx_ops_enabled 走 EXPORT 而不是重复定义" || bad "__scx_ops_enabled 处理不对"
+  [ "$(grep -c 'affinity_context' "$IPORT")" = "0" ] && ok "风驰接口：无 6.6 的 affinity_context 写法（6.1 编不过）" || bad "补丁里还有 affinity_context"
+  [ "$(grep -c 'scx_update_task_ravg\|hmbird_notify_sched_tick' "$IPORT")" = "0" ] && ok "风驰接口：只补接口，没混入 6.6 的 hmbird/WALT 业务代码" || bad "接口补丁混入了 6.6 业务代码"
+  grep -q '^+int get_hmbird_cpu_exclusive(unsigned int cpu)' "$IPORT" && ok "风驰接口：get_hmbird_cpu_exclusive 按 32 位参数实现" || bad "缺 get_hmbird_cpu_exclusive 实现"
 else
-  bad "缺少 patches/fengchi/oneplus_ace5_b.patch"
+  bad "缺少 patches/fengchi/ace5-hmbird-interface.patch"
 fi
-grep -q 'LOCAL_PORT_HINT' "$WF" && ok "接线：有本机型移植补丁时优先走 port（不再被 sched_ext 短路成 scx）" || bad "port 优先逻辑缺失"
-grep -q 'patches/fengchi/${CLEAN_FILE}.patch' "$WF" && ok "接线：补丁查找包含仓库内 patches/fengchi" || bad "补丁查找路径未包含仓库目录"
-# 补丁里的 msm_drv.c 那段：早期版本用了未定义的 ev_thread（6.6 的变量名），6.1 树里直接编不过
-if grep -q 'ev_thread' "$PORT"; then
-  bad "移植补丁 msm_drv.c 仍在用未定义的 ev_thread（6.1 树里没有这个变量，会编译失败）"
-else
-  ok "风驰移植：msm_drv.c 的 hmbird_set_sched_prop 已改成 priv->event_thread[i].worker->task（不再引用未定义的 ev_thread）"
-fi
-grep -q 'hmbird_set_sched_prop(priv->event_thread\[i\].worker->task, SCHED_PROP_DEADLINE_LEVEL3);' "$PORT" \
-  && ok "风驰移植：msm_drv 的调度属性设置在 worker 创建成功之后（不是 IS_ERR 分支里，避免解引用 NULL）" \
-  || bad "msm_drv 的 hmbird_set_sched_prop 位置/参数不对"
-# sched.h 那段：inline 若被插进 task_nice 的 kernel-doc 注释（`*` 行后面紧跟 #ifdef），
-# 整块等于被注释掉，core.c 里就会报 call to undeclared function 'hmbird_set_sched_prop'
-if awk 'p ~ /^ \*$/ && $0 == "+#ifdef CONFIG_HMBIRD_SCHED" {bad=1} {p=$0} END{exit bad}' "$PORT"; then
-  ok "风驰移植：sched.h 的 hmbird inline 不在 task_nice 注释块内（不会整段被注释掉）"
-else
-  bad "sched.h 的 hmbird inline 被插进了 task_nice 注释块，会导致 undeclared function"
-fi
+grep -q 'ace5-hmbird-interface.patch' "$WF" && ok "接线：build.yml 会自动打接口补丁" || bad "build.yml 没引用接口补丁"
+grep -q 'HMBIRD_IFACE_APPLIED' "$WF" && ok "接线：接口补丁打上后让 Vendor Ext ABI Compat 跳过（避免重复定义）" || bad "缺 HMBIRD_IFACE_APPLIED 接线"
+grep -q 'HMBIRD_IFACE:-1' "$WF" && ok "接线：HMBIRD_IFACE 默认开启，可置 0 关闭" || bad "缺 HMBIRD_IFACE 开关"
+grep -q 'kernel_platform/common' "$WF" && ok "接线：接口补丁打在 common（boot.img 内核来源）" || bad "接口补丁目标树不是 common"
 if grep -q '用 Ace 5 Pro 原版补丁做移植' "$WF"; then
   bad "打补丁步骤仍保留「上游 Ace 5 Pro 补丁 fuzz」必败回落"
 else
@@ -1526,12 +1557,12 @@ fi
 # 真跑：造一个仓库 + 一个「挂载后把工作区清空」的假扩卷脚本
 MXT=$(mktemp -d); mkdir -p "$MXT/repo/scripts" "$MXT/repo/patches/fengchi" "$MXT/repo/.github"
 echo '{}' > "$MXT/repo/devices.json"
-echo 'seed' > "$MXT/repo/patches/fengchi/oneplus_ace5_b.patch"
+echo 'seed' > "$MXT/repo/patches/fengchi/ace5-hmbird-interface.patch"
 printf '#!/usr/bin/env bash\necho ok\n' > "$MXT/repo/scripts/tool.sh"; chmod +x "$MXT/repo/scripts/tool.sh"
 printf '#!/usr/bin/env bash\nfind "$GITHUB_WORKSPACE" -mindepth 1 -delete\n' > "$MXT/repo/scripts/maximize-build-space.sh"
 chmod +x "$MXT/repo/scripts/maximize-build-space.sh"
 ( cd "$MXT/repo" && GITHUB_WORKSPACE="$MXT/repo" bash "$MXSTEP" ) >/dev/null 2>&1; MXRC=$?
-if [ "$MXRC" = "0" ] && [ -f "$MXT/repo/patches/fengchi/oneplus_ace5_b.patch" ] && [ -f "$MXT/repo/devices.json" ] \
+if [ "$MXRC" = "0" ] && [ -f "$MXT/repo/patches/fengchi/ace5-hmbird-interface.patch" ] && [ -f "$MXT/repo/devices.json" ] \
    && [ -x "$MXT/repo/scripts/tool.sh" ] && [ -d "$MXT/repo/.github" ]; then
   ok "扩卷步骤真跑：工作区被挂载清空后，仓库文件（patches/scripts/devices.json/.github）与可执行位全部恢复"
 else
