@@ -440,6 +440,8 @@ v13 修 ci43 的遗漏：ci43 的 `reject_change_to_hmbird()` 只跳过 `prio < 
 - disable 循环保持不过滤，保证任何已经在 HMBIRD 上的 RT 任务都能切回 RT 类。
 
 QEMU 验证：ci44 在低优先级 RT（FIFO priority 1 / 内核 prio 98）、高优先级 RT（60 / 39）、HMBIRD 使能后再 fork RT 子任务、以及用 sched_setscheduler 把已有任务改为 RT 的组合下，HMBIRD 使能成功（`hmbird enabled finished`）、3s 看门狗 disable 成功（`hmbird disabled finished`）且没有出现任何 WARNING / balance_callback；ci42/ci43 在相同 RT 场景会出现上述 WARN。本地日志：`D:\dsh\tmp\qemu_hmbird_rt_ci44.log`、`D:\dsh\tmp\qemu_hmbird_rt2_ci44.log`，未进仓库。尚未在真机上验证。v14（ci45）只修工作流，内核补丁与 ci44 相同：`Extract Manifest Info` 在 revision 解析不到版本时，`set -e` 会让 `ANDROID_VERSION=$(... | grep -oP ...)` 直接退出，根本走不到后面的本地机型表兜底；现在给该 grep 补 `|| true`，并把 manifest XML/README 的下载改为 `curl -fsSL --retry 3`，下载失败会换下一个候选分支/仓库而不是拿空文件继续解析。
+
+v15（ci46）继续修 `Extract Manifest Info`：ci45 那轮在拉分支后做 raw 探测时被断连/限流，所有分支都失败，最后 `check_repo` 返回 1 又被 `set -e` 直接终止，日志停在“尝试拉取 … 分支列表”三行。v15 改为直接 `git clone --mirror` 清单仓库后本地 `git show` 取 XML/README（不再依赖 raw.githubusercontent.com），`git ls-remote` 加三次重试和 GitHub API 分支列表兜底，最后一个 `check_repo` 加 `|| true`，失败时会明确打印 `❌ 无法在任何仓库中找到 …`。内核补丁与 ci44 相同。
 刷入内核后先确认模块能加载：
 
 ```bash
