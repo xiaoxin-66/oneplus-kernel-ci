@@ -325,8 +325,10 @@ jobs:
       count: ${{ steps.m.outputs.count }}
       nocache: ${{ steps.m.outputs.nocache }}
     steps:
-      - uses: actions/checkout@v7
-      - id: m
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Resolve device matrix
+        id: m
         env:
           SEL: ${{ needs.prep.outputs.file }}
           MULTI: ${{ needs.prep.outputs.devices }}
@@ -417,7 +419,7 @@ jobs:
           PY
 
   build:
-    name: ${{ needs.prep.outputs.tag }}${{ needs.prep.outputs.fast_build == 'true' && ' [FAST]' || '' }}${{ contains(matrix.device, '_aosp') && ' [AOSP]' || '' }}${{ needs.prep.outputs.kpm == 'KPM' && ' [KPM]' || needs.prep.outputs.kpm == 'KPN' && ' [KPN]' || '' }}${{ needs.prep.outputs.lsm_bbg == 'true' && ' [BBG]' || '' }}${{ needs.prep.outputs.sched_hmbird == 'true' && ' [HMBIRD]' || '' }}${{ needs.prep.outputs.droid_spaces == 'true' && ' [DS]' || '' }}${{ startsWith(needs.prep.outputs.zram, '1/') && ' [ZRAM]' || '' }}${{ needs.prep.outputs.re_kernel == 'true' && ' [REKER]' || '' }}${{ needs.prep.outputs.lz4_update == 'true' && ' [LZ4UPD]' || '' }}For ${{ matrix.device }} ${{ needs.prep.outputs.suffix }}
+    name: ${{ needs.prep.outputs.tag }}${{ contains(matrix.device, '_aosp') && ' [AOSP]' || '' }} · For ${{ matrix.device }} ${{ needs.prep.outputs.suffix }}
     needs: [prep, plan]
     strategy:
       fail-fast: false
@@ -440,6 +442,7 @@ jobs:
       HMBIRD_CGROUP_DL: "${{ vars.HMBIRD_CGROUP_DL || '1' }}"                                # 0=彻底摘掉 cpu.hmbird.deadline 通道（游戏框架写的就是这里）
       ABI_ALIGN: "${{ vars.ABI_ALIGN || '1' }}"                                            # 1=打完风驰补丁后自动对齐各版本 API 签名（set_cpus_allowed 等）
       UP_SRC_LZ4: "${{ secrets.UP_SRC_LZ4 || 'Numbersf/lz4_oplus' }}"                   # LZ4 升级脚本
+      VERMAGIC_RELAX: "${{ vars.VERMAGIC_RELAX || '1' }}"                                    # 1=内核里把 vermagic 校验放宽成只比 X.Y.Z（原厂 .ko 的串与自编译串必然不同）
       KVER_PATCH: "1"   # 安装时按原机内核改写版本串（0=只提示不改写）
       KVER_STRICT: "0"  # 版本串长度不同时：0=告警继续刷（实测能开机），1=中止
       SYMBOL_SCAN_LIST: "test_task_ux test_task_ux_depth"  # 与 vendor 模块同名、需要每台机型产物自证的符号
@@ -2264,6 +2267,37 @@ jobs:
           grep -n -A2 "HuiMiao-abi-bypass" kernel/module/version.c 2>/dev/null | head -6 || true
           echo "VENDOR_ABI_BYPASS=1：厂商模块 CRC 已放行（vermagic 仍由 AK3 整串对齐）"
 
+      - name: Module Vermagic Policy
+        # 依据 Linux v6.1 的 same_magic()：模块带 __versions 时上游会先 `strcspn` 跳过第一段，
+        # 所以 release 串（6.1.157-android14-11-o-gc2caebd65330 与自编译的 6.1.157-...-HuiMiao）
+        # 根本不在比较范围内 —— 前提是内核 CONFIG_MODVERSIONS=y。
+        # 这一步做三件事：核对配置、核对源码语义、只有当厂商把 has_crcs 分支去掉时才自动放宽成只比 X.Y.Z。
+        if: ${{ env.VERMAGIC_RELAX == '1' }}
+        run: |
+          set -u
+          KC_ROOT=""
+          for d in kernel_workspace/kernel_platform/common kernel_workspace/kernel_platform; do
+            [ -d "$d/kernel" ] && KC_ROOT="$d" && break
+          done
+          if [ -z "$KC_ROOT" ]; then
+            echo "::warning title=vermagic::没找到内核源码根，跳过（不影响编译）"
+            exit 0
+          fi
+          echo "内核源码根：$KC_ROOT"
+          for c in "$KC_ROOT/out/.config" out/.config kernel_workspace/kernel_platform/common/out/.config; do
+            if [ -f "$c" ]; then
+              if grep -q '^CONFIG_MODVERSIONS=y' "$c"; then
+                echo "✅ CONFIG_MODVERSIONS=y（$c）：带 __versions 的模块不比 release 串"
+              else
+                echo "::warning title=vermagic::CONFIG_MODVERSIONS 不是 y，模块会退化成逐字比 release 串"
+              fi
+              break
+            fi
+          done
+          python3 "${GITHUB_WORKSPACE:-$(pwd)}/tools/relax-vermagic.py" "$KC_ROOT" || true
+          grep -rn "HuiMiao-vermagic-relax" "$KC_ROOT/kernel/module" 2>/dev/null | head -3 \
+            || echo "（没有打补丁：源码本来就是上游语义，release 串不参与比较）"
+
       - name: Vendor Ext ABI Compat
         # 按「内核里到底有没有内置风驰」取证决定，而不是只看 HMBIRD_ENABLE：
         # Detect In-Kernel HMBIRD 已经算过 HMBIRD_APPLIED，补丁真打上了（1）才跳过，
@@ -2839,7 +2873,19 @@ jobs:
             scripts/config --file out/.config -d LTO_CLANG_FULL
           fi
 
+          # 原厂 vendor_dlkm 里的模块（含风驰 oplus_bsp_sched_ext.ko）是靠 modversions 挂上来的：
+          # 这四项不在，模块会被静默拒载（手机照常开机，只是没有风驰 / 没有厂商调度扩展）。
+          # 只动这四项，不碰 CFI/LTO —— 那些改了会连带编译链，由预检步骤报结果。
+          scripts/config --file out/.config -e MODULES -e MODULE_UNLOAD -e MODVERSIONS
+          scripts/config --file out/.config -d MODULE_SIG_FORCE -d TRIM_UNUSED_KSYMS
+
           make O=out "${MAKE_ARGS[@]}" olddefconfig --no-print-directory
+          for _k in MODULES MODULE_UNLOAD MODVERSIONS; do
+            grep -q "^CONFIG_${_k}=y" out/.config && echo "✅ CONFIG_${_k}=y" || echo "::warning title=模块兼容::CONFIG_${_k} 没能设为 y，原厂模块可能挂不上"
+          done
+          for _k in MODULE_SIG_FORCE TRIM_UNUSED_KSYMS; do
+            grep -q "^CONFIG_${_k}=y" out/.config && echo "::warning title=模块兼容::CONFIG_${_k}=y 会让原厂模块拒载或符号被裁，建议关掉"
+          done
           # 编译日志落盘：失败时把真正的 error: 抓出来。不然 Annotation 里只剩最后一屏的
           # 「Makefile:2080: . Error 2」——那是顶层 make 的通用报错，看不出是哪个文件挂了。
           KLOG="$GITHUB_WORKSPACE/kernel_workspace/build_kernel.log"
@@ -3311,10 +3357,36 @@ jobs:
       - name: Patch Vendor Module CRC Slots
         continue-on-error: true
         run: |
-          # 原厂 oplus_bsp_sched_ext.ko 的 __versions 里记着 4 个导出符号的 CRC
-          # （__scx_ops_enabled / non_ext_task / iso_masks / ext_module_loaded），
-          # 我们的内核因为头文件布局不同，genksyms 算出来的 CRC 与它不一致 → 模块拒载。
-          # 这里只改 Image 里这 4 个 __kcrctab 槽位，不动全局 CRC 校验（全局放行实测 5 秒黑屏）。
+          # 原厂 oplus_bsp_sched_ext.ko（Ace 5 用）的 __versions 有 127 条 CRC：
+          #   - 120 条来自内核，要求我们内核的 genksyms 结果与厂商一致
+          #   - 7 条来自隔壁模块（sched-walt / sched_assist / minidump），内核不管
+          # 以前只写死改 4 个槽（__scx_ops_enabled / non_ext_task / iso_masks / ext_module_loaded），
+          # 其余靠"同源同配置"自然一致；现在改成按模块自己的 __versions 全量对齐：
+          # 模块要什么就写什么，一条不漏，但仍然是改槽位而不是关校验（关校验会 5 秒黑屏）。
+          # 本内核是哪个系统版本：决定用 profiles/6.1.141 还是 profiles/6.1.157 那一档模块清单。
+          # 两档 ABI 不同（同一符号 CRC 都可能不一样），拿错档 = 把别的系统版本的 CRC 写进内核。
+          KREL=$(for f in out/include/config/kernel.release common/out/include/config/kernel.release \
+                          kernel_platform/common/out/include/config/kernel.release; do
+                   [ -f "$f" ] && { head -1 "$f" | cut -d- -f1; break; }
+                 done)
+          if [ -z "$KREL" ]; then
+            MK=Makefile; [ -f common/Makefile ] && MK=common/Makefile
+            KREL=$(awk '/^VERSION[ \t]*=/{v=$3} /^PATCHLEVEL[ \t]*=/{p=$3} /^SUBLEVEL[ \t]*=/{s=$3} END{if(v!="")print v"."p"."s}' "$MK" 2>/dev/null)
+          fi
+          [ -n "$KREL" ] && echo "本内核系统版本：$KREL" || echo "::warning title=模块分档::没算出本内核版本，退回按清单里最大的分档"
+          export KERNEL_VERSION="$KREL"
+          # 模块可以平铺在 vendor-modules/，也可以按内核版本分档在 vendor-modules/profiles/<kver>/
+          # （脚本自己会挑版本号最大的那一档，也可用 MODULE_PROFILE 指定）
+          VM_FOUND=$(find vendor-modules -maxdepth 3 \( -name '*.ko' -o -name '*.versions.txt' \) 2>/dev/null | head -1)
+          if [ -f tools/patch_crc_all.py ] && [ -n "$VM_FOUND" ]; then
+            echo "---- 全量对齐：vendor-modules 的 __versions → Image 的 __kcrctab ----"
+            find vendor-modules -maxdepth 3 \( -name '*.ko' -o -name '*.versions.txt' \) -exec ls -l {} + 2>/dev/null
+            if python3 tools/patch_crc_all.py; then
+              echo "✅ CRC 已按模块清单全量对齐"
+              exit 0
+            fi
+            echo "::warning title=CRC 全量对齐::失败，回落到 4 槽定向修补"
+          fi
           if [ ! -f tools/patch_crc_targeted.py ]; then
             echo "::warning title=CRC 定向修补::仓库缺 tools/patch_crc_targeted.py，跳过"
             exit 0
@@ -3323,6 +3395,29 @@ jobs:
             echo "::warning title=CRC 定向修补::未改写成功（可能本机型源码没有这几个导出），原厂 sched_ext 模块可能装不上，但不影响开机"
             exit 0
           }
+
+      - name: Vendor Module ABI Preflight
+        continue-on-error: true
+        run: |
+          # 原厂模块挂不上有四个门：vermagic / 内核配置 / 导入符号 / __kcrctab。
+          # 这里把四门实测摊开，缺哪一条一眼可见（只查不改，失败不拦包）。
+          KREL=$(for f in out/include/config/kernel.release common/out/include/config/kernel.release \
+                          kernel_platform/common/out/include/config/kernel.release; do
+                   [ -f "$f" ] && { head -1 "$f" | cut -d- -f1; break; }
+                 done)
+          if [ -z "$KREL" ]; then
+            MK=Makefile; [ -f common/Makefile ] && MK=common/Makefile
+            KREL=$(awk '/^VERSION[ \t]*=/{v=$3} /^PATCHLEVEL[ \t]*=/{p=$3} /^SUBLEVEL[ \t]*=/{s=$3} END{if(v!="")print v"."p"."s}' "$MK" 2>/dev/null)
+          fi
+          export KERNEL_VERSION="$KREL"
+          if [ -f tools/vendor-abi-check.py ]; then
+            python3 tools/vendor-abi-check.py || true
+          fi
+          # 源码侧对齐率：把原厂清单和本内核 Module.symvers 逐条比，剩多少差异一眼可见。
+          # 差异越少就越接近"源码天然对齐"；剩下修不动的由 Patch Vendor Module CRC Slots 兜底。
+          if [ -f tools/abi-diff.py ]; then
+            python3 tools/abi-diff.py --json abi-diff.json || true
+          fi
 
       - name: Download Latest SUSFS Module from CI
         if: ${{ needs.prep.outputs.susfs_ci == 'CI' && needs.prep.outputs.susfs_meta != '-1' }}
