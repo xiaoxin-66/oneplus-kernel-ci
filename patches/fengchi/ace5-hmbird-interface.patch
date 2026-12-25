@@ -57,8 +57,8 @@ index 000000000..07766f725
 + * WALT accounting still applies to a task.
 + */
 +struct walt_ops {
-+	bool (*scx_enabled)(void);
-+	bool (*has_non_ext_task)(void);
++	bool (*walt_scx_enabled)(void);
++	bool (*walt_has_non_ext_task)(void);
 +};
 +
 +/* /proc/hmbird_sched parent entry (created by the vendor module) */
@@ -290,7 +290,7 @@ index 000000000..a8d0278c3
 +
 +int register_walt_ops(struct walt_ops *ops)
 +{
-+	if (!ops || !ops->scx_enabled)
++	if (!ops || !ops->walt_scx_enabled)
 +		return -EINVAL;
 +
 +	WRITE_ONCE(walt_ops_registered, ops);
@@ -333,20 +333,20 @@ index 000000000..a8d0278c3
 +{
 +	struct walt_ops *ops = READ_ONCE(walt_ops_registered);
 +
-+	if (!ops || !ops->scx_enabled)
++	if (!ops || !ops->walt_scx_enabled)
 +		return false;
 +
-+	return ops->scx_enabled();
++	return ops->walt_scx_enabled();
 +}
 +
 +bool walt_ops_has_non_ext_task(void)
 +{
 +	struct walt_ops *ops = READ_ONCE(walt_ops_registered);
 +
-+	if (!ops || !ops->has_non_ext_task)
++	if (!ops || !ops->walt_has_non_ext_task)
 +		return false;
 +
-+	return ops->has_non_ext_task();
++	return ops->walt_has_non_ext_task();
 +}
 diff --git a/kernel/sched/vendor_hooks.c b/kernel/sched/vendor_hooks.c
 index f74c34a62..55882a78e 100755
