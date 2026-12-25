@@ -1,5 +1,29 @@
 # 风驰（HMBIRD）移植补丁目录
 
+## 2026-12-26 新增：`ace5-hmbird-interface.patch`（接口补丁）
+
+默认的 `STOCK_SCHED=1` 路线不再只靠「符号壳」糊过去，内核会真补接口：
+
+| 补丁 | 字节 | 做什么 | 打在 |
+|---|---|---|---|
+| `ace5-hmbird-interface.patch` | 271742 | hmbird 业务代码整包移进内核，然后删原厂 ko | `kernel_platform/common` |
+| `ace5-hmbird-interface.patch` | 12141 | 只补 10 个符号 + 3 个 tracepoint，策略仍由原厂 ko 跑 | `kernel_platform/common` |
+
+接口补丁由 `Feature Compatibility Guard` 自动打（`repo sync` 之后、`bazel` 之前），
+先 `patch -p1 -F0 --dry-run` 试、通过才实打，任何一步不成立就 warning 并回落符号壳，不会让构建失败。
+成功了会设 `HMBIRD_IFACE_APPLIED=1`，`Vendor Ext ABI Compat` 随即跳过，避免重复定义。
+仓库变量 `HMBIRD_IFACE=0` 可关闭。
+
+**为什么打在 common**：`pineapple.bzl` 的 `define_msm_la(variant="gki")` 走 `define_abi_targets=True`，
+`_define_image_build` 里 `build_boot = False if define_abi_targets else True` ——
+**boot.img 的内核直接取 `//common:kernel_aarch64`**，msm-kernel 只编 vendor 模块（含 `sched-walt.ko`）。
+只有 common 的 `gki_defconfig` 带 `CONFIG_SCHED_CLASS_EXT=y` / `CONFIG_SLIM_SCHED=y`。
+
+**和整包补丁互斥**：要重回内核内置风驰就设 `HMBIRD_MODE=patch`（走 `ace5-hmbird-interface.patch`），
+默认 auto/stock 走接口补丁。
+
+---
+
 > **2026-12-25 起本目录不再默认生效**：Ace 5（`oneplus_ace5_b` / `oneplus_ace5`）在前置检查里被判成
 > `STOCK_SCHED=1`，`SUP_HMBIRD=0`、`SCHED_MODE=stock`，勾不勾 `SCHED_HMBIRD` 都不会打这里的补丁，
 > 也不再校验补丁文件是否存在。风驰改回由原厂 `oplus_bsp_sched_ext.ko` 提供
@@ -11,7 +35,7 @@
 > 想改回「风驰交给原厂 `oplus_bsp_sched_ext.ko`」就把 `HMBIRD_ENABLE` 设成 `0`，
 > 此时整步被跳过，符号壳由 `scripts/hmbird-compat.py` 补（该兼容层只在 `HMBIRD_ENABLE!=1` 时执行）。
 
-当前 `oneplus_ace5_b.patch` 是 **ci41 实机可开机那一份**（271742 字节，md5 `0730d7212723e1a2b93102d491743db1`，44 个文件）。
+当前 `ace5-hmbird-interface.patch` 是 **ci41 实机可开机那一份**（271742 字节，md5 `0730d7212723e1a2b93102d491743db1`，44 个文件）。
 
 和之前 270115 字节的 ci34 版相比，它多改了 `include/linux/sched/ext.h`，这一处是能不能开机的关键：
 
@@ -28,16 +52,16 @@
 上游 SCHED_PATCH 只提供 `mt6991` / `sm8735` / `sm8750` 三条 CPU 分支，
 一加 Ace 5（非 Pro，sm8650）没有对应补丁，走「移植」路径。
 
-已提供 `oneplus_ace5_b.patch`（按 6.1.141 / sm8650 手工移植，基线是上游 `fengchi_oneplus_13_global`，零模糊可打、无 reject）。
+已提供 `ace5-hmbird-interface.patch`（按 6.1.141 / sm8650 手工移植，基线是上游 `fengchi_oneplus_13_global`，零模糊可打、无 reject）。
 
 查找顺序（有本机型补丁时**优先走 port**，不再被「源码里有 sched_ext」短路成 scx 直通）：
 
 1. **本目录下的 `<机型>.patch`**（优先）
-   例如 `oneplus_ace5_b.patch`，即针对 Ace 5 源码手工调整好的风驰补丁。
+   例如 `ace5-hmbird-interface.patch`，即针对 Ace 5 源码手工调整好的风驰补丁。
    放进来就会被直接用，`patch -p1 -F 3` 应用后若有 reject 会直接失败，不会产出半残内核。
 2. 没有本机型补丁时，退回用 `fengchi_oneplus_ace5_pro_b.patch`（Ace 5 Pro 原版）做 fuzz 移植，
    能完整应用视为移植成功；留下 reject 就停在那一步并列出 `.rej` 文件，
-   这时把 reject 内容按 Ace 5 源码改好、导出成本目录的 `oneplus_ace5_b.patch` 再跑即可。
+   这时把 reject 内容按 Ace 5 源码改好、导出成本目录的 `ace5-hmbird-interface.patch` 再跑即可。
 
 命名规则：`fengchi_<FILE>.patch`，`FILE` 就是表单里选的机型值（`_bak` 会被去掉）。
 
