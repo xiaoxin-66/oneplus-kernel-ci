@@ -674,8 +674,11 @@ jobs:
 
               if curl -sf --head "$XML_URL" >/dev/null; then
                 echo "✅ 在 ${OWNER}/${REPO_NAME} 找到 ${FILE}.xml (分支: ${BRANCH})"
-                curl -s -o "$XML_PATH" "$XML_URL"
-                curl -s -o "$README_PATH" "$README_URL" || true
+                if ! curl -fsSL --retry 3 --retry-delay 2 -o "$XML_PATH" "$XML_URL"; then
+                  echo "⚠️ 下载 ${FILE}.xml 失败，换下一个候选分支/仓库"
+                  continue
+                fi
+                curl -fsSL --retry 3 --retry-delay 2 -o "$README_PATH" "$README_URL" || true
 
                 FOUND_REPO="$OWNER"
                 FOUND_REPO_NAME="$REPO_NAME"
@@ -705,7 +708,7 @@ jobs:
           # 提取 CPU
           CPU=$(echo "$REVISION" | sed -E 's#^(oneplus|realme|oppo)/([^_]+).*#\2#')
           # 提取 ANDROID_VERSION
-          ANDROID_VERSION=$(echo "$REVISION" | grep -oP '\d+\.\d+(\.\d+)?')
+          ANDROID_VERSION=$(echo "$REVISION" | grep -oP '\d+\.\d+(\.\d+)?' || true)
           if [[ -n "$CPU" && -n "$ANDROID_VERSION" ]]; then
             echo "✅ CPU=$CPU, ANDROID_VERSION=$ANDROID_VERSION"
             echo "CPU=$CPU" >> $GITHUB_ENV
