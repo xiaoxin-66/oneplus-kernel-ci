@@ -1,8 +1,8 @@
 # 全机型 / 全功能验证报告
 
-生成时间：2026-12-25 06:17:12
+生成时间：2026-12-25 08:23:16
 
-- 通过：101 项
+- 通过：102 项
 - 失败：0 项
 
 ## 覆盖范围
@@ -14,7 +14,7 @@
 | 机型决策 | 57 机型 × 6 种 KMI 兼容守卫（含 Android 17 / 6.17） |
 | 功能开关 | 10 个功能的 SUP_* 输出 |
 | 风驰模式 | Ace 5：固定使用仓内移植补丁（HMBIRD + sched_ext 并存）/ Ace 5 Pro 原版 / 无补丁机型不显示 |
-| 风驰兼容 | 设备模块 oplus_bsp_sched_ext.ko 的 v8/v9/v10/v11 导出符号、tracepoint/hook、modversions CRC 定向修正、task_struct/scx_entity ABI 对齐、影子 tick 定时器初始化 |
+| 风驰兼容 | 设备模块 oplus_bsp_sched_ext.ko 的 v8/v9/v10/v11/v12 导出符号、tracepoint/hook、modversions CRC 定向修正、task_struct/scx_entity ABI 对齐、影子 tick 定时器初始化、关键系统 RT 任务切类过滤 |
 | 兼容层 | HMBIRD_ENABLE 对照构建、VENDOR_ABI_BYPASS CRC 放行、VENDOR_EXT_MODULE 原厂模块移除开关 |
 | Root 管理器 | SukiSU Nova / FinaSU / BaKaSU 集成参数 + 兜底路径 |
 | 热切换 | 模块打包 e2e + action.sh 三种场景 |

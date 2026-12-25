@@ -1169,6 +1169,33 @@ else
   bad "hmbird_shadow_tick_init 仍被 OGKI 门控拦截或 sched_switch_handler 缺少初始化检查（v11）"
 fi
 
+# ---------- 6.10f HMBIRD 启用切类循环拒绝关键系统 RT 任务（v12） ----------
+if python3 - "$PORT" <<'PYREJECT'
+import sys
+s = open(sys.argv[1], encoding='utf-8').read()
+def block(path):
+    i = s.find('diff --git a/%s b/%s' % (path, path))
+    if i < 0:
+        return ''
+    j = s.find('diff --git ', i + 10)
+    return s[i:j if j != -1 else None]
+hb = block('kernel/sched/hmbird/hmbird.c')
+hh = block('kernel/sched/hmbird.h')
+core = block('kernel/sched/core.c')
+ok = (
+    'bool reject_change_to_hmbird(struct task_struct *p, int prio)' in hb
+    and 'if (reject_change_to_hmbird(p, p->prio))' in hb
+    and 'bool reject_change_to_hmbird(struct task_struct *p, int prio);' in hh
+    and '!reject_change_to_hmbird(p, prio)' in core
+)
+sys.exit(0 if ok else 1)
+PYREJECT
+then
+  ok "风驰兼容：切类循环与 __setscheduler_prio 对高优先级关键 RT 任务做 reject 过滤（v12，避免 switched_from_rt→queue_balance_callback 在重锁 rq 时 brk #0x800 硬挂）"
+else
+  bad "HMBIRD 启用切类循环缺少 reject_change_to_hmbird 过滤（v12）"
+fi
+
 # ---------- 6.10b 编译失败要能自己说出是哪个文件挂了 ----------
 FASTLOG=$(python3 - "$W_YML" <<'PYF'
 import sys, yaml
@@ -1248,7 +1275,7 @@ rm -rf "$MXT" "$MXT2"
   echo "| 机型决策 | $(grep -vc '^#' "$TSV") 机型 × 6 种 KMI 兼容守卫（含 Android 17 / 6.17） |"
   echo "| 功能开关 | 10 个功能的 SUP_* 输出 |"
   echo "| 风驰模式 | Ace 5：固定使用仓内移植补丁（HMBIRD + sched_ext 并存）/ Ace 5 Pro 原版 / 无补丁机型不显示 |"
-  echo "| 风驰兼容 | 设备模块 oplus_bsp_sched_ext.ko 的 v8/v9/v10/v11 导出符号、tracepoint/hook、modversions CRC 定向修正、task_struct/scx_entity ABI 对齐、影子 tick 定时器初始化 |"
+  echo "| 风驰兼容 | 设备模块 oplus_bsp_sched_ext.ko 的 v8/v9/v10/v11/v12 导出符号、tracepoint/hook、modversions CRC 定向修正、task_struct/scx_entity ABI 对齐、影子 tick 定时器初始化、关键系统 RT 任务切类过滤 |"
   echo "| 兼容层 | HMBIRD_ENABLE 对照构建、VENDOR_ABI_BYPASS CRC 放行、VENDOR_EXT_MODULE 原厂模块移除开关 |"
   echo "| Root 管理器 | SukiSU Nova / FinaSU / BaKaSU 集成参数 + 兜底路径 |"
   echo "| 热切换 | 模块打包 e2e + action.sh 三种场景 |"
