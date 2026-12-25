@@ -79,6 +79,39 @@ for f in "$STEPS"/*.sh; do
 done
 [ "$SYNTAX_BAD" -eq 0 ] && ok "全部 $SYNTAX_N 段 run 脚本 shell 语法通过"
 
+# ---------- 1a. YAML 重复键（GitHub 判 Invalid workflow file，整个工作流直接不跑）----------
+DUP=$(python3 - "$ROOT" <<'PYD'
+import glob, sys, yaml
+
+class Strict(yaml.SafeLoader):
+    pass
+
+def nodup(loader, node, deep=False):
+    m = {}
+    for k, v in node.value:
+        key = loader.construct_object(k, deep=deep)
+        if key in m:
+            raise yaml.YAMLError("重复键 %r 在第 %d 行" % (key, k.start_mark.line + 1))
+        m[key] = loader.construct_object(v, deep=deep)
+    return m
+
+Strict.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, nodup)
+bad = []
+files = sorted(glob.glob(sys.argv[1] + "/.github/**/*.yml", recursive=True))
+for f in files:
+    try:
+        yaml.load(open(f, encoding="utf-8"), Loader=Strict)
+    except Exception as e:
+        bad.append("%s: %s" % (f.split("/.github/")[-1], str(e).replace("\n", " ")))
+print(" | ".join(bad))
+PYD
+)
+if [ -z "$DUP" ]; then
+  ok "YAML 无重复键（build.yml / cleanup.yml / build-from-issue.yml / 模板，GitHub 不会判 Invalid workflow file）"
+else
+  bad "YAML 有重复键，GitHub 会整份拒收：$DUP"
+fi
+
 # ---------- 1b. 一键全机型矩阵（真跑 plan 逻辑 + devices.json 一致性） ----------
 if python3 - "$WF" "$ROOT" <<'PYEOF'
 import json, os, subprocess, sys, tempfile, yaml
