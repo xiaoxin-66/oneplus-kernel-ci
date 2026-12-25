@@ -207,6 +207,7 @@ index 000000000..a8d0278c3
 +#define pr_fmt(fmt) "hmbird: " fmt
 +
 +#include <linux/sched.h>
++#include <linux/sched/cputime.h>
 +#include <linux/sched/hmbird.h>
 +#include <linux/sched/task.h>
 +#include <linux/proc_fs.h>
@@ -217,7 +218,6 @@ index 000000000..a8d0278c3
 +#include <linux/errno.h>
 +
 +#include "sched.h"
-+#include "ext.h"
 +
 +/*
 + * /proc/hmbird_sched.  The vendor module creates the directory itself and
