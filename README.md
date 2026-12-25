@@ -439,7 +439,7 @@ v13 修 ci43 的遗漏：ci43 的 `reject_change_to_hmbird()` 只跳过 `prio < 
 - `sched_fork()` 把 `rt_prio()` 判断移到 `task_on_hmbird()` 之前，HMBIRD 开启期间 fork 的 RT 子任务留在 RT 类；`__setscheduler_prio()` 继续使用 `reject_change_to_hmbird()`；
 - disable 循环保持不过滤，保证任何已经在 HMBIRD 上的 RT 任务都能切回 RT 类。
 
-QEMU 验证：ci44 在低优先级 RT（FIFO priority 1 / 内核 prio 98）、高优先级 RT（60 / 39）、HMBIRD 使能后再 fork RT 子任务、以及用 sched_setscheduler 把已有任务改为 RT 的组合下，HMBIRD 使能成功（`hmbird enabled finished`）、3s 看门狗 disable 成功（`hmbird disabled finished`）且没有出现任何 WARNING / balance_callback；ci42/ci43 在相同 RT 场景会出现上述 WARN。本地日志：`D:\dsh\tmp\qemu_hmbird_rt_ci44.log`、`D:\dsh\tmp\qemu_hmbird_rt2_ci44.log`，未进仓库。尚未在真机上验证。
+QEMU 验证：ci44 在低优先级 RT（FIFO priority 1 / 内核 prio 98）、高优先级 RT（60 / 39）、HMBIRD 使能后再 fork RT 子任务、以及用 sched_setscheduler 把已有任务改为 RT 的组合下，HMBIRD 使能成功（`hmbird enabled finished`）、3s 看门狗 disable 成功（`hmbird disabled finished`）且没有出现任何 WARNING / balance_callback；ci42/ci43 在相同 RT 场景会出现上述 WARN。本地日志：`D:\dsh\tmp\qemu_hmbird_rt_ci44.log`、`D:\dsh\tmp\qemu_hmbird_rt2_ci44.log`，未进仓库。尚未在真机上验证。v14（ci45）只修工作流，内核补丁与 ci44 相同：`Extract Manifest Info` 在 revision 解析不到版本时，`set -e` 会让 `ANDROID_VERSION=$(... | grep -oP ...)` 直接退出，根本走不到后面的本地机型表兜底；现在给该 grep 补 `|| true`，并把 manifest XML/README 的下载改为 `curl -fsSL --retry 3`，下载失败会换下一个候选分支/仓库而不是拿空文件继续解析。
 刷入内核后先确认模块能加载：
 
 ```bash
