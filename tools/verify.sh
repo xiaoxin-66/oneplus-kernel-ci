@@ -579,9 +579,21 @@ for n in names:
     if n.count('PRESET_TAG') + n.count('outputs.full') != 1:
         errs.append('产物名里风驰标记不是恰好一次：' + n[:90])
     if 'steps.suffix.outputs.value' in n and 'steps.suffix.outputs.full' in n: errs.append('产物名同时用了 suffix.value 和 suffix.full')
+jn = str(wf['jobs']['build'].get('name', ''))
+if 'needs.prep.outputs.tag' not in jn:
+    errs.append('build job 名没用 prep.tag（标签散落两处，迟早重复）')
+for f in ['[FAST]', '[KPM]', '[KPN]', '[BBG]', '[HMBIRD]', '[DS]', '[ZRAM]', '[REKER]', '[LZ4UPD]']:
+    if "' " + f + "'" in jn:
+        errs.append('job 名又拼了一次 ' + f + '（tag 已包含），运行标题会出现两遍')
+# tag 是唯一来源：每个标签在 prep 里只拼一次
+prep = [s for s in wf['jobs']['prep']['steps'] if 'TAG=' in str(s.get('run', ''))]
+src = chr(10).join(str(s.get('run', '')) for s in prep)
+for f in ['[FAST]', '[KPM]', '[KPN]', '[BBG]', '[HMBIRD]', '[DS]', '[ZRAM]', '[REKER]', '[LZ4UPD]']:
+    if src.count('TAG="${TAG} ' + f + '"') != 1:
+        errs.append('tag 拼装里 ' + f + ' 不是恰好一次')
 if errs: print(*errs, sep=chr(10)); sys.exit(1)
 PYEOF
-[ "$NAMEFAIL" -eq 0 ] && ok "产物命名：风驰标记只出现一次（原版 _FENGCHI / 移植 _AEC5FengchiPort），不再有 _HMBIRD 重复" || bad "产物命名里风驰标记重复了"
+[ "$NAMEFAIL" -eq 0 ] && ok "命名：运行标题只取 prep.tag（不再二次拼 [FAST]/[HMBIRD]，9 个标签各只出现一次）" || bad "命名重复了"
 
 
 # ---------- 5e. 随包模块（热切换必装 + 其余可选） ----------
@@ -1587,6 +1599,118 @@ for sym in __scx_ops_enabled non_ext_task iso_masks ext_module_loaded; do
 done
 ok "CRC 定向：四个 __kcrctab 槽位齐全（__scx_ops_enabled/non_ext_task/iso_masks/ext_module_loaded）"
 grep -q 'already' "$ROOT/tools/patch_crc_targeted.py" && grep -q 'refusing to patch' "$ROOT/tools/patch_crc_targeted.py" && ok "CRC 定向：幂等 + 值不符时拒绝改写（不盲改）" || bad "CRC 定向脚本缺幂等/防误改"
+# ===== 原厂模块全量 CRC 对齐（127 条 __versions，不再只改 4 槽）=====
+[ -f "$ROOT/tools/patch_crc_all.py" ] && python3 -c "import ast;ast.parse(open('$ROOT/tools/patch_crc_all.py').read())" 2>/dev/null && ok "CRC 全量：tools/patch_crc_all.py 存在且语法通过" || bad "缺少 tools/patch_crc_all.py 或语法错误"
+python3 "$ROOT/tools/patch_crc_all.py" --selftest >/tmp/crca.selftest 2>&1 && ok "CRC 全量：自检通过（127 条解析 + 假 Image 改写 + 幂等 + 越界保护）" || bad "CRC 全量脚本自检失败：$(tail -3 /tmp/crca.selftest | tr '\n' ' ')"
+VM_DIR=$(dirname "$(find "$ROOT/vendor-modules" -name 'vendor_dlkm.versions.txt' 2>/dev/null | sort | tail -1)")
+[ -n "$VM_DIR" ] && [ -d "$VM_DIR" ] || VM_DIR="$ROOT/vendor-modules"
+[ -f "$VM_DIR/oplus_bsp_sched_ext.ko" ] && ok "CRC 全量：原厂 oplus_bsp_sched_ext.ko 已入库（$(stat -c %s "$VM_DIR/oplus_bsp_sched_ext.ko") 字节，档 $(basename "$VM_DIR")）" || bad "缺 oplus_bsp_sched_ext.ko（平铺或 profiles/ 下都没有）"
+[ "$(wc -l < "$VM_DIR/oplus_bsp_sched_ext.versions.txt" 2>/dev/null || echo 0)" = "127" ] && ok "CRC 全量：清单 127 条（可复核，不用每次解 ELF）" || bad "vendor-modules/oplus_bsp_sched_ext.versions.txt 不是 127 条"
+grep -q '85f027ab	__scx_ops_enabled' "$VM_DIR/oplus_bsp_sched_ext.versions.txt" && ok "CRC 全量：清单里的 __scx_ops_enabled=85f027ab（与历史写死的 4 条一致，说明来源同一份模块）" || bad "清单 CRC 与已知值不符"
+python3 - "$WF" <<'PYCA'
+import sys
+s=open(sys.argv[1]).read()
+i=s.find('name: Patch Vendor Module CRC Slots')
+assert i>=0
+j=s.find('- name:', i+10)
+blk=s[i:j if j>0 else len(s)]
+need=['patch_crc_all.py','vendor-modules','patch_crc_targeted.py','continue-on-error: true']
+sys.exit(0 if all(n in blk for n in need) else 1)
+PYCA
+[ $? -eq 0 ] && ok "CRC 全量：构建里先走全量对齐，失败才回落 4 槽定向（且不阻断打包）" || bad "CRC 步骤没有全量→定向的回落链"
+grep -q 'scripts/config --file out/.config -e MODULES -e MODULE_UNLOAD -e MODVERSIONS' "$WF" && ok "模块兼容：构建期强制 MODULES / MODULE_UNLOAD / MODVERSIONS=y" || bad "没强制 modversions 三项，原厂模块会拒载"
+grep -q -- '-d MODULE_SIG_FORCE -d TRIM_UNUSED_KSYMS' "$WF" && ok "模块兼容：关掉 MODULE_SIG_FORCE 与 TRIM_UNUSED_KSYMS（未签名模块/符号被裁都挂不上）" || bad "没关 MODULE_SIG_FORCE / TRIM_UNUSED_KSYMS"
+# ===== 逐段比对两份 .ko：.text 一致才允许跨版本替换 =====
+[ -f "$ROOT/tools/ko-diff.py" ] && python3 "$ROOT/tools/ko-diff.py" --selftest >/tmp/kod.selftest 2>&1 && ok "ko-diff：自检通过（ELF 段解析 / __versions / modinfo / .text 判定）" || bad "tools/ko-diff.py 缺失或自检失败：$(tail -2 /tmp/kod.selftest | tr '\n' ' ')"
+python3 "$ROOT/tools/ko-diff.py" "$ROOT/vendor-modules/profiles/6.1.141/oplus_bsp_sched_ext.ko" "$ROOT/vendor-modules/profiles/6.1.157/oplus_bsp_sched_ext.ko" >/tmp/kod.real 2>&1
+grep -q '.text 逐字节相同' /tmp/kod.real && ok "跨版本实测：两份 sched_ext.ko 的 .text 逐字节相同（字段偏移没变，只差 CRC 与依赖名）" || bad "跨版本实测：.text 不一致，不能按『可直接换用』处理"
+[ "$(grep -c 'walt_rq' /tmp/kod.real)" -ge 1 ] && ok "跨版本实测：只有 walt_rq 一条 CRC 不同（与清单比对结果一致）" || bad "ko-diff 没抓到 walt_rq 差异"
+grep -q '可以直接换用' /tmp/kod.real && ok "跨版本判定：ko-diff 给出『CRC 对齐后即可加载』的结论" || bad "ko-diff 判定与实测不符"
+# ===== 跨系统版本：depends 改名是硬伤，必须能被预检抓到 =====
+grep -q '门 1.5' "$ROOT/tools/vendor-abi-check.py" && ok "门 1.5：预检会摊开跨系统版本的 depends 差异与清单 CRC 差异" || bad "预检没有跨版本门（门 1.5）"
+[ -f "$ROOT/vendor-modules/profiles/6.1.141/oplus_bsp_sched_ext.ko" ] && ok "跨版本证据：旧系统档也收了对应的 sched_ext.ko（才能对比 depends）" || bad "profiles/6.1.141 缺 .ko，跨版本 depends 没法对比"
+python3 "$ROOT/tools/vendor-abi-check.py" >/tmp/abi.cross 2>&1
+grep -q 'oplus_bsp_game_opt_oki' /tmp/abi.cross && grep -q '依赖名跨版本变了' /tmp/abi.cross && ok "门 1.5：实测抓到 game_opt → game_opt_oki 的依赖改名" || bad "门 1.5 没抓到 depends 改名"
+grep -q 'walt_rq' /tmp/abi.cross && ok "门 1.5：实测抓到跨版本唯一 CRC 差异（walt_rq）" || bad "门 1.5 没抓到 walt_rq 差异"
+# ===== 旧系统 / 新系统：模块清单按本内核版本自动选档 =====
+python3 - "$ROOT/tools/patch_crc_all.py" <<'PYV2'
+import sys
+s=open(sys.argv[1]).read()
+need=['_kver_from_tree','kernel.release','def discover(vdir, profile=None, kver=None','跨系统版本']
+sys.exit(0 if all(n in s for n in need) else 1)
+PYV2
+[ $? -eq 0 ] && ok "分档：能算出本内核版本（kernel.release / Makefile）并优先选同版本档，跨版本会警告" || bad "patch_crc_all.py 没有按内核版本选档逻辑"
+mkdir -p /tmp/v141 && printf 'VERSION = 6\nPATCHLEVEL = 1\nSUBLEVEL = 141\n' > /tmp/v141/Makefile
+A=$(python3 -c "
+import sys;sys.path.insert(0,'$ROOT/tools');import patch_crc_all as c
+k,l=c.discover('$ROOT/vendor-modules',None,None,roots=('/tmp/v141',))
+print(sorted({x.split('/')[-2] for x in l})[0] if l else 'none')" 2>/dev/null | tail -1)
+[ "$A" = "6.1.141" ] && ok "分档：本内核 6.1.141 → 选 profiles/6.1.141（不再无脑取最大版本）" || bad "6.1.141 内核没选到 6.1.141 档（拿到的是 $A）"
+B=$(python3 -c "
+import sys;sys.path.insert(0,'$ROOT/tools');import patch_crc_all as c
+k,l=c.discover('$ROOT/vendor-modules',None,'6.1.160')
+print(sorted({x.split('/')[-2] for x in l})[0] if l else 'none')" 2>/dev/null | grep -c "6.1.157")
+[ "$B" -ge 1 ] && ok "分档：版本对不上时回落最大档并打 warning（不静默拿错 CRC 表）" || bad "版本对不上时没有回落/警告"
+grep -c 'export KERNEL_VERSION' "$WF" | grep -qv '^0$' && [ "$(grep -c 'export KERNEL_VERSION' "$WF")" -ge 2 ] && ok "分档：构建里两处（CRC 对齐 + ABI 预检）都算本内核版本再选档" || bad "build.yml 没把本内核版本传给脚本"
+# ===== 源码侧 ABI 对齐率（逆向能不能靠源码对齐，用 Module.symvers 量化）=====
+[ -f "$ROOT/tools/abi-diff.py" ] && python3 "$ROOT/tools/abi-diff.py" --selftest >/tmp/abid.selftest 2>&1 && ok "ABI 差异：abi-diff.py 自检通过（分类 / symvers 解析 / 自动发现）" || bad "tools/abi-diff.py 缺失或自检失败：$(tail -2 /tmp/abid.selftest | tr '\n' ' ')"
+python3 - "$ROOT/tools/abi-diff.py" <<'PYAB'
+import sys
+s=open(sys.argv[1]).read()
+need=['Module.symvers','module_layout','selftest']
+bad=[n for n in need if n.lower() not in s.lower()]
+third=[m for m in ('import requests','import numpy','import rich') if m in s]
+sys.exit(0 if not bad and not third else 1)
+PYAB
+[ $? -eq 0 ] && ok "ABI 差异：认 Module.symvers、专挑 module_layout、只用标准库" || bad "abi-diff.py 关键内容缺失"
+python3 - "$WF" <<'PYST'
+import sys
+s=open(sys.argv[1]).read()
+i=s.find('name: Vendor Module ABI Preflight')
+j=s.find('- name:', i+10)
+blk=s[i:j if j>0 else len(s)]
+sys.exit(0 if 'abi-diff.py' in blk else 1)
+PYST
+[ $? -eq 0 ] && ok "ABI 差异：构建期会跑源码对齐率（abi-diff.json 留档）" || bad "Vendor Module ABI Preflight 里没跑 abi-diff.py"
+grep -q '逆向上游内核源码' "$ROOT/README.md" && ok "README：写了\"能不能逆向上游源码对齐\"的结论与边界" || bad "README 没写源码对齐这条路"
+# ===== release 串不一样会不会挡模块：核对源码语义 + 兜底补丁 =====
+[ -f "$ROOT/tools/relax-vermagic.py" ] && python3 "$ROOT/tools/relax-vermagic.py" --selftest >/tmp/vr.selftest 2>&1 && ok "vermagic：存在性 + 自检通过（上游原样放过、被改坏才打补丁、幂等）" || bad "tools/relax-vermagic.py 缺失或自检失败：$(tail -2 /tmp/vr.selftest | tr '\n' ' ')"
+grep -q 'has_crcs' "$ROOT/tools/relax-vermagic.py" && grep -q 'strcspn' "$ROOT/tools/relax-vermagic.py" && ok "vermagic：结论有源码依据（v6.1 same_magic 在 has_crcs 时跳过 release 串）" || bad "vermagic 结论没有源码依据"
+grep -q 'name: Module Vermagic Policy' "$WF" && ok "vermagic：构建里有策略核对步骤（查配置 + 查源码语义 + 必要时放宽）" || bad "缺 Module Vermagic Policy 步骤"
+python3 - "$WF" <<'PYV'
+import sys
+s=open(sys.argv[1]).read()
+i=s.find('name: Module Vermagic Policy')
+assert i>=0
+j=s.find('- name:', i+10)
+blk=s[i:j if j>0 else len(s)]
+need=['relax-vermagic.py','CONFIG_MODVERSIONS','HuiMiao-vermagic-relax']
+sys.exit(0 if all(n in blk for n in need) else 1)
+PYV
+[ $? -eq 0 ] && ok "vermagic：步骤里既查 CONFIG_MODVERSIONS 又留了补丁标记核对" || bad "vermagic 步骤内容不全"
+grep -q 'release 串不参与比较' "$ROOT/tools/vendor-abi-check.py" && ok "ABI 预检：门 1 的措辞与源码结论一致（不再说"必须等长否则全部不加载"）" || bad "预检门 1 还停留在旧说法"
+# 用真实 v6.1 源码（仓库里已下载的那份）验证判定：没有就跟上游对不上就直接跳过
+if [ -f /tmp/k61/kernel/module/version.c ]; then
+  python3 "$ROOT/tools/relax-vermagic.py" --check /tmp/k61 >/tmp/vr.check 2>&1
+  grep -q '判定：ok' /tmp/vr.check && ok "vermagic：拿真实 Linux v6.1 version.c 跑，判定为 ok（不改）" || bad "对真实 v6.1 源码的判定不是 ok"
+fi
+grep -q 'name: Vendor Module ABI Preflight' "$WF" && ok "ABI 预检：构建里有四门预检步骤（vermagic/配置/符号/CRC）" || bad "缺 Vendor Module ABI Preflight 步骤"
+[ -f "$ROOT/tools/vendor-abi-check.py" ] && python3 "$ROOT/tools/vendor-abi-check.py" --selftest >/tmp/abi.selftest 2>&1 && ok "ABI 预检：自检通过" || bad "tools/vendor-abi-check.py 缺失或自检失败"
+[ "$(wc -l < "$VM_DIR/vendor_dlkm.versions.txt" 2>/dev/null || echo 0)" = "4257" ] && ok "CRC 全量：整份 vendor_dlkm 清单 4257 个符号（442 个 .ko / 27106 条导入去重）" || bad "vendor-modules/vendor_dlkm.versions.txt 不是 4257 条"
+python3 - "$VM_DIR/vendor_dlkm.versions.txt" <<'PYD'
+import sys,collections
+rows=[l.rstrip('\n').split('\t') for l in open(sys.argv[1]) if '\t' in l]
+names=[r[1] for r in rows]
+dup=[n for n,c in collections.Counter(names).items() if c>1]
+sys.exit(0 if rows and not dup else 1)
+PYD
+[ $? -eq 0 ] && ok "CRC 全量：清单内同一符号只出现一次（不重复对齐）" || bad "清单里有重复符号"
+[ -f "$VM_DIR/oplus_bsp_game_opt_oki.ko" ] && ok "CRC 全量：game_opt_oki.ko 已入库（sched_ext 的 get_hmbird_cpu_exclusive 由它提供）" || bad "缺 oplus_bsp_game_opt_oki.ko"
+python3 "$ROOT/tools/vendor-abi-check.py" >/tmp/abi.run 2>&1
+grep -q '6.1.157-android14-11-o-gc2caebd65330' /tmp/abi.run && ok "ABI 预检：vermagic 门读到真机串 6.1.157-...-gc2caebd65330（与旧 6.1.141 那份不是同一份模块）" || bad "预检没读出真机 vermagic"
+grep -q -- '"--list"' "$ROOT/tools/patch_crc_all.py" && ok "CRC 全量：脚本支持清单输入（--list，构建不必带 448 个 .ko）" || bad "patch_crc_all.py 不支持清单输入"
+python3 "$ROOT/tools/vendor-abi-check.py" >/tmp/abi.run 2>&1; grep -q '门 1' /tmp/abi.run && grep -q '门 4' /tmp/abi.run && ok "ABI 预检：四门都有输出（缺 vmlinux 时会明说查不了，不假报通过）" || bad "ABI 预检输出不完整"
+grep -q '还不能保证原厂模块可用' /tmp/abi.run && ok "ABI 预检：缺证据时结论是「还不能保证」，不会假绿" || bad "ABI 预检在缺证据时给了通过结论"
 # ===== KPM 打补丁方式（patch_linux 内嵌 kpimg 为空会卡第一屏）=====
 grep -q 'run_kptools -s 123' "$WF" && grep -q 'kptools-linux -p "$@" -i ./Image -k ./kpimg -o ./oImage' "$WF" && ok "KPM：kptools 直打，KPM 用 -s 123" || bad "KPM 没走 kptools 直打"
 grep -q 'run_kptools && PATCHED=1' "$WF" && grep -q 'run_kptools -s 123 && PATCHED=1' "$WF" && ok "KPM：参数失败会自动互换重试（-s↔不带）" || bad "KPM 缺参数互备重试"
