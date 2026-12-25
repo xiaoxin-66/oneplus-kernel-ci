@@ -417,8 +417,7 @@ jobs:
           PY
 
   build:
-    name: ${{ needs.prep.outputs.tag }}${{ contains(matrix.device, '_aosp') && ' [AOSP]' || '' }}For ${{ matrix.device }} ${{ needs.prep.outputs.suffix }}
-    name: ${{ needs.prep.outputs.fast_build == 'true' && ' [FAST]' || '' }}${{ contains(matrix.device, '_aosp') && ' [AOSP]' || '' }}${{ needs.prep.outputs.kpm == 'KPM' && ' [KPM]' || needs.prep.outputs.kpm == 'KPN' && ' [KPN]' || '' }}${{ needs.prep.outputs.lsm_bbg == 'true' && ' [BBG]' || '' }}${{ needs.prep.outputs.sched_hmbird == 'true' && ' [HMBIRD]' || '' }}${{ needs.prep.outputs.droid_spaces == 'true' && ' [DS]' || '' }}${{ startsWith(needs.prep.outputs.zram, '1/') && ' [ZRAM]' || '' }}${{ needs.prep.outputs.re_kernel == 'true' && ' [REKER]' || '' }}${{ needs.prep.outputs.lz4_update == 'true' && ' [LZ4UPD]' || '' }}For ${{ matrix.device }} ${{ needs.prep.outputs.suffix }}
+    name: ${{ needs.prep.outputs.tag }}${{ needs.prep.outputs.fast_build == 'true' && ' [FAST]' || '' }}${{ contains(matrix.device, '_aosp') && ' [AOSP]' || '' }}${{ needs.prep.outputs.kpm == 'KPM' && ' [KPM]' || needs.prep.outputs.kpm == 'KPN' && ' [KPN]' || '' }}${{ needs.prep.outputs.lsm_bbg == 'true' && ' [BBG]' || '' }}${{ needs.prep.outputs.sched_hmbird == 'true' && ' [HMBIRD]' || '' }}${{ needs.prep.outputs.droid_spaces == 'true' && ' [DS]' || '' }}${{ startsWith(needs.prep.outputs.zram, '1/') && ' [ZRAM]' || '' }}${{ needs.prep.outputs.re_kernel == 'true' && ' [REKER]' || '' }}${{ needs.prep.outputs.lz4_update == 'true' && ' [LZ4UPD]' || '' }}For ${{ matrix.device }} ${{ needs.prep.outputs.suffix }}
     needs: [prep, plan]
     strategy:
       fail-fast: false
