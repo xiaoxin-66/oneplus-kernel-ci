@@ -3230,12 +3230,13 @@ jobs:
             sed -i 's#^\([[:space:]]*\)KSUD_PATH="/data/adb/ksud"#\1KSUD_PATH="/data/adb/ksud"\n\1[ -f "$KSUD_PATH" ] || KSUD_PATH="/data/adb/ksu/bin/ksud"\n\1[ -f "$KSUD_PATH" ] || KSUD_PATH="/data/adb/sukisu/ksud"#' "$F"
             echo "已加入 ksud 路径回落（KernelSU / SukiSU / FinaSU / BaKaSU 通用）"
           fi
-          # hdr v4 + 空 ramdisk 的设备改成原地换内核段，绕开 magiskboot 对 v4 的不完整 repack
-          if [ -f scripts/ak3-inplace-boot.py ]; then
-            if python3 scripts/ak3-inplace-boot.py "$F"; then
-              echo "✅ 已启用 hdr v4 原地刷入路径"
+          # hdr v4 + 空 ramdisk + 内嵌 vbmeta 的设备：用预生成整包 boot.img 直写
+          # （只换 kernel 段会把 kernel 后面的 AVB0 冲掉，bootloader 直接进 fastboot）
+          if [ -f scripts/ak3-prebuilt-boot.py ]; then
+            if python3 scripts/ak3-prebuilt-boot.py "$F"; then
+              echo "✅ 已启用预置整包 boot.img 刷入路径"
             else
-              echo "::warning title=原地刷入::注入失败，回退 magiskboot repack"
+              echo "::warning title=预置整包::注入失败，回退 magiskboot repack"
             fi
           fi
           # 改完文案必须过语法：SELinux / 引号类错误在这里拦住
@@ -3750,6 +3751,28 @@ jobs:
         with:
           name: ${{ github.event.repository.name }}_ZRAM_${{ steps.extract_info.outputs.value }}_HuiMiao_${{ env.KERNEL_VERSION }}${{ env.PRESET_TAG }}
           path: ZRAM-Module/*
+
+      - name: Prebuilt Boot Image (hdr v4 / 内嵌 vbmeta)
+        if: env.FILE_CONF == 'oneplus_ace5'
+        run: |
+          if [ ! -f scripts/gen-boot.py ]; then
+            echo "::warning title=预置整包::缺少 scripts/gen-boot.py，跳过"
+            exit 0
+          fi
+          SRC=""
+          for C in ./AnyKernel3/Image.gz ./AnyKernel3/Image; do
+            [ -f "$C" ] && { SRC="$C"; break; }
+          done
+          [ "$SRC" ] || { echo "::warning title=预置整包::找不到 Image/Image.gz，跳过"; exit 0; }
+          python3 scripts/gen-boot.py "$SRC" ./AnyKernel3/boot-prebuilt.img \
+            --dev oneplus_ace5_b --os 16.0.7.200
+          if [ -f scripts/boot-check.py ]; then
+            python3 scripts/boot-check.py ./AnyKernel3/boot-prebuilt.img || {
+              echo "❌ 预置 boot.img 结构自检不通过，不打包"
+              exit 32
+            }
+          fi
+          ls -l ./AnyKernel3/boot-prebuilt.img
 
       - name: Strip Package Extras
         run: |
