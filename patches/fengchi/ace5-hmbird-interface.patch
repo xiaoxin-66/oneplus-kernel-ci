@@ -166,7 +166,7 @@ new file mode 100644
 index 000000000..a8d0278c3
 --- /dev/null
 +++ b/kernel/sched/hmbird_vendor.c
-@@ -0,0 +1,206 @@
+@@ -0,0 +1,232 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * HMBIRD (风驰) vendor interface for OnePlus Ace 5 (sm8650 / pineapple).
@@ -217,6 +217,7 @@ index 000000000..a8d0278c3
 +#include <linux/kernel.h>
 +#include <linux/errno.h>
 +#include <linux/init.h>
++#include <linux/slab.h>
 +
 +#include "sched.h"
 +
@@ -269,13 +270,29 @@ index 000000000..a8d0278c3
 + * when the returned address is NULL, so it must point at real storage from
 + * the very first call.
 + */
-+#define HMBIRD_MD_SIZE		(16 * 1024)
-+static u8 hmbird_md_buf[HMBIRD_MD_SIZE] __aligned(PAGE_SIZE);
++#define HMBIRD_MD_SIZE		PAGE_SIZE
++static void *hmbird_md_buf;
 +
++/*
++ * Exact stock contract, recovered from the vendor Image at 0x2edcf0:
++ *
++ *	adrp	x8, hmbird_md_ptr
++ *	mov	w9, #0x1000
++ *	ldr	x8, [x8, ...]
++ *	str	x8, [x0]		; *vaddr = buf
++ *	str	x9, [x1]		; *size  = 0x1000
++ *	ret
++ *
++ * The buffer is a single kmalloc'ed page handed to
++ * msm_minidump_add_region(), so it lives in the linear map and the module's
++ * __is_lm_address() branch converts it with memstart_addr.
++ */
 +void scx_get_md_info(unsigned long *vaddr, unsigned long *size)
 +{
++	unsigned long buf = READ_ONCE(hmbird_md_buf);
++
 +	if (vaddr)
-+		*vaddr = (unsigned long)hmbird_md_buf;
++		*vaddr = buf;
 +	if (size)
 +		*size = HMBIRD_MD_SIZE;
 +}
@@ -361,6 +378,14 @@ index 000000000..a8d0278c3
 +static int __init hmbird_proc_init(void)
 +{
 +	struct proc_dir_entry *dir;
++	void *buf;
++
++	buf = kmalloc(HMBIRD_MD_SIZE, GFP_KERNEL | __GFP_ZERO);
++	if (!buf) {
++		pr_err("hmbird: cannot allocate md_info page\n");
++		return -ENOMEM;
++	}
++	WRITE_ONCE(hmbird_md_buf, buf);
 +
 +	dir = proc_mkdir("hmbird_sched", NULL);
 +	if (!dir) {
@@ -369,7 +394,8 @@ index 000000000..a8d0278c3
 +	}
 +
 +	WRITE_ONCE(hmbird_dir, dir);
-+	pr_info("hmbird: /proc/hmbird_sched ready\n");
++	pr_info("hmbird: md_info %px size %lu, /proc/hmbird_sched ready\n",
++		buf, (unsigned long)HMBIRD_MD_SIZE);
 +	return 0;
 +}
 +late_initcall(hmbird_proc_init);
