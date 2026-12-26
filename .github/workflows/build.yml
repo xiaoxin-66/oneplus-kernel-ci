@@ -1427,12 +1427,11 @@ jobs:
               echo "FENGCHI_LOCAL_PATCH=$LOCAL_PORT_HINT" >> $GITHUB_ENV
               ls -l "$LOCAL_PORT_HINT" | sed 's/^/    /'
             else
-              echo "::error title=整包移植路径已下线::HMBIRD_MODE=patch 需要的 patches/fengchi/${FILE_V}.patch 已按计划移除（ci41 那份整包移植补丁不再维护）。"
-              echo "Ace 5 现在走接口补丁：把 HMBIRD_MODE 保持 auto（默认）或 stock 即可，内核只补 10 个符号，调度策略仍由原厂 oplus_bsp_sched_ext.ko 跑。"
-              echo "  接口补丁应在：patches/fengchi/ace5-hmbird-interface.patch"
-              echo "当前 patches/fengchi 内容："
-              ls -1 "${GITHUB_WORKSPACE:-.}/patches/fengchi" 2>/dev/null | head -20 || echo "  （目录不存在）"
-              exit 13
+              # 上游没有 sm8650 分支，但 sm8750 那份补丁本身是平台无关的通用实现：
+              # 13_b / 13t_b / ace5_pro_b / ace_6 / pad_2_pro_b / pad_3_b 六份文件 md5 完全相同，
+              # 补丁里也搜不到任何 sm8750 / pineapple 之类的平台名。所以 Ace 5 直接回落上游通用补丁。
+              echo "::notice title=整包移植路径::仓库内没有 patches/fengchi/${FILE_V}.patch，回落上游通用补丁 fengchi_oneplus_ace5_pro.patch"
+              echo "FENGCHI_UPSTREAM_ALT=fengchi_oneplus_ace5_pro.patch" >> $GITHUB_ENV
             fi
           else
             case "$CPU_V" in
@@ -2181,11 +2180,20 @@ jobs:
               echo "✅ 使用仓库内已移植补丁：$LOCAL_PORT"
               cp "$LOCAL_PORT" ./fengchi_port.patch
             else
-              # 不再回落「上游 Ace 5 Pro 补丁 fuzz」：那份补丁对 6.1 源码必然留 reject，
-              # 只会把失败拖到编译末尾。缺补丁就在前置检查里报错。
-              echo "::error title=仓库缺风驰移植补丁::${CLEAN_FILE}.patch 不在仓库里，无法移植"
-              echo "需要：patches/fengchi/${CLEAN_FILE}.patch（仓库 zip 内已附）"
-              exit 12
+              # 回落上游通用补丁：上游 SCHED_PATCH 的 sm8750 分支里那份是按机型分发但内容通用，
+              # Ace 5 直接用 ace5_pro 那一份（与 13_b / 13t_b / ace_6 / pad_2_pro_b / pad_3_b 同 md5）。
+              ALT="${FENGCHI_UPSTREAM_ALT:-fengchi_oneplus_ace5_pro.patch}"
+              echo "::notice title=风驰移植::仓库内无 ${CLEAN_FILE}.patch，回落上游 $ALT"
+              rm -rf /tmp/sched_patch_src
+              if git clone --depth 1 "https://github.com/${UP_SRC_SCHED}.git" -b "${FENGCHI_PORT_BRANCH:-sm8750}" /tmp/sched_patch_src 2>/dev/null \
+                 && [ -f "/tmp/sched_patch_src/$ALT" ]; then
+                cp "/tmp/sched_patch_src/$ALT" ./fengchi_port.patch
+                ls -l ./fengchi_port.patch | sed 's/^/    /'
+                echo "✅ 已取到上游通用补丁 $ALT"
+              else
+                echo "::error title=风驰移植::上游 ${UP_SRC_SCHED} 的 ${FENGCHI_PORT_BRANCH:-sm8750} 分支里也没有 $ALT"
+                exit 12
+              fi
             fi
             dos2unix ./fengchi_port.patch
             echo "正在移植风驰补丁到 ${CLEAN_FILE} ..."
