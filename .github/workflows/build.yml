@@ -3781,6 +3781,25 @@ jobs:
             }
           fi
           ls -l ./AnyKernel3/boot-prebuilt.img
+          # 刷入分支必须真的在包里，否则预置镜像根本不会被写进 boot 分区，
+          # 装的时候照旧走 magiskboot repack。所以这里再注入一次并硬校验（幂等）。
+          F=./AnyKernel3/anykernel.sh
+          if [ ! -f "$F" ]; then
+            echo "❌ 没有 anykernel.sh，无法注入刷入分支"; exit 33
+          fi
+          RC=0
+          python3 scripts/ak3-prebuilt-boot.py "$F" || RC=$?
+          echo "注入脚本返回码: $RC"
+          if grep -q 'hm_flash_prebuilt' "$F"; then
+            echo "✅ 刷入分支已在 anykernel.sh 里（预置整包直写）"
+            grep -n 'hm_flash_prebuilt\|^if hm_flash_prebuilt' "$F" | sed 's/^/    /'
+          else
+            echo "❌ anykernel.sh 里没有 hm_flash_prebuilt，预置镜像不会被刷入，停止打包"
+            sed -n '/^split_boot/,+8p' "$F" | sed 's/^/    原文: /'
+            exit 33
+          fi
+          bash -n "$F" || { echo "❌ 注入后 anykernel.sh 语法错误"; exit 33; }
+          echo "✅ 注入后语法检查通过"
 
       - name: Strip Package Extras
         run: |
