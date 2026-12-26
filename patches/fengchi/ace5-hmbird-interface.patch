@@ -289,10 +289,10 @@ index 000000000..a8d0278c3
 + */
 +void scx_get_md_info(unsigned long *vaddr, unsigned long *size)
 +{
-+	unsigned long buf = READ_ONCE(hmbird_md_buf);
++	void *buf = READ_ONCE(hmbird_md_buf);
 +
 +	if (vaddr)
-+		*vaddr = buf;
++		*vaddr = (unsigned long)buf;
 +	if (size)
 +		*size = HMBIRD_MD_SIZE;
 +}
