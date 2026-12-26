@@ -192,7 +192,7 @@ on:
         type: choice
         description: "内核管理器内热切换模块//Kernel hot-switch module for manager"
         required: true
-        default: "on"
+        default: "off"
         options:
           - "on"
           - "off"
@@ -259,7 +259,7 @@ jobs:
       IN_SUSFS_DEV: ${{ github.event.client_payload.susfs_dev || github.event.inputs.SUSFS_DEV || 'false' }}
       IN_SPACE_NOCLEAN: ${{ github.event.client_payload.space_noclean || github.event.inputs.SPACE_NOCLEAN || 'false' }}
       IN_BUILD_NOCACHE: ${{ github.event.client_payload.build_nocache || github.event.inputs.BUILD_NOCACHE || 'false' }}
-      IN_HOT_SWITCH: ${{ github.event.client_payload.hot_switch || github.event.inputs.HOT_SWITCH || 'on' }}
+      IN_HOT_SWITCH: ${{ github.event.client_payload.hot_switch || github.event.inputs.HOT_SWITCH || 'off' }}
     steps:
       - id: r
         name: 表单 / payload / 默认值 统一成一份
