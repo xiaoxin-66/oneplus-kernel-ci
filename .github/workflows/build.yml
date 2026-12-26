@@ -2168,12 +2168,14 @@ jobs:
         run: |
           cd kernel_workspace/kernel_platform/common
           CLEAN_FILE="${FILE//_bak/}"
-          for p in ./kernel/sched/hmbird* ./vendor/oplus/kernel/cpu/sched_ext/hmbird*; do
-            [ -d "$p" ] && {
-              echo "源码中风驰代码已经存在，启用二次回退"
-              exit 0
-            }
-          done
+          # 只有「风驰本体」才算已打过：接口补丁会留下 kernel/sched/hmbird_vendor.c，
+          # 用 hmbird* 通配会把它误判成风驰本体，patch 模式直接 exit 0、一个补丁都不打，
+          # 但 PREST_TAG=_FENGCHI_PORT 照样写上 → 出现「名字带风驰、内核里没风驰」。
+          if [ -f ./kernel/sched/hmbird.c ] || [ -d ./kernel/sched/hmbird ] \
+             || [ -f ./vendor/oplus/kernel/cpu/sched_ext/hmbird.c ]; then
+            echo "源码中风驰本体已经存在，跳过重复应用"
+            exit 0
+          fi
 
           PATCH_FILE=""
           if [ "${FENGCHI_PORT:-0}" = "1" ]; then
