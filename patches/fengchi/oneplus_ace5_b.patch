@@ -1385,7 +1385,7 @@ index fc6a53b6b..626a2735c
  #endif
  #undef PN_SCHEDSTAT
 diff --git a/kernel/sched/ext.c b/kernel/sched/ext.c
-index 0ceb32288..75a923e59 100755
+index 0ceb32288..d64086f1c 100755
 --- a/kernel/sched/ext.c
 +++ b/kernel/sched/ext.c
 @@ -6,12 +6,20 @@
@@ -1463,7 +1463,7 @@ index 0ceb32288..75a923e59 100755
  
  static atomic64_t scx_nr_rejected = ATOMIC64_INIT(0);
  
-@@ -134,3906 +138,3302 @@ static struct {
+@@ -134,3906 +138,3309 @@ static struct {
  static bool __cacheline_aligned_in_smp scx_has_idle_cpus;
  #endif	/* CONFIG_SMP */
  
@@ -7612,7 +7612,7 @@ index 0ceb32288..75a923e59 100755
 +#endif
  
 -static DEFINE_PER_CPU(struct scx_bpf_error_bstr_bufs, scx_bpf_error_bstr_bufs);
--
+ 
 -/**
 - * scx_bpf_error_bstr - Indicate fatal error
 - * @fmt: error message format string
@@ -7623,34 +7623,55 @@ index 0ceb32288..75a923e59 100755
 - * disabling.
 - */
 -void scx_bpf_error_bstr(char *fmt, unsigned long long *data, u32 data__sz)
--{
++static int bpf_scx_reg(void *kdata)
+ {
 -	struct scx_bpf_error_bstr_bufs *bufs;
 -	struct bpf_bprintf_data bprintf_data;
 -	unsigned long flags;
 -	int ret;
--
++	return scx_ops_enable(kdata);
++}
+ 
 -	local_irq_save(flags);
 -	bufs = this_cpu_ptr(&scx_bpf_error_bstr_bufs);
--
++static void bpf_scx_unreg(void *kdata)
++{
++	scx_ops_disable(SCX_EXIT_UNREG);
++	kthread_flush_work(&scx_ops_disable_work);
++}
+ 
 -	if (data__sz % 8 || data__sz > MAX_BPRINTF_VARARGS * 8 ||
 -	    (data__sz && !data)) {
 -		scx_ops_error("invalid data=%p and data__sz=%u",
 -			      (void *)data, data__sz);
 -		goto out_restore;
 -	}
--
++/*
++ * MUST load ext module before enable ext scheduler
++ * load track & ext gover implemented in ext module
++ */
++int ext_ctrl(bool enable)
++{
++	static bool prev_state;
++	int ret = 0;
+ 
 -	ret = copy_from_kernel_nofault(bufs->data, data, data__sz);
 -	if (ret) {
 -		scx_ops_error("failed to read data fields (%d)", ret);
 -		goto out_restore;
--	}
--
++	if (!atomic_read(&ext_module_loaded)) {
++		pr_err("hmbird_sched : ext module not loaded, failed to enable ext!\n");
++		return -ENODEV;
+ 	}
+ 
 -	ret = bpf_bprintf_prepare(fmt, UINT_MAX, bufs->data, data__sz / 8, &bprintf_data);
 -	if (ret < 0) {
 -		scx_ops_error("failed to format prepration (%d)", ret);
 -		goto out_restore;
 -	}
--
++	if (prev_state == enable)
++		return 0;
+ 
 -	ret = bstr_printf(bufs->msg, sizeof(bufs->msg), fmt,
 -			  bprintf_data.bin_args);
 -	bpf_bprintf_cleanup(&bprintf_data);
@@ -7658,12 +7679,19 @@ index 0ceb32288..75a923e59 100755
 -		scx_ops_error("scx_ops_error(\"%s\", %p, %u) failed to format",
 -			      fmt, data, data__sz);
 -		goto out_restore;
--	}
--
++	if (enable)
++		ret = bpf_scx_reg(NULL);
++	else {
++		bpf_scx_unreg(NULL);
++		WRITE_ONCE(scx_enable, 0);
+ 	}
+ 
 -	scx_ops_error_type(SCX_EXIT_ERROR_BPF, "%s", bufs->msg);
 -out_restore:
 -	local_irq_restore(flags);
 -}
++	if (ret)
++		return ret;
  
 -/**
 - * scx_bpf_destroy_dsq - Destroy a custom DSQ
@@ -7675,10 +7703,10 @@ index 0ceb32288..75a923e59 100755
 - * which doesn't exist. Can be called from any online scx_ops operations.
 - */
 -void scx_bpf_destroy_dsq(u64 dsq_id)
-+static int bpf_scx_reg(void *kdata)
- {
+-{
 -	destroy_dsq(dsq_id);
-+	return scx_ops_enable(kdata);
++	prev_state = enable;
++	return 0;
  }
  
 -/**
@@ -7686,26 +7714,29 @@ index 0ceb32288..75a923e59 100755
 - * @p: task of interest
 - */
 -bool scx_bpf_task_running(const struct task_struct *p)
-+static void bpf_scx_unreg(void *kdata)
++static void sysrq_handle_sched_ext_reset(int key)
  {
 -	return task_rq(p)->curr == p;
-+	scx_ops_disable(SCX_EXIT_UNREG);
-+	kthread_flush_work(&scx_ops_disable_work);
++	if (scx_ops_helper)
++		scx_ops_disable(SCX_EXIT_SYSRQ);
++	else
++		pr_info("sched_ext: BPF scheduler not yet used\n");
  }
  
 -/**
 - * scx_bpf_task_cpu - CPU a task is currently associated with
 - * @p: task of interest
-+/*
-+ * MUST load ext module before enable ext scheduler
-+ * load track & ext gover implemented in ext module
-  */
+- */
 -s32 scx_bpf_task_cpu(const struct task_struct *p)
-+void ext_ctrl(bool enable)
- {
+-{
 -	return task_cpu(p);
 -}
-+	static bool prev_state;
++static const struct sysrq_key_op sysrq_sched_ext_reset_op = {
++	.handler	= sysrq_handle_sched_ext_reset,
++	.help_msg	= "reset-sched-ext(S)",
++	.action_msg	= "Disable sched_ext and revert all tasks to CFS",
++	.enable_mask	= SYSRQ_ENABLE_RTNICE,
++};
  
 -/**
 - * scx_bpf_task_cgroup - Return the sched cgroup of a task
@@ -7719,42 +7750,38 @@ index 0ceb32288..75a923e59 100755
 - * operations. The restriction guarantees that @p's rq is locked by the caller.
 - */
 -struct cgroup *scx_bpf_task_cgroup(struct task_struct *p)
--{
++void __init init_sched_ext_class(void)
+ {
 -	struct task_group *tg = p->sched_task_group;
 -	struct cgroup *cgrp = &cgrp_dfl_root.cgrp;
-+	if (!atomic_read(&ext_module_loaded)) {
-+		pr_err("hmbird_sched : ext module not loaded, failed to enable ext!\n");
-+		return;
-+	}
- 
+-
 -	if (!scx_kf_allowed_on_arg_tasks(__SCX_KF_RQ_LOCKED, p))
 -		goto out;
-+	if (prev_state == enable)
-+		return;
++	int cpu;
++	u32 v;
  
--	/*
+ 	/*
 -	 * A task_group may either be a cgroup or an autogroup. In the latter
 -	 * case, @tg->css.cgroup is %NULL. A task_group can't become the other
 -	 * kind once created.
--	 */
++	 * The following is to prevent the compiler from optimizing out the enum
++	 * definitions so that BPF scheduler implementations can use them
++	 * through the generated vmlinux.h.
+ 	 */
 -	if (tg && tg->css.cgroup)
 -		cgrp = tg->css.cgroup;
-+	if (enable)
-+		bpf_scx_reg(NULL);
- 	else
+-	else
 -		cgrp = &cgrp_dfl_root.cgrp;
 -out:
 -	cgroup_get(cgrp);
 -	return cgrp;
 -}
-+		bpf_scx_unreg(NULL);
- 
+-
 -__bpf_kfunc struct cgroup *bpf_cgroup_acquire(struct cgroup *cgrp)
 -{
 -	return cgroup_tryget(cgrp) ? cgrp : NULL;
-+	prev_state = enable;
- }
- 
+-}
+-
 -/**
 - * bpf_cgroup_release - Release the reference acquired on a cgroup.
 - * If this kfunc is invoked in an RCU read region, the cgroup is guaranteed to
@@ -7763,14 +7790,11 @@ index 0ceb32288..75a923e59 100755
 - * @cgrp: The cgroup on which a reference is being released.
 - */
 -__bpf_kfunc void bpf_cgroup_release(struct cgroup *cgrp)
-+static void sysrq_handle_sched_ext_reset(int key)
- {
+-{
 -	cgroup_put(cgrp);
-+	if (scx_ops_helper)
-+		scx_ops_disable(SCX_EXIT_SYSRQ);
-+	else
-+		pr_info("sched_ext: BPF scheduler not yet used\n");
- }
+-}
++	WRITE_ONCE(v, SCX_WAKE_EXEC | SCX_ENQ_WAKEUP | SCX_DEQ_SLEEP |
++		   SCX_KICK_PREEMPT);
  
 -/**
 - * bpf_cgroup_ancestor - Perform a lookup on an entry in a cgroup's ancestor
@@ -7782,22 +7806,44 @@ index 0ceb32288..75a923e59 100755
 -__bpf_kfunc struct cgroup *bpf_cgroup_ancestor(struct cgroup *cgrp, int level)
 -{
 -	struct cgroup *ancestor;
--
++	md_info = kzalloc(0x1000, GFP_KERNEL);
++	if (!md_info)
++		pr_err("hmbird: failed to allocate md_info\n");
+ 
 -	if (level > cgrp->level || level < 0)
 -		return NULL;
--
++	init_dsq(&scx_dsq_global, SCX_DSQ_GLOBAL);
++	init_dsq_at_boot();
++	init_isolate_cpus();
++#ifdef CONFIG_SMP
++	WARN_ON(!alloc_cpumask_var(&idle_masks.cpu, GFP_KERNEL));
++	WARN_ON(!alloc_cpumask_var(&idle_masks.smt, GFP_KERNEL));
++#endif
+ 
 -	/* cgrp's refcnt could be 0 here, but ancestors can still be accessed */
 -	ancestor = cgrp->ancestors[level];
 -	if (!cgroup_tryget(ancestor))
 -		return NULL;
 -	return ancestor;
 -}
-+static const struct sysrq_key_op sysrq_sched_ext_reset_op = {
-+	.handler	= sysrq_handle_sched_ext_reset,
-+	.help_msg	= "reset-sched-ext(S)",
-+	.action_msg	= "Disable sched_ext and revert all tasks to CFS",
-+	.enable_mask	= SYSRQ_ENABLE_RTNICE,
-+};
++	/*
++	 * we can't static init init_task's scx struct, init here.
++	 * init_task->scx would not use during boot.
++	 */
++	init_task.scx = kmalloc(sizeof(struct sched_ext_entity), GFP_KERNEL);
++	if (init_task.scx) {
++		INIT_LIST_HEAD(&init_task.scx->dsq_node.fifo);
++		INIT_LIST_HEAD(&init_task.scx->watchdog_node);
++		init_task.scx->sticky_cpu = -1;
++		init_task.scx->holding_cpu = -1;
++		atomic64_set(&init_task.scx->ops_state, 0);
++		init_task.scx->runnable_at = jiffies;
++		init_task.scx->slice = SCX_SLICE_DFL;
++		init_task.scx->task = &init_task;
++		sched_set_sched_prop(&init_task, 0);
++	} else {
++		pr_err("fatal error : alloc init_task.scx failed!!!\n");
++	}
  
 -/**
 - * bpf_cgroup_from_id - Find a cgroup from its ID. A cgroup returned by this
@@ -7806,11 +7852,10 @@ index 0ceb32288..75a923e59 100755
 - * @cgid: cgroup id.
 - */
 -__bpf_kfunc struct cgroup *bpf_cgroup_from_id(u64 cgid)
-+void __init init_sched_ext_class(void)
- {
+-{
 -	struct cgroup *cgrp;
-+	int cpu;
-+	u32 v;
++	for_each_possible_cpu(cpu) {
++		struct rq *rq = cpu_rq(cpu);
  
 -	cgrp = cgroup_get_from_id(cgid);
 -	if (IS_ERR(cgrp))
@@ -7841,18 +7886,17 @@ index 0ceb32288..75a923e59 100755
 -	.owner			= THIS_MODULE,
 -	.set			= &scx_kfunc_ids_any,
 -};
-+	/*
-+	 * The following is to prevent the compiler from optimizing out the enum
-+	 * definitions so that BPF scheduler implementations can use them
-+	 * through the generated vmlinux.h.
-+	 */
-+	WRITE_ONCE(v, SCX_WAKE_EXEC | SCX_ENQ_WAKEUP | SCX_DEQ_SLEEP |
-+		   SCX_KICK_PREEMPT);
++		/*
++		 * exec during boot phase, no need to care about alloc faild.
++		 * lifecycle same to rq, no need to free.
++		 */
++		rq->scx = kmalloc(sizeof(struct scx_rq), GFP_KERNEL);
++		if (rq->scx)
++			rq->scx->rq = rq;
++		else
++			pr_err("fatal error : alloc rq->scx failed!!!\n");
  
 -__diag_pop();
-+	md_info = kzalloc(0x1000, GFP_KERNEL);
-+	if (!md_info)
-+		pr_err("hmbird: failed to allocate md_info\n");
  
 -/*
 - * This can't be done from init_sched_ext_class() as register_btf_kfunc_id_set()
@@ -7861,24 +7905,17 @@ index 0ceb32288..75a923e59 100755
 -static int __init register_ext_kfuncs(void)
 -{
 -	int ret;
-+	init_dsq(&scx_dsq_global, SCX_DSQ_GLOBAL);
-+	init_dsq_at_boot();
-+	init_isolate_cpus();
-+#ifdef CONFIG_SMP
-+	WARN_ON(!alloc_cpumask_var(&idle_masks.cpu, GFP_KERNEL));
-+	WARN_ON(!alloc_cpumask_var(&idle_masks.smt, GFP_KERNEL));
-+#endif
++		init_dsq(&rq->scx->local_dsq, SCX_DSQ_LOCAL);
++		INIT_LIST_HEAD(&rq->scx->watchdog_list);
  
- 	/*
+-	/*
 -	 * Some kfuncs are context-sensitive and can only be called from
 -	 * specific SCX ops. They are grouped into BTF sets accordingly.
 -	 * Unfortunately, BPF currently doesn't have a way of enforcing such
 -	 * restrictions. Eventually, the verifier should be able to enforce
 -	 * them. For now, register them the same and make each kfunc explicitly
 -	 * check using scx_kf_allowed().
-+	 * we can't static init init_task's scx struct, init here.
-+	 * init_task->scx would not use during boot.
- 	 */
+-	 */
 -	if ((ret = register_btf_kfunc_id_set(BPF_PROG_TYPE_STRUCT_OPS,
 -					     &scx_kfunc_set_init)) ||
 -	    (ret = register_btf_kfunc_id_set(BPF_PROG_TYPE_STRUCT_OPS,
@@ -7893,50 +7930,18 @@ index 0ceb32288..75a923e59 100755
 -					     &scx_kfunc_set_any))) {
 -		pr_err("sched_ext: failed to register kfunc sets (%d)\n", ret);
 -		return ret;
-+	init_task.scx = kmalloc(sizeof(struct sched_ext_entity), GFP_KERNEL);
-+	if (init_task.scx) {
-+		INIT_LIST_HEAD(&init_task.scx->dsq_node.fifo);
-+		INIT_LIST_HEAD(&init_task.scx->watchdog_node);
-+		init_task.scx->sticky_cpu = -1;
-+		init_task.scx->holding_cpu = -1;
-+		atomic64_set(&init_task.scx->ops_state, 0);
-+		init_task.scx->runnable_at = jiffies;
-+		init_task.scx->slice = SCX_SLICE_DFL;
-+		init_task.scx->task = &init_task;
-+		sched_set_sched_prop(&init_task, 0);
-+	} else {
-+		pr_err("fatal error : alloc init_task.scx failed!!!\n");
- 	}
- 
--	return 0;
-+	for_each_possible_cpu(cpu) {
-+		struct rq *rq = cpu_rq(cpu);
-+
-+		/*
-+		 * exec during boot phase, no need to care about alloc faild.
-+		 * lifecycle same to rq, no need to free.
-+		 */
-+		rq->scx = kmalloc(sizeof(struct scx_rq), GFP_KERNEL);
-+		if (rq->scx)
-+			rq->scx->rq = rq;
-+		else
-+			pr_err("fatal error : alloc rq->scx failed!!!\n");
-+
-+
-+		init_dsq(&rq->scx->local_dsq, SCX_DSQ_LOCAL);
-+		INIT_LIST_HEAD(&rq->scx->watchdog_list);
-+
 +		WARN_ON(!zalloc_cpumask_var(&rq->scx->cpus_to_kick, GFP_KERNEL));
 +		WARN_ON(!zalloc_cpumask_var(&rq->scx->cpus_to_preempt, GFP_KERNEL));
 +		WARN_ON(!zalloc_cpumask_var(&rq->scx->cpus_to_wait, GFP_KERNEL));
-+	}
-+
+ 	}
+ 
+-	return 0;
 +	register_sysrq_key('S', &sysrq_sched_ext_reset_op);
 +	INIT_DELAYED_WORK(&scx_watchdog_work, scx_watchdog_workfn);
  }
 -__initcall(register_ext_kfuncs);
 diff --git a/kernel/sched/ext.h b/kernel/sched/ext.h
-index fba8ed845..d36383d19 100755
+index fba8ed845..e34859057 100755
 --- a/kernel/sched/ext.h
 +++ b/kernel/sched/ext.h
 @@ -7,6 +7,8 @@
@@ -8122,7 +8127,7 @@ index fba8ed845..d36383d19 100755
  
 -#ifdef CONFIG_CGROUP_SCHED
 -#ifdef CONFIG_EXT_GROUP_SCHED
-+void ext_ctrl(bool enable);
++int ext_ctrl(bool enable);
 +
  int scx_tg_online(struct task_group *tg);
 -void scx_tg_offline(struct task_group *tg);
@@ -8251,10 +8256,10 @@ index 000000000..34f2bc3ae
 +
 diff --git a/kernel/sched/hmbird_sched_proc_main.c b/kernel/sched/hmbird_sched_proc_main.c
 new file mode 100755
-index 000000000..75f2968e1
+index 000000000..f85c115d6
 --- /dev/null
 +++ b/kernel/sched/hmbird_sched_proc_main.c
-@@ -0,0 +1,341 @@
+@@ -0,0 +1,345 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Copyright (C) 2024 Oplus. All rights reserved.
@@ -8267,6 +8272,7 @@ index 000000000..75f2968e1
 +#include <linux/slab.h>
 +#include <linux/cpufreq.h>
 +#include "hmbird_sched_proc.h"
++#include "ext.h"
 +
 +#define HMBIRD_SCHED_PROC_DIR "hmbird_sched"
 +#define SLIM_FREQ_GOV_DIR       "slim_freq_gov"
@@ -8361,6 +8367,9 @@ index 000000000..75f2968e1
 +	int *pval = (int *)pde_data(file_inode(file));
 +
 +	if (set_proc_buf_val(file, buf, count, pval))
++		return -EFAULT;
++
++	if (ext_ctrl(scx_enable != 0))
 +		return -EFAULT;
 +
 +	return count;
