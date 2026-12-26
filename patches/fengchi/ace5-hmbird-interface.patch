@@ -162,6 +162,10 @@ index 0ceb32288..b7ac04b5e 100755
  static atomic_t scx_ops_enable_state_var = ATOMIC_INIT(SCX_OPS_DISABLED);
  static bool scx_switch_all_req;
 diff --git a/kernel/sched/hmbird_vendor.c b/kernel/sched/hmbird_vendor.c
+new file mode 100644
+index 000000000..a8d0278c3
+--- /dev/null
++++ b/kernel/sched/hmbird_vendor.c
 @@ -0,0 +1,206 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
