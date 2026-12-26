@@ -3230,6 +3230,14 @@ jobs:
             sed -i 's#^\([[:space:]]*\)KSUD_PATH="/data/adb/ksud"#\1KSUD_PATH="/data/adb/ksud"\n\1[ -f "$KSUD_PATH" ] || KSUD_PATH="/data/adb/ksu/bin/ksud"\n\1[ -f "$KSUD_PATH" ] || KSUD_PATH="/data/adb/sukisu/ksud"#' "$F"
             echo "已加入 ksud 路径回落（KernelSU / SukiSU / FinaSU / BaKaSU 通用）"
           fi
+          # hdr v4 + 空 ramdisk 的设备改成原地换内核段，绕开 magiskboot 对 v4 的不完整 repack
+          if [ -f scripts/ak3-inplace-boot.py ]; then
+            if python3 scripts/ak3-inplace-boot.py "$F"; then
+              echo "✅ 已启用 hdr v4 原地刷入路径"
+            else
+              echo "::warning title=原地刷入::注入失败，回退 magiskboot repack"
+            fi
+          fi
           # 改完文案必须过语法：SELinux / 引号类错误在这里拦住
           # ---- 追加：随包安装额外模块（热切换 / ZRAM 等），片段在 scripts/ak3-extra-modules.sh ----
           # 去掉刷入脚本里原作者署名行（不写进产物）
