@@ -200,7 +200,7 @@ index f50c62282..033a82ff4
  static inline pid_t task_session_nr_ns(struct task_struct *tsk, struct pid_namespace *ns)
  {
 diff --git a/include/linux/sched/ext.h b/include/linux/sched/ext.h
-index b737a00c1..c28fc9774 100755
+index b737a00c1..59299b499 100755
 --- a/include/linux/sched/ext.h
 +++ b/include/linux/sched/ext.h
 @@ -9,17 +9,19 @@
@@ -704,14 +704,16 @@ index b737a00c1..c28fc9774 100755
  	 * to %SCHED_EXT with -%EACCES.
  	 *
  	 * If set from ops.prep_enable() and the task's policy is already
-@@ -634,14 +226,12 @@ struct sched_ext_entity {
+@@ -634,14 +226,14 @@ struct sched_ext_entity {
  	/* cold fields */
  	struct list_head	tasks_node;
  	struct task_struct	*task;
 +	unsigned long		sched_prop;
++	unsigned long		top_task_prop;
  	struct scx_sched_task_stats sts;
 +	unsigned long           running_at;
 +	int                     gdsq_idx;
++	int                     dsq_sync_ux;
  };
  
  void sched_ext_free(struct task_struct *p);
@@ -1383,7 +1385,7 @@ index fc6a53b6b..626a2735c
  #endif
  #undef PN_SCHEDSTAT
 diff --git a/kernel/sched/ext.c b/kernel/sched/ext.c
-index 0ceb32288..a50209066 100755
+index 0ceb32288..75a923e59 100755
 --- a/kernel/sched/ext.c
 +++ b/kernel/sched/ext.c
 @@ -6,12 +6,20 @@
@@ -1461,7 +1463,7 @@ index 0ceb32288..a50209066 100755
  
  static atomic64_t scx_nr_rejected = ATOMIC64_INIT(0);
  
-@@ -134,3906 +138,3299 @@ static struct {
+@@ -134,3906 +138,3302 @@ static struct {
  static bool __cacheline_aligned_in_smp scx_has_idle_cpus;
  #endif	/* CONFIG_SMP */
  
@@ -1609,6 +1611,7 @@ index 0ceb32288..a50209066 100755
 +	/* for compatible, only use [0] */
 +	u64 total_dsp_cnt[2];
 +	u64 move_rq_cnt[2];
++	u64 select_cpu[2];
  
 -/*
 - * scx_kf_mask enforcement. Some kfuncs can only be called from specific SCX
@@ -1883,7 +1886,8 @@ index 0ceb32288..a50209066 100755
 -static void scx_task_iter_init(struct scx_task_iter *iter)
 -{
 -	lockdep_assert_held(&scx_tasks_lock);
-+struct {
++struct scx_iso_masks {
++	cpumask_var_t ex_free;
 +	cpumask_var_t exclusive;
 +	cpumask_var_t partial;
 +	cpumask_var_t big;
@@ -2133,6 +2137,7 @@ index 0ceb32288..a50209066 100755
 +static void init_isolate_cpus(void)
  {
 -	return likely(cpu >= 0 && cpu < nr_cpu_ids && cpu_possible(cpu));
++	WARN_ON(!alloc_cpumask_var(&iso_masks.ex_free, GFP_KERNEL));
 +	WARN_ON(!alloc_cpumask_var(&iso_masks.partial, GFP_KERNEL));
 +	WARN_ON(!alloc_cpumask_var(&iso_masks.exclusive, GFP_KERNEL));
 +	WARN_ON(!alloc_cpumask_var(&iso_masks.big, GFP_KERNEL));
