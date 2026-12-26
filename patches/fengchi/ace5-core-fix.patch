@@ -1,0 +1,165 @@
+--- a/kernel/sched/core.c
++++ b/kernel/sched/core.c
+@@ -2865,9 +2865,22 @@
+ 		SCHED_WARN_ON(!p->on_cpu);
+ 	else
+ 		lockdep_assert_held(&p->pi_lock);
+-	SCHED_CHANGE_BLOCK(rq, p, DEQUEUE_SAVE | DEQUEUE_NOCLOCK) {
+-		p->sched_class->set_cpus_allowed(p, new_mask, flags);
++	queued = task_on_rq_queued(p);
++	running = task_current(rq, p);
++
++	if (queued) {
++		lockdep_assert_rq_held(rq);
++		dequeue_task(rq, p, DEQUEUE_SAVE | DEQUEUE_NOCLOCK);
+ 	}
++	if (running)
++		put_prev_task(rq, p);
++
++	p->sched_class->set_cpus_allowed(p, new_mask, flags);
++
++	if (queued)
++		enqueue_task(rq, p, ENQUEUE_RESTORE | ENQUEUE_NOCLOCK);
++	if (running)
++		set_next_task(rq, p);
+ }
+ 
+ void do_set_cpus_allowed(struct task_struct *p, const struct cpumask *new_mask)
+@@ -5801,17 +5814,26 @@
+ 	if (sched_feat(LATENCY_WARN) && resched_latency)
+ 		resched_latency_warn(cpu, resched_latency);
+ 
+-	scx_notify_sched_tick();
++#ifdef CONFIG_HMBIRD_SCHED
++	hmbird_notify_sched_tick();
++#endif
+ 	perf_event_task_tick();
+ 
+ #ifdef CONFIG_SMP
+-	if (!scx_switched_all()) {
++#ifdef CONFIG_HMBIRD_SCHED
++	if (!hmbird_enabled()) {
++#endif
+ 		rq->idle_balance = idle_cpu(cpu);
+ 		trigger_load_balance(rq);
++#ifdef CONFIG_HMBIRD_SCHED
+ 	}
+ #endif
++#endif
+ 
+ 	trace_android_vh_scheduler_tick(rq);
++#ifdef CONFIG_HMBIRD_SCHED
++	scheduler_tick_handler(NULL, NULL);
++#endif
+ }
+ 
+ #ifdef CONFIG_NO_HZ_FULL
+@@ -7323,41 +7345,52 @@
+ 		queue_flag &= ~DEQUEUE_MOVE;
+ 
+ 	prev_class = p->sched_class;
+-	SCHED_CHANGE_BLOCK(rq, p, queue_flag) {
+-		/*
+-		 * Boosting condition are:
+-		 * 1. -rt task is running and holds mutex A
+-		 *      --> -dl task blocks on mutex A
+-		 *
+-		 * 2. -dl task is running and holds mutex A
+-		 *      --> -dl task blocks on mutex A and could preempt the
+-		 *          running task
+-		 */
+-		if (dl_prio(prio)) {
+-			if (!dl_prio(p->normal_prio) ||
+-			    (pi_task && dl_prio(pi_task->prio) &&
+-			     dl_entity_preempt(&pi_task->dl, &p->dl))) {
+-				p->dl.pi_se = pi_task->dl.pi_se;
+-				queue_flag |= ENQUEUE_REPLENISH;
+-			} else {
+-				p->dl.pi_se = &p->dl;
+-			}
+-		} else if (rt_prio(prio)) {
+-			if (dl_prio(oldprio))
+-				p->dl.pi_se = &p->dl;
+-			if (oldprio < prio)
+-				queue_flag |= ENQUEUE_HEAD;
++	queued = task_on_rq_queued(p);
++	running = task_current(rq, p);
++	if (queued)
++		dequeue_task(rq, p, queue_flag);
++	if (running)
++		put_prev_task(rq, p);
++
++	/*
++	 * Boosting condition are:
++	 * 1. -rt task is running and holds mutex A
++	 *      --> -dl task blocks on mutex A
++	 *
++	 * 2. -dl task is running and holds mutex A
++	 *      --> -dl task blocks on mutex A and could preempt the
++	 *          running task
++	 */
++	if (dl_prio(prio)) {
++		if (!dl_prio(p->normal_prio) ||
++		    (pi_task && dl_prio(pi_task->prio) &&
++		     dl_entity_preempt(&pi_task->dl, &p->dl))) {
++			p->dl.pi_se = pi_task->dl.pi_se;
++			queue_flag |= ENQUEUE_REPLENISH;
+ 		} else {
+-			if (dl_prio(oldprio))
+-				p->dl.pi_se = &p->dl;
+-			if (rt_prio(oldprio))
+-				p->rt.timeout = 0;
+-			else if (!task_has_idle_policy(p))
+-				reweight_task(p, prio - MAX_RT_PRIO);
++			p->dl.pi_se = &p->dl;
+ 		}
+-		__setscheduler_prio(p, prio);
++	} else if (rt_prio(prio)) {
++		if (dl_prio(oldprio))
++			p->dl.pi_se = &p->dl;
++		if (oldprio < prio)
++			queue_flag |= ENQUEUE_HEAD;
++	} else {
++		if (dl_prio(oldprio))
++			p->dl.pi_se = &p->dl;
++		if (rt_prio(oldprio))
++			p->rt.timeout = 0;
++		else if (!task_has_idle_policy(p))
++			reweight_task(p, prio - MAX_RT_PRIO);
+ 	}
+ 
++	__setscheduler_prio(p, prio);
++
++	if (queued)
++		enqueue_task(rq, p, queue_flag);
++	if (running)
++		set_next_task(rq, p);
++
+ 	check_class_changed(rq, p, prev_class, oldprio);
+ out_unlock:
+ 	/* Avoid rq from going away on us: */
+@@ -10706,10 +10739,20 @@
+ 	rq = task_rq_lock(tsk, &rf);
+ 	update_rq_clock(rq);
+ 
+-	SCHED_CHANGE_BLOCK(rq, tsk,
+-			   DEQUEUE_SAVE | DEQUEUE_MOVE | DEQUEUE_NOCLOCK) {
+-		sched_change_group(tsk);
+-	}
++	running = task_current(rq, tsk);
++	queued = task_on_rq_queued(tsk);
++
++	if (queued)
++		dequeue_task(rq, tsk, queue_flags);
++	if (running)
++		put_prev_task(rq, tsk);
++
++	sched_change_group(tsk);
++
++	if (queued)
++		enqueue_task(rq, tsk, queue_flags);
++	if (running)
++		set_next_task(rq, tsk);
+ 
+ 	/*
+ 	 * After changing group, the running task may have joined a throttled
