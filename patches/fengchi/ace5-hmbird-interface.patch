@@ -162,11 +162,7 @@ index 0ceb32288..b7ac04b5e 100755
  static atomic_t scx_ops_enable_state_var = ATOMIC_INIT(SCX_OPS_DISABLED);
  static bool scx_switch_all_req;
 diff --git a/kernel/sched/hmbird_vendor.c b/kernel/sched/hmbird_vendor.c
-new file mode 100644
-index 000000000..a8d0278c3
---- /dev/null
-+++ b/kernel/sched/hmbird_vendor.c
-@@ -0,0 +1,181 @@
+@@ -0,0 +1,206 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * HMBIRD (风驰) vendor interface for OnePlus Ace 5 (sm8650 / pineapple).
@@ -216,13 +212,15 @@ index 000000000..a8d0278c3
 +#include <linux/export.h>
 +#include <linux/kernel.h>
 +#include <linux/errno.h>
++#include <linux/init.h>
 +
 +#include "sched.h"
 +
 +/*
-+ * /proc/hmbird_sched.  The vendor module creates the directory itself and
-+ * publishes the pointer here for the rest of the kernel.  Start out NULL so
-+ * the module can tell it has not been set up yet.
++ * /proc/hmbird_sched parent directory.  The vendor module only publishes the
++ * per-node entries below it, checks this pointer for NULL and returns early
++ * when it is empty, so the kernel has to create the directory itself before
++ * vendor_dlkm loads.
 + */
 +struct proc_dir_entry *hmbird_dir;
 +EXPORT_SYMBOL_GPL(hmbird_dir);
@@ -262,17 +260,20 @@ index 000000000..a8d0278c3
 +EXPORT_SYMBOL_GPL(task_is_scx);
 +
 +/*
-+ * The module asks for the kernel side md_info buffer so it can publish
-+ * scheduling snapshots for minidump.  The shipping module tolerates a NULL
-+ * buffer (it branches on the returned vaddr before doing anything), so leave
-+ * it empty until a real snapshot buffer is wired up.
++ * Minidump region backing the sched_ext snapshot.  The module hands this
++ * buffer to msm_minidump_add_region() during its init and executes BUG()
++ * when the returned address is NULL, so it must point at real storage from
++ * the very first call.
 + */
++#define HMBIRD_MD_SIZE		(16 * 1024)
++static u8 hmbird_md_buf[HMBIRD_MD_SIZE] __aligned(PAGE_SIZE);
++
 +void scx_get_md_info(unsigned long *vaddr, unsigned long *size)
 +{
 +	if (vaddr)
-+		*vaddr = 0UL;
++		*vaddr = (unsigned long)hmbird_md_buf;
 +	if (size)
-+		*size = 0UL;
++		*size = HMBIRD_MD_SIZE;
 +}
 +EXPORT_SYMBOL_GPL(scx_get_md_info);
 +
@@ -348,6 +349,26 @@ index 000000000..a8d0278c3
 +
 +	return ops->walt_has_non_ext_task();
 +}
++
++/*
++ * Publish /proc/hmbird_sched before vendor_dlkm loads.  late_initcall runs
++ * long before the module loader starts and procfs is already mounted then.
++ */
++static int __init hmbird_proc_init(void)
++{
++	struct proc_dir_entry *dir;
++
++	dir = proc_mkdir("hmbird_sched", NULL);
++	if (!dir) {
++		pr_err("hmbird: cannot create /proc/hmbird_sched\n");
++		return -ENOMEM;
++	}
++
++	WRITE_ONCE(hmbird_dir, dir);
++	pr_info("hmbird: /proc/hmbird_sched ready\n");
++	return 0;
++}
++late_initcall(hmbird_proc_init);
 diff --git a/kernel/sched/vendor_hooks.c b/kernel/sched/vendor_hooks.c
 index f74c34a62..55882a78e 100755
 --- a/kernel/sched/vendor_hooks.c
