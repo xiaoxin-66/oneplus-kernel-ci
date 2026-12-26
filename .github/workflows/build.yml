@@ -1914,6 +1914,35 @@ jobs:
             exit 12
           fi
 
+      - name: Apply HMBIRD Vendor ABI Patch
+        env:
+          FILE: ${{ matrix.device }}
+        if: ${{ github.event.inputs.SCHED_HMBIRD == 'true' && env.SUP_HMBIRD != '0' && env.FENGCHI_PORT == '1' }}
+        run: |
+          CLEAN_FILE="${FILE//_bak/}"
+          VENDOR_PATCH="${GITHUB_WORKSPACE:-.}/patches/fengchi/${CLEAN_FILE}_vendor.patch"
+          [ -f "$VENDOR_PATCH" ] || VENDOR_PATCH="${GITHUB_WORKSPACE:-.}/patches/fengchi/${CLEAN_FILE%_b}_vendor.patch"
+          if [ ! -f "$VENDOR_PATCH" ]; then
+            echo "::warning title=缺少 HMBIRD vendor ABI 补丁::未找到 ${CLEAN_FILE}_vendor.patch，跳过"
+            exit 0
+          fi
+          if [ ! -d kernel_workspace/vendor ]; then
+            echo "::error title=缺少 vendor 目录::kernel_workspace/vendor 不存在，无法应用 vendor ABI 补丁"
+            exit 14
+          fi
+          cd kernel_workspace/vendor
+          echo "正在应用 HMBIRD vendor ABI 补丁：$VENDOR_PATCH"
+          dos2unix "$VENDOR_PATCH"
+          patch -p1 -F 0 --forward < "$VENDOR_PATCH" 2>&1 | tee /tmp/hmbird_vendor_abi.log || true
+          grep -c "with fuzz" /tmp/hmbird_vendor_abi.log 2>/dev/null || true
+          if find . -name '*.rej' | grep -q .; then
+            echo "::warning title=HMBIRD vendor ABI 未应用::存在 reject"
+            find . -name '*.rej'
+            echo "❌ vendor ABI 补丁未完整应用（oplus_task_struct 可能与厂商模块不匹配）"
+            exit 14
+          fi
+          echo "✅ HMBIRD vendor ABI 补丁已完整应用（sa_common_struct.h）"
+
       - name: Vendor Module ABI Bypass
         if: ${{ env.VENDOR_ABI_BYPASS == '1' }}
         run: |
