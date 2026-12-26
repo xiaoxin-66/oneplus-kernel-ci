@@ -1351,6 +1351,12 @@ jobs:
           # 风驰走哪条路：auto（默认，Ace 5 用原厂模块）/ patch（Ace 5 改回内置风驰补丁，靠移植补丁）
           # / stock（强制原厂模块）。只影响 Ace 5，其它机型仍按上游补丁判定，不动。
           HMODE="${HMBIRD_MODE:-auto}"
+          # 勾了 SCHED_HMBIRD 就是明确要「内核里真的带风驰」，直接覆盖 auto/stock。
+          # 否则 Ace 5 在 auto 下会被 STOCK_SCHED 拦掉，勾选等于白勾。
+          if [ "${SCHED_ON:-false}" = "true" ] && [ "$HMODE" != "patch" ]; then
+            echo "::notice title=风驰模式::已勾选风驰驱动，HMBIRD_MODE ${HMODE} → patch（内核内置风驰）"
+            HMODE=patch
+          fi
           case "$HMODE" in
             patch|stock|auto) ;;
             *) echo "::warning title=风驰模式::未知 HMBIRD_MODE=$HMODE，按 auto 处理"; HMODE=auto;;
