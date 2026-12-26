@@ -2205,11 +2205,38 @@ jobs:
             fi
             dos2unix ./fengchi_port.patch
             echo "正在移植风驰补丁到 ${CLEAN_FILE} ..."
-            patch -p1 -F 0 --forward < ./fengchi_port.patch 2>&1 | tee fengchi_port.log || true
+            patch -p1 -F 3 --forward < ./fengchi_port.patch 2>&1 | tee fengchi_port.log || true
             grep -c "with fuzz" fengchi_port.log 2>/dev/null || true
-            if find . -name '*.rej' | grep -q .; then
-              echo "::warning title=风驰移植未完成::以下文件存在 reject，需要在仓库 patches/fengchi/${CLEAN_FILE}.patch 放一份针对本机型源码手工修改好的补丁"
-              find . -name '*.rej'
+
+            # ===== sm8650 / Ace 5 定向收敛 =====
+            # 上游 fengchi_oneplus_ace5_pro.patch 的基线是 6.1.75 级 AOSP common；
+            # OnePlus sm8650_b 树是 6.1.141：-F 0 下 9 个文件 reject，-F 3 后只剩 3 个。
+            # ① include/linux/sched.h：Ace 5 原厂已有 ANDROID_KABI_USE(2, sched_prop) 和
+            #    ANDROID_KABI_USE(3, struct sched_ext_entity *scx)，字段在位 → 丢弃该 hunk。
+            if [ -f include/linux/sched.h.rej ]; then
+              rm -f include/linux/sched.h.rej include/linux/sched.h.orig
+              echo "::notice title=风驰移植::sched.h 的 sched_prop/scx 字段原厂已在位（KABI_USE 2/3），丢弃该 hunk"
+            fi
+            # ② kernel/sched/ext.c：上游补丁本意整文件删除（风驰改用 kernel/sched/hmbird/）；
+            #    Ace 5 的 ext.c 行数与基线不同，整删 hunk（@@ -1,3978 +0,0 @@）对不上 → 直接删文件。
+            if [ -f kernel/sched/ext.c ]; then
+              rm -f kernel/sched/ext.c kernel/sched/ext.c.orig
+              echo "::notice title=风驰移植::已删除 kernel/sched/ext.c（由 kernel/sched/hmbird/ 替代）"
+            fi
+            # ③ kernel/sched/core.c：3 处 SCHED_CHANGE_BLOCK 展开（Ace 5 仍用旧宏，补丁基线已展开）
+            #    + scx_notify_sched_tick/scx_switched_all → hmbird_notify_sched_tick/hmbird_enabled。
+            CORE_FIX="${GITHUB_WORKSPACE:-.}/patches/fengchi/ace5-core-fix.patch"
+            [ -f "$CORE_FIX" ] || CORE_FIX="${GITHUB_WORKSPACE}/kernel_workspace/Action-Build/patches/fengchi/ace5-core-fix.patch"
+            if [ -f "$CORE_FIX" ] && grep -qs "SCHED_CHANGE_BLOCK" kernel/sched/core.c; then
+              patch -p1 -F 0 --forward < "$CORE_FIX" || { echo "::error title=风驰移植::core.c 定向修正失败"; exit 15; }
+              rm -f kernel/sched/core.c.orig
+              echo "::notice title=风驰移植::已应用 Ace 5 定向修正（SCHED_CHANGE_BLOCK 展开 + scx_→hmbird_ 改名）"
+            fi
+
+            find . -name '*.rej' -print > /tmp/fengchi_rej.lst 2>/dev/null
+            if [ -s /tmp/fengchi_rej.lst ]; then
+              echo "::warning title=风驰移植未完成::以下文件仍存在 reject，需要在仓库 patches/fengchi/${CLEAN_FILE}.patch 放一份针对本机型源码手工修改好的补丁"
+              cat /tmp/fengchi_rej.lst
               echo "❌ 移植未收敛，已停止（避免产出半残内核）"
               exit 14
             fi
