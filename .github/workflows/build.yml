@@ -2758,7 +2758,7 @@ jobs:
           # 品牌名与提示语换成我们的（交互逻辑一行不动）
           sed -i 's#^kernel\.string=.*#kernel.string=OnePlus Kernel by HuiMiao#' "$F"
           # 顶部横幅：把上游那句「开始安装Anykernel3...」扩成一张对齐的欢迎卡
-          sed -i 's#^ui_print "开始安装Anykernel3\.\.\."#ui_print "=========================================="\nui_print "       一 加 定 制 内 核"\nui_print "   OnePlus Kernel by HuiMiao"\nui_print "------------------------------------------"\nui_print "   制作人：HuiMiao / 灰渺"\nui_print "=========================================="#' "$F"
+          sed -i 's#^ui_print "开始安装Anykernel3\.\.\."#ui_print ""\nui_print "         /\\\\"\nui_print "        /  \\\\"\nui_print "        /____\\\\"\nui_print "        \\\\  /"\nui_print "         \\\\/"\nui_print ""\nui_print "  ****************************************"\nui_print "  *                                      *"\nui_print "  *      OnePlus Kernel by HuiMiao       *"\nui_print "  *             一加定制内核             *"\nui_print "  *        制作人：HuiMiao / 灰渺        *"\nui_print "  *                                      *"\nui_print "  ****************************************"\nui_print ""#' "$F"
           # 署名行：替换成居中信息
           sed -i 's#^ui_print "Powered by GitHub@Numbersf.*#ui_print "  Powered by GitHub@xiaoxin-66"\nui_print "  QQ 频道：HX00000OvO"\nui_print "  TG 频道：@OnePlusXingQiu"#' "$F"
           # 上游改文案时的兜底（作者名、鸣谢名一律替换）
@@ -2949,9 +2949,23 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # 完全采用上游分支的取包写法：登记 仓库 / workflow 文件 / 产物名，查最近一次成功运行，按名字取产物，解出 apk。
+          # SukiSU Nova 已迁移到 shirkneko 的 Gitea 镜像（GitHub Actions 产物停在 2026-11-15），
+          # 直接从镜像的最新 release 取 APK；其余管理器保持 GitHub workflow artifact 取包。
           case "${SU_MANAGER_NAME:-SukiSU Nova}" in
-            "SukiSU Nova") REPO="SukiSU-Nova/SukiSU-Nova"; WF="build-manager.yml";    ART="Manager";;
+            "SukiSU Nova")
+              MIRROR="https://git.nya.shirkneko.top:20003"
+              APK_URL=$(curl -sS "$MIRROR/api/v1/repos/shirkneko/SukiSU/releases/latest" \
+                | python3 -c 'import sys,json; d=json.load(sys.stdin); print(next((a["browser_download_url"] for a in d.get("assets",[]) if a.get("name","").endswith("-release.apk") and all(k not in a["name"] for k in ("-v8a","-v7a","-riscv64","-x86_64"))), ""))')
+              if [ -z "$APK_URL" ]; then
+                echo "::warning title=管理器APK::镜像仓库 latest release 里没有通用 APK，本次不带管理器 APK"
+                exit 0
+              fi
+              echo "Downloading SukiSU Nova manager from mirror: $APK_URL"
+              curl -fL -o /tmp/manager.apk "$APK_URL" || { echo "::warning title=管理器APK::镜像下载失败，本次不带管理器 APK"; exit 0; }
+              cp /tmp/manager.apk ./AnyKernel3/
+              ls -lh ./AnyKernel3/*.apk 2>/dev/null || echo "APK 未落盘"
+              exit 0
+              ;;
             FinaSU)        REPO="LyraVoid/FinaSU";        WF="build-manager.yml";    ART="manager";;
             BaKaSU)        REPO="Baka-SU/BaKaSU";         WF="build-manager.yml";    ART="Manager-release";;
             KernelSU)      REPO="tiann/KernelSU";         WF="build-manager.yml";    ART="manager";;
