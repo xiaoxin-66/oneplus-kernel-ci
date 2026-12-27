@@ -8311,10 +8311,10 @@ index 0000000..34f2bc3
 +
 diff --git a/kernel/sched/hmbird_sched_proc_main.c b/kernel/sched/hmbird_sched_proc_main.c
 new file mode 100755
-index 0000000..f85c115
+index 0000000..2ba4138
 --- /dev/null
 +++ b/kernel/sched/hmbird_sched_proc_main.c
-@@ -0,0 +1,345 @@
+@@ -0,0 +1,400 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Copyright (C) 2024 Oplus. All rights reserved.
@@ -8339,7 +8339,7 @@ index 0000000..f85c115
 +int cpuctrl_high_ratio = 55;
 +int cpuctrl_low_ratio = 40;
 +int slim_stats;
-+int hmbirdcore_debug = 0;
++int hmbirdcore_debug = 1;
 +int slim_for_app;
 +int misfit_ds = 90;
 +unsigned int highres_tick_ctrl;
@@ -8360,7 +8360,7 @@ index 0000000..f85c115
 +int isolate_ctrl;
 +int iso_free_rescue;
 +int heartbeat;
-+int heartbeat_enable;
++int heartbeat_enable = 1;
 +int watchdog_enable;
 +int save_gov;
 +unsigned int cpu_cluster_masks;
@@ -8641,6 +8641,61 @@ index 0000000..f85c115
 +					hmbird_dir,
 +					&hmbird_common_proc_ops,
 +					&parctrl_low_ratio_l);
++
++	HMBIRD_CREATE_PROC_ENTRY_DATA("cpu7_tl", HMBIRD_PROC_PERMISSION,
++					hmbird_dir,
++					&hmbird_common_proc_ops,
++					&cpu7_tl);
++
++	HMBIRD_CREATE_PROC_ENTRY_DATA("highres_tick_ctrl_dbg", HMBIRD_PROC_PERMISSION,
++					hmbird_dir,
++					&hmbird_common_proc_ops,
++					&highres_tick_ctrl_dbg);
++
++	HMBIRD_CREATE_PROC_ENTRY_DATA("scx_shadow_tick_enable", HMBIRD_PROC_PERMISSION,
++					hmbird_dir,
++					&hmbird_common_proc_ops,
++					&highres_tick_ctrl);
++
++	{
++		struct proc_dir_entry *gov_dir = proc_mkdir(SLIM_FREQ_GOV_DIR, hmbird_dir);
++		struct proc_dir_entry *walt_dir = proc_mkdir(LOAD_TRACK_DIR, hmbird_dir);
++
++		if (!gov_dir || !walt_dir) {
++			pr_err("Error creating slim proc directories\n");
++			return -ENOMEM;
++		}
++
++		HMBIRD_CREATE_PROC_ENTRY_DATA("scx_gov_ctrl", HMBIRD_PROC_PERMISSION,
++						gov_dir,
++						&hmbird_common_proc_ops,
++						&scx_gov_ctrl);
++
++		HMBIRD_CREATE_PROC_ENTRY_DATA("slim_gov_debug", HMBIRD_PROC_PERMISSION,
++						gov_dir,
++						&hmbird_common_proc_ops,
++						&slim_gov_debug);
++
++		HMBIRD_CREATE_PROC_ENTRY_DATA("frame_per_sec", HMBIRD_PROC_PERMISSION,
++						walt_dir,
++						&hmbird_common_proc_ops,
++						&sched_ravg_window_frame_per_sec);
++
++		HMBIRD_CREATE_PROC_ENTRY_DATA("slim_walt_ctrl", HMBIRD_PROC_PERMISSION,
++						walt_dir,
++						&slim_walt_ctrl_proc_ops,
++						&slim_walt_ctrl);
++
++		HMBIRD_CREATE_PROC_ENTRY_DATA("slim_walt_dump", HMBIRD_PROC_PERMISSION,
++						walt_dir,
++						&hmbird_common_proc_ops,
++						&slim_walt_dump);
++
++		HMBIRD_CREATE_PROC_ENTRY_DATA("slim_walt_policy", HMBIRD_PROC_PERMISSION,
++						walt_dir,
++						&hmbird_common_proc_ops,
++						&slim_walt_policy);
++	}
 +
 +	proc_create(HMBIRD_STATS, S_IRUGO | S_IWUGO, hmbird_dir, &hmbird_stat_fops);
 +	/* /proc/hmbird_sched--end */

@@ -135,3 +135,22 @@ md5 `872fa4ad161e5d086c89c989d3e403d0`，与 kf3 一致）。
 
 → 早先「三个模块不在 /vendor/lib/modules、可能在 vendor_boot」的悬案关闭。
 （UND 数：sched-walt 354 / assist 167 / minidump 133 / game_opt 123 / sched_ext 126）
+
+## 10. 原厂 /proc/hmbird_sched 真值（2026-12-27 22:43 抓，uname gb0878e0704d9）
+
+原厂机（未刷内核）的 `/proc/hmbird_sched` 确认有 27 个顶节点 + 两个子目录：
+`slim_freq_gov/`（scx_gov_ctrl、slim_gov_debug）、`slim_walt/`（frame_per_sec、slim_walt_ctrl、
+slim_walt_dump、slim_walt_policy）。→ 之前 0.zip 的 27 项清单是真原厂，不是改机。
+
+关键默认值（真值）：
+- `hmbirdcore_debug` = **1**（补丁原为 0，已改）
+- `heartbeat_enable` = **1**（补丁原为 0，已改）
+- `cpu7_tl` 70、`misfit_ds` 90、`cpuctrl_high/low` 55/40、`parctrl_high/low` 55/40、
+  `parctrl_high_ratio_l/low_ratio_l` 65/50、`isoctrl_high/low` 75/60 —— 与补丁一致
+- `scx_gov_ctrl` 1、`frame_per_sec` 125、`slim_walt_ctrl/dump/policy` 0 —— 一致
+- `yield_opt` = `{"enable":0; "frame_per_sec":120; "headroom":10}`（补丁里还没有这个节点）
+- `highres_tick_ctrl_dbg` 0、`scx_shadow_tick_enable` 0（= highres_tick_ctrl）等为 0
+
+v2 随手补了：cpu7_tl、highres_tick_ctrl_dbg、scx_shadow_tick_enable（指向 highres_tick_ctrl）、
+slim_freq_gov/、slim_walt/ 两目录及 6 个子节点（含 slim_walt_ctrl 专用 ops）。
+仍缺：`yield_opt`（要连同 6.6 上游的 yield_opt 实现一起移植，暂未动）。
