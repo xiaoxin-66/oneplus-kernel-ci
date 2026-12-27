@@ -89,3 +89,17 @@ cpu_exclusive / consume_dsq_allowed）+ 3 组 `android_vh_hmbird_*` tracepoint�
 并把 6 的调用者逐地址核对。补完后再按原厂 BTF 复核字段/签名，最后 main 构建验证。
 
 > 注：本文件是审计第一版（静态真值 + 调用点）。改补丁前需 user 确认范围。
+
+## 7. v1 补丁（2026-12-27）
+
+已把上节「最确定」的两条补进 `patches/fengchi/oneplus_ace5_b.patch`：
+
+- `kernel/time/tick-sched.c`：`tick_nohz_idle_stop_tick()` 开头补
+  `trace_android_vh_tick_nohz_idle_stop_tick(NULL);`（对应原厂 1 处调用）
+- `kernel/sched/ext.c`：`select_task_rq_scx()` 补
+  `trace_android_vh_get_util(-1, p, &util);`（对应原厂 select_task_rq_scx 的 1 处）
+
+待下一轮（需要按原厂控制流逐块比对，不能盲改）：
+- `ext_ctrl` 内 `android_vh_hmbird_update_load_enable` 的 3 处调用（原厂：false/true/false）
+- `get_cpus_max_util` 函数整体移植 + 其内部的 get_util 调用
+- `hmbird_panic_handler` / `hmbird_panic_blk` / `struct hmbird_switch_t`

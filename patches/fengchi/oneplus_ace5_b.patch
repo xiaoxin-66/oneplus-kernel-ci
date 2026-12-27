@@ -1,5 +1,5 @@
 diff --git a/android/abi_gki_aarch64_oplus b/android/abi_gki_aarch64_oplus
-index a8fff5ad1..7e730e771 100755
+index a8fff5a..7e730e7 100755
 --- a/android/abi_gki_aarch64_oplus
 +++ b/android/abi_gki_aarch64_oplus
 @@ -99,6 +99,10 @@
@@ -106,7 +106,7 @@ index a8fff5ad1..7e730e771 100755
 diff --git a/arch/arm64/configs/defconfig b/arch/arm64/configs/defconfig
 old mode 100644
 new mode 100755
-index d5c7a0a5a..46cf61dfb
+index d5c7a0a..46cf61d
 --- a/arch/arm64/configs/defconfig
 +++ b/arch/arm64/configs/defconfig
 @@ -1367,3 +1367,4 @@ CONFIG_CORESIGHT_STM=m
@@ -115,7 +115,7 @@ index d5c7a0a5a..46cf61dfb
  CONFIG_MEMTEST=y
 +CONFIG_HMBIRD_SCHED=y
 diff --git a/arch/arm64/configs/gki_defconfig b/arch/arm64/configs/gki_defconfig
-index 2b63bcddc..bdd827866 100755
+index 2b63bcd..bdd8278 100755
 --- a/arch/arm64/configs/gki_defconfig
 +++ b/arch/arm64/configs/gki_defconfig
 @@ -7,8 +7,7 @@ CONFIG_BPF_JIT=y
@@ -131,7 +131,7 @@ index 2b63bcddc..bdd827866 100755
 diff --git a/include/linux/sched.h b/include/linux/sched.h
 old mode 100644
 new mode 100755
-index f50c62282..033a82ff4
+index f50c622..033a82f
 --- a/include/linux/sched.h
 +++ b/include/linux/sched.h
 @@ -1557,6 +1557,9 @@ struct task_struct {
@@ -200,7 +200,7 @@ index f50c62282..033a82ff4
  static inline pid_t task_session_nr_ns(struct task_struct *tsk, struct pid_namespace *ns)
  {
 diff --git a/include/linux/sched/ext.h b/include/linux/sched/ext.h
-index b737a00c1..59299b499 100755
+index b737a00..59299b4 100755
 --- a/include/linux/sched/ext.h
 +++ b/include/linux/sched/ext.h
 @@ -9,17 +9,19 @@
@@ -725,7 +725,7 @@ index b737a00c1..59299b499 100755
 -#endif	/* CONFIG_SCHED_CLASS_EXT */
  #endif	/* _LINUX_SCHED_EXT_H */
 diff --git a/include/trace/hooks/sched.h b/include/trace/hooks/sched.h
-index 127fecea5..47cc36fd1 100755
+index 127fece..47cc36f 100755
 --- a/include/trace/hooks/sched.h
 +++ b/include/trace/hooks/sched.h
 @@ -27,6 +27,10 @@ DECLARE_HOOK(android_vh_scheduler_tick,
@@ -796,7 +796,7 @@ index 127fecea5..47cc36fd1 100755
 diff --git a/init/init_task.c b/init/init_task.c
 old mode 100644
 new mode 100755
-index 69a046388..adb7042fd
+index 69a0463..adb7042
 --- a/init/init_task.c
 +++ b/init/init_task.c
 @@ -103,7 +103,7 @@ struct task_struct init_task
@@ -811,7 +811,7 @@ index 69a046388..adb7042fd
 diff --git a/kernel/Kconfig.preempt b/kernel/Kconfig.preempt
 old mode 100644
 new mode 100755
-index cf22ef610..b131d5662
+index cf22ef6..b131d56
 --- a/kernel/Kconfig.preempt
 +++ b/kernel/Kconfig.preempt
 @@ -133,12 +133,8 @@ config SCHED_CORE
@@ -843,7 +843,7 @@ index cf22ef610..b131d5662
 diff --git a/kernel/bpf/bpf_struct_ops_types.h b/kernel/bpf/bpf_struct_ops_types.h
 old mode 100644
 new mode 100755
-index 3618769d8..5678a9ddf
+index 3618769..5678a9d
 --- a/kernel/bpf/bpf_struct_ops_types.h
 +++ b/kernel/bpf/bpf_struct_ops_types.h
 @@ -9,8 +9,4 @@ BPF_STRUCT_OPS_TYPE(bpf_dummy_ops)
@@ -858,7 +858,7 @@ index 3618769d8..5678a9ddf
 diff --git a/kernel/sched/build_policy.c b/kernel/sched/build_policy.c
 old mode 100644
 new mode 100755
-index 005025f55..1a66ea7f6
+index 005025f..1a66ea7
 --- a/kernel/sched/build_policy.c
 +++ b/kernel/sched/build_policy.c
 @@ -54,6 +54,10 @@
@@ -874,7 +874,7 @@ index 005025f55..1a66ea7f6
  #endif
 +
 diff --git a/kernel/sched/core.c b/kernel/sched/core.c
-index cc7906b62..5b247c2e5 100755
+index cc7906b..5b247c2 100755
 --- a/kernel/sched/core.c
 +++ b/kernel/sched/core.c
 @@ -95,6 +95,10 @@
@@ -1351,7 +1351,7 @@ index cc7906b62..5b247c2e5 100755
 diff --git a/kernel/sched/debug.c b/kernel/sched/debug.c
 old mode 100644
 new mode 100755
-index fc6a53b6b..626a2735c
+index fc6a53b..626a273
 --- a/kernel/sched/debug.c
 +++ b/kernel/sched/debug.c
 @@ -340,7 +340,7 @@ static __init int sched_init_debug(void)
@@ -1385,7 +1385,7 @@ index fc6a53b6b..626a2735c
  #endif
  #undef PN_SCHEDSTAT
 diff --git a/kernel/sched/ext.c b/kernel/sched/ext.c
-index 0ceb32288..d64086f1c 100755
+index 0ceb322..c5c33c5 100755
 --- a/kernel/sched/ext.c
 +++ b/kernel/sched/ext.c
 @@ -6,12 +6,20 @@
@@ -1463,7 +1463,7 @@ index 0ceb32288..d64086f1c 100755
  
  static atomic64_t scx_nr_rejected = ATOMIC64_INIT(0);
  
-@@ -134,3906 +138,3309 @@ static struct {
+@@ -134,3906 +138,3312 @@ static struct {
  static bool __cacheline_aligned_in_smp scx_has_idle_cpus;
  #endif	/* CONFIG_SMP */
  
@@ -4240,10 +4240,10 @@ index 0ceb32288..d64086f1c 100755
 +			p->scx->holding_cpu = -1;
 +		return;
 +	}
- 
++
 +	if (!is_local)
 +		raw_spin_lock_irqsave(&dsq->lock, flags);
-+
+ 
 +	/*
 +	 * Now that we hold @dsq->lock, @p->holding_cpu and @p->scx->dsq_node
 +	 * can't change underneath us.
@@ -5046,11 +5046,11 @@ index 0ceb32288..d64086f1c 100755
 +		rq->scx->cpu_released = false;
  	}
 -	//scx_sched_init_task(p);
--
+ 
 -	if (p->scx->disallow) {
 -		struct rq *rq;
 -		struct rq_flags rf;
- 
+-
 -		rq = task_rq_lock(p, &rf);
 +	if (prev_on_scx) {
 +		WARN_ON_ONCE(local && test_bit(ffs(SCX_TASK_BAL_KEEP), (unsigned long*)&prev->scx->flags));
@@ -5348,13 +5348,13 @@ index 0ceb32288..d64086f1c 100755
 +	if (!list_empty(&rq->scx->local_dsq.fifo)) {
 +		entity = list_first_entry(&rq->scx->local_dsq.fifo, struct sched_ext_entity, dsq_node.fifo);
 +		return entity->task;
-+	}
+ 	}
 +
 +	rb_node = rb_first_cached(&rq->scx->local_dsq.priq);
 +	if (rb_node) {
 +		entity = container_of(rb_node, struct sched_ext_entity, dsq_node.priq);
 +		return entity->task;
- 	}
++	}
 +	return NULL;
  }
  
@@ -5748,17 +5748,20 @@ index 0ceb32288..d64086f1c 100755
 -	 * disable ops.
 -	 */
 -	mutex_lock(&scx_ops_enable_mutex);
--
+ 
 -	static_branch_disable(&__scx_switched_all);
 -	WRITE_ONCE(scx_switching_all, false);
++	/* if the previous CPU is idle, dispatch directly to it */
++	if (test_and_clear_cpu_idle(prev_cpu))
++		return prev_cpu;
  
 -	/* avoid racing against fork and cgroup changes */
 -	cpus_read_lock();
 -	percpu_down_write(&scx_fork_rwsem);
 -	scx_cgroup_lock();
-+	/* if the previous CPU is idle, dispatch directly to it */
-+	if (test_and_clear_cpu_idle(prev_cpu))
-+		return prev_cpu;
++	cpu = scx_pick_idle_cpu(cpu_possible_mask);
++	if (cpu >= 0)
++		return cpu;
  
 -	spin_lock_irq(&scx_tasks_lock);
 -	scx_task_iter_init(&sti);
@@ -5766,26 +5769,25 @@ index 0ceb32288..d64086f1c 100755
 -		const struct sched_class *old_class = p->sched_class;
 -		struct rq *rq = task_rq(p);
 -		bool alive = READ_ONCE(p->__state) != TASK_DEAD;
-+	cpu = scx_pick_idle_cpu(cpu_possible_mask);
-+	if (cpu >= 0)
-+		return cpu;
- 
--		update_rq_clock(rq);
 +	if (prev_cpu_misfit(prev_cpu)) {
 +		scx_info_trace("<hmbird_sched><select_cpu>:prev cpu%d is misfit for %s, repick cpu \n", cpu, p->comm);
 +		return repick_fallback_cpu();
 +	}
  
--		SCHED_CHANGE_BLOCK(rq, p, DEQUEUE_SAVE | DEQUEUE_MOVE |
--				   DEQUEUE_NOCLOCK) {
--			p->scx->slice = min_t(u64, p->scx->slice, SCX_SLICE_DFL);
+-		update_rq_clock(rq);
 +	return prev_cpu;
 +}
  
--			__setscheduler_prio(p, p->prio);
--		}
+-		SCHED_CHANGE_BLOCK(rq, p, DEQUEUE_SAVE | DEQUEUE_MOVE |
+-				   DEQUEUE_NOCLOCK) {
+-			p->scx->slice = min_t(u64, p->scx->slice, SCX_SLICE_DFL);
 +static int select_task_rq_scx(struct task_struct *p, int prev_cpu, int wake_flags)
 +{
++	u64 util = 0;
+ 
+-			__setscheduler_prio(p, p->prio);
+-		}
++	trace_android_vh_get_util(-1, p, &util);
 +	return scx_select_cpu_dfl(p, prev_cpu, wake_flags);
 +}
  
@@ -7941,7 +7943,7 @@ index 0ceb32288..d64086f1c 100755
  }
 -__initcall(register_ext_kfuncs);
 diff --git a/kernel/sched/ext.h b/kernel/sched/ext.h
-index fba8ed845..e34859057 100755
+index fba8ed8..e348590 100755
 --- a/kernel/sched/ext.h
 +++ b/kernel/sched/ext.h
 @@ -7,6 +7,8 @@
@@ -8157,7 +8159,7 @@ index fba8ed845..e34859057 100755
 +#endif /*_EXT_H_*/
 diff --git a/kernel/sched/hmbird_export.c b/kernel/sched/hmbird_export.c
 new file mode 100755
-index 000000000..ae6bf1a8d
+index 0000000..ab92050
 --- /dev/null
 +++ b/kernel/sched/hmbird_export.c
 @@ -0,0 +1,101 @@
@@ -8264,7 +8266,7 @@ index 000000000..ae6bf1a8d
 +late_initcall(blaze_gate_init);
 diff --git a/kernel/sched/hmbird_sched_proc.h b/kernel/sched/hmbird_sched_proc.h
 new file mode 100755
-index 000000000..34f2bc3ae
+index 0000000..34f2bc3
 --- /dev/null
 +++ b/kernel/sched/hmbird_sched_proc.h
 @@ -0,0 +1,39 @@
@@ -8309,7 +8311,7 @@ index 000000000..34f2bc3ae
 +
 diff --git a/kernel/sched/hmbird_sched_proc_main.c b/kernel/sched/hmbird_sched_proc_main.c
 new file mode 100755
-index 000000000..f85c115d6
+index 0000000..f85c115
 --- /dev/null
 +++ b/kernel/sched/hmbird_sched_proc_main.c
 @@ -0,0 +1,345 @@
@@ -8661,7 +8663,7 @@ index 000000000..f85c115d6
 diff --git a/kernel/sched/idle.c b/kernel/sched/idle.c
 old mode 100644
 new mode 100755
-index 029c4686a..bc786f558
+index 029c468..bc786f5
 --- a/kernel/sched/idle.c
 +++ b/kernel/sched/idle.c
 @@ -429,13 +429,17 @@ static void check_preempt_curr_idle(struct rq *rq, struct task_struct *p, int fl
@@ -8685,7 +8687,7 @@ index 029c4686a..bc786f558
 diff --git a/kernel/sched/sched.h b/kernel/sched/sched.h
 old mode 100644
 new mode 100755
-index 25c4beda2..85c8bf053
+index 25c4bed..85c8bf0
 --- a/kernel/sched/sched.h
 +++ b/kernel/sched/sched.h
 @@ -185,18 +185,22 @@ static inline int idle_policy(int policy)
@@ -8810,7 +8812,7 @@ index 25c4beda2..85c8bf053
  #endif /* _KERNEL_SCHED_SCHED_H */
 diff --git a/kernel/sched/slim.h b/kernel/sched/slim.h
 new file mode 100755
-index 000000000..ea1619a7c
+index 0000000..ea1619a
 --- /dev/null
 +++ b/kernel/sched/slim.h
 @@ -0,0 +1,31 @@
@@ -8847,7 +8849,7 @@ index 000000000..ea1619a7c
 +#endif
 diff --git a/kernel/sched/slim_sysctl.c b/kernel/sched/slim_sysctl.c
 new file mode 100755
-index 000000000..c66d83517
+index 0000000..c66d835
 --- /dev/null
 +++ b/kernel/sched/slim_sysctl.c
 @@ -0,0 +1,90 @@
@@ -8942,7 +8944,7 @@ index 000000000..c66d83517
 +
 +__initcall(slim_sysfs_init);
 diff --git a/kernel/sched/vendor_hooks.c b/kernel/sched/vendor_hooks.c
-index f74c34a62..e6d739bd2 100755
+index f74c34a..e6d739b 100755
 --- a/kernel/sched/vendor_hooks.c
 +++ b/kernel/sched/vendor_hooks.c
 @@ -16,6 +16,7 @@ EXPORT_TRACEPOINT_SYMBOL_GPL(android_rvh_select_task_rq_fair);
@@ -8974,3 +8976,15 @@ index f74c34a62..e6d739bd2 100755
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_task_fits_cpu_scx);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_scx_cpu_exclusive);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_scx_consume_dsq_allowed);
+diff --git a/kernel/time/tick-sched.c b/kernel/time/tick-sched.c
+index 5092882..1b0df76 100644
+--- a/kernel/time/tick-sched.c
++++ b/kernel/time/tick-sched.c
+@@ -1150,6 +1150,7 @@ static void __tick_nohz_idle_stop_tick(struct tick_sched *ts)
+  */
+ void tick_nohz_idle_stop_tick(void)
+ {
++	trace_android_vh_tick_nohz_idle_stop_tick(NULL);
+ 	__tick_nohz_idle_stop_tick(this_cpu_ptr(&tick_cpu_sched));
+ }
+ 
