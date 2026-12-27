@@ -1,0 +1,91 @@
+# Ace 5 原厂风驰（HMBIRD）内核侧接口审计（真值版）
+
+> 2026-12-27 生成。数据全部来自原厂 16.0.7.200 的 boot.img（6.1.141-android14-11-o-gb0878e0704d9）
+> 与真机采集（kallsyms / BTF），不依赖上游 SCHED_PATCH 的 6.6 源码。
+
+## 0. 素材与复算方式
+
+| 素材 | 说明 |
+|---|---|
+| 原厂 boot.img | `Ace5系统16.0.7.200.zip` → kernel 35,695,104 B，`Linux version 6.1.141-android14-11-o-gb0878e0704d9` |
+| 原厂 BTF | `/sdcard/vmlinux.btf`，134,329 个类型（`tools/btf-dump.py`） |
+| 原厂 kallsyms | `/tmp/kf/kallsyms.txt`，475,175 行（真机） |
+| 原厂模块 | `oplus_bsp_sched_ext.ko` 87,840 B；126 个 UND |
+| 复算 | `vmlinux-to-elf` 重建 ELF 符号 → capstone 扫 BL，得**调用点真值** |
+
+## 1. 原厂整机（内核 + 模块）hmbird/scx 相关 `__ksymtab` 导出 31 项
+
+`hmbird_dir`、`__scx_ops_enabled`、`scx_get_md_info`、`scx_irq_work_lastq_ws`、
+`scx_sched_rq_stats`、`task_is_scx`，以及 6 组 `android_vh_scx_*` tracepoint
+（select_cpu_dfl / update_task_scale_time / check_preempt_curr_scx / task_fits_cpu_scx /
+cpu_exclusive / consume_dsq_allowed）+ 3 组 `android_vh_hmbird_*` tracepoint。
+
+其中 24 项属内核（再排除模块互供的 7 项）。在 `main` 现行薄接口补丁（`patches/fengchi/oneplus_ace5_b.patch`）里：
+内核侧导出**全部覆盖**（缺的 7 项是模块互供，不该由内核出）。
+
+## 2. `oplus_bsp_sched_ext.ko` 的 126 个 UND 归属
+
+| 来源 | 数量 |
+|---|---:|
+| 内核（无模块名） | 119 |
+| `sched_walt`（walt_rq / sched_ravg_window / register_walt_ops / waltgov_cb_data） | 4 |
+| `oplus_bsp_game_opt`（get_hmbird_cpu_exclusive） | 1 |
+| `minidump`（msm_minidump_add_region） | 1 |
+| `oplus_bsp_sched_assist`（register_hmbird_sched_ops） | 1 |
+
+> 结论：内核侧只需 119 个导入；7 个是模块互供（不归内核）。
+
+## 3. 原厂 hmbird 内部符号（BTF 真值）
+
+函数（6 个）：
+- `hmbird_stats_open(struct inode *, struct file *)`
+- `hmbird_stats_show(struct seq_file *, void *)`
+- `hmbird_panic_handler(struct notifier_block *, unsigned long, void *)`
+- `__traceiter_android_vh_hmbird_{update_load,init_task,update_load_enable}`
+
+结构（2 个）：
+- `struct hmbird_switch_t`（32 B）：switch_at / is_success / end_state / switch_reason（4×u64）
+- `struct hmbird_sched_info`（52 B）：lock / curr_idx[2] / rtime[10]
+
+## 4. 调用点真值（capstone 反汇编原厂 Image 得到）
+
+| tracepoint | 原厂调用者（次数） |
+|---|---|
+| `android_vh_hmbird_init_task` | scx_ops_prepare_task (1) |
+| `android_vh_hmbird_update_load` | dequeue_task_scx, put_prev_task_scx, set_next_task_scx, task_tick_scx (4) |
+| `android_vh_hmbird_update_load_enable` | ext_ctrl (3), scx_ops_disable_workfn (1) |
+| `android_vh_scx_select_cpu_dfl` | select_task_rq_scx (1) |
+| `android_vh_scx_consume_dsq_allowed` | balance_scx (2) |
+| `android_vh_scx_cpu_exclusive` | cpu_cluster (1) |
+| `android_vh_scx_update_task_scale_time` | **0（原厂也没人调用）** |
+| `android_vh_get_util` | get_cpus_max_util, set_next_task_scx, select_task_rq_scx, check_misfit_task_on_little (4) |
+| `android_vh_task_fits_cpu_scx` | task_can_run_on_rq (1) |
+| `android_vh_scheduler_tick` | scheduler_tick (1) |
+| `android_vh_tick_nohz_idle_stop_tick` | tick_nohz_idle_stop_tick (1) |
+| `android_rvh_before_do_sched_yield` | do_sched_yield (1) |
+
+## 5. main 现行薄接口补丁的缺口（相对原厂）
+
+1. **`android_vh_tick_nohz_idle_stop_tick` 没有任何调用点**：补丁只 DECLARE + EXPORT 了 tracepoint，
+   没在 `tick_nohz_idle_stop_tick()` 里 trace（原厂 1 处）。→ 模块挂的 probe 永远收不到。
+2. **`android_vh_get_util` 的调用点型不吻合**：原厂 4 处（get_cpus_max_util / set_next_task_scx /
+   select_task_rq_scx / check_misfit_task_on_little），补丁是 partial_dynamic_ctrl×2 +
+   check_misfit_task_on_little + set_next_task_scx；缺 `get_cpus_max_util`（整个函数都没有）、
+   `select_task_rq_scx` 的调用。
+3. **`android_vh_hmbird_update_load_enable` 调用点不吻合**：原厂在 `ext_ctrl` 里 3 次 + `scx_ops_disable_workfn` 1 次；
+   补丁只剩 `update_load_enable()` 的 2 个调用（disable/enable 主路径），`ext_ctrl` 没有调。
+4. **原厂 hmbird 内部件缺**：`hmbird_panic_handler` / `hmbird_panic_blk` / `struct hmbird_switch_t` 没有
+   （它们不导出、模块也不 import，属于「完整原厂」的边角，不影响原厂模块加载）。
+5. `android_vh_scx_update_task_scale_time` 原厂就没有调用者（补丁不调是对的，别「补」）。
+6. `scx_consume_dsq_allowed` / `task_fits_cpu_scx` / `scx_select_cpu_dfl` 补丁的调用者函数名与
+   原厂不同（consume_hmbird_global_dsq / task_fits_cpu_scx / scx_select_cpu_dfl），属重构命名，
+   待逐地址核对调用条件后再判是否等价（下一环）。
+7. 结构体真值对照：`sched_ext_entity` 264 B / 23 成员，与补丁后的 `include/linux/sched/ext.h`
+   一致；`scx_sched_rq_stats` 48 B、`scx_sched_task_stats` 64 B 也一致。
+
+## 6. 「完整原厂风驰补丁」建议范围
+
+以本审计为准，在 `oneplus_ace5_b.patch` 上补齐 1–4 的缺口（优先级 1→2→3→4），
+并把 6 的调用者逐地址核对。补完后再按原厂 BTF 复核字段/签名，最后 main 构建验证。
+
+> 注：本文件是审计第一版（静态真值 + 调用点）。改补丁前需 user 确认范围。
