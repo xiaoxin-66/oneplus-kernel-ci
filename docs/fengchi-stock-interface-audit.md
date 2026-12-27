@@ -103,3 +103,17 @@ cpu_exclusive / consume_dsq_allowed）+ 3 组 `android_vh_hmbird_*` tracepoint�
 - `ext_ctrl` 内 `android_vh_hmbird_update_load_enable` 的 3 处调用（原厂：false/true/false）
 - `get_cpus_max_util` 函数整体移植 + 其内部的 get_util 调用
 - `hmbird_panic_handler` / `hmbird_panic_blk` / `struct hmbird_switch_t`
+
+## 8. 参考机 /proc/hmbird_sched 清单对比（0.zip → k_proc.txt）
+
+参考机（0.zip 的 k_proc.txt，2026-12-26 02:22 抓）列出 27 个条目；main 补丁的
+`kernel/sched/hmbird_sched_proc_main.c::hmbird_proc_init()` 只建 21 个。
+
+缺 6 个：`cpu7_tl`、`highres_tick_ctrl_dbg`、`scx_shadow_tick_enable`、`yield_opt`、
+`slim_freq_gov/`（目录）、`slim_walt/`（目录）。
+
+其中 `cpu7_tl` / `highres_tick_ctrl_dbg` 在 `hmbird_sched_proc_main.c` 里已有变量定义但没建 proc 节点；
+`scx_shadow_tick_enable` / `yield_opt` 全树搜不到（需要先找实现再补）。
+
+注：该参考机的 oplus_bsp_sched_ext.ko 是 49152（不是原厂 87840），来源是改过的机器，
+不能当原厂 BTF 一样的硬真值；但 /proc 节点是用户态会读的接口面，值得对齐。
