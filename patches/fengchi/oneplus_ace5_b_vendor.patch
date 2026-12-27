@@ -54,3 +54,22 @@ index 0d6ca91d..4697e36c 100755
  
  #endif /* _OPLUS_SA_COMMON_STRUCT_H_ */
 -
+diff --git a/oplus/kernel/cpu/sched/sched_assist/sa_hmbird.c b/oplus/kernel/cpu/sched/sched_assist/sa_hmbird.c
+--- a/oplus/kernel/cpu/sched/sched_assist/sa_hmbird.c
++++ b/oplus/kernel/cpu/sched/sched_assist/sa_hmbird.c
+@@ -18,6 +18,15 @@
+ 		return;
+ 	if (cmpxchg(&hmbird_sched_ops, NULL, ops))
+ 		pr_warn("hmbird_sched_ops has already been registered!\n");
++
++	/*
++	 * Nothing ever opens the scx ops gate on 6.1 (the original design
++	 * relies on oplusHmbirdBpfManager, which only exists on 6.12+), so
++	 * force it once the ops are actually in place.
++	 */
++	if (!static_key_enabled(&__scx_ops_enabled.key))
++		static_branch_enable(&__scx_ops_enabled);
++	pr_info("hmbird: force enabled __scx_ops_enabled\n");
+ }
+ EXPORT_SYMBOL_GPL(register_hmbird_sched_ops);
+ 
