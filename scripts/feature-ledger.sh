@@ -66,7 +66,6 @@ row 'Unicode 绕过修复'   "${UNICODE_BYPASS:-未设}" ''
 row 'DroidSpaces'        "${DROID_SPACES:-未设}"   ''
 row 'Re-Kernel'          "${RE_KERNEL:-未设}"      ''
 row 'KPM/KPN'            "${KPM:-未设}"            ''
-row '热切换'             "${HOT_SWITCH:-未设}"     ''
 row 'MODVERSIONS(厂商模块)' 'y(强制)'              'MODVERSIONS MODULE_UNLOAD MODULES'
 row 'CFI(厂商模块)'      '跟随原厂'                'CFI_CLANG'
 
@@ -86,7 +85,6 @@ fi
 if [ -d AnyKernel3 ]; then
   echo "AK3 内核模块数: $(find AnyKernel3 -name '*.ko' 2>/dev/null | wc -l)"
   echo "AK3 do.modules: $(grep -m1 '^do.modules=' AnyKernel3/anykernel.sh 2>/dev/null || echo '未设置')"
-  if [ -f AnyKernel3/modules/hotswitch.zip ]; then echo "热切换模块: 已内置"; fi
 fi
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then

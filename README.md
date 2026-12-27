@@ -14,7 +14,7 @@
 2. 点右上角 **Run workflow**，分支保持 `main`。
 3. 在 `配置文件` 下拉里选你的机型（共 57 个选项，覆盖一加手机主线与 _b/_v 常用变体），其余参数保持默认即可。
 4. 点绿色 **Run workflow** 开始构建。全程约 40~90 分钟（开了极速构建会更快）。
-5. 构建完成后进入该次运行页面底部 **Artifacts**，下载 `AK3` 刷机包；开了 ZRAM 会多一个 ZRAM 模块包；热切换模块内置在刷机包里，不再单独出 `SWITCH` 包。
+5. 构建完成后进入该次运行页面底部 **Artifacts**，下载 `AK3` 刷机包；开了 ZRAM 会多一个 ZRAM 模块包
 
 > 只有你自己仓库的 Actions 才会跑你的构建，产物也只在你自己的 Artifacts 里，不会上传到别处。
 
@@ -76,7 +76,6 @@
 
 | 参数 | 类型 | 默认 | 说明 |
 |---|---|---|---|
-| `HOT_SWITCH` | 下拉 | `on` | 把「内核热切换」模块内置进刷机包，刷完点「执行」就能换内核，不用重刷 zip。详见第七节 |
 
 ---
 
@@ -137,25 +136,22 @@ Magisk 检测、SUSFS 模块安装、音量键选择等交互逻辑保持原样�
 
 | 包内文件 | 什么时候会有 | 刷入行为 |
 |---|---|---|
-| `modules/hotswitch.zip` | `HOT_SWITCH=on`（默认） | **强制安装，不询问、不可跳过**（装了才有热切换功能） |
 | `modules/zram-<算法>.zip` | `ZRAM` 第一段填 `1` | 询问一次，音量上跳过 / 音量下安装 |
 
 刷入流程：
 
-1. 刷完内核 → **自动装热切换模块**（不弹任何选项）。装不上时会提示，并自动把这个 zip 复制到 `/sdcard/Download/`（找不到可写目录就复制到 `/tmp/`），开机后在管理器里点一下即可。
-2. 如果包内还有 ZRAM 等可选模块，再问一次：
+1. 刷完内核，如果包内有 ZRAM 等可选模块，问一次：
 
 ```
-   │ · 内核热切换  hotswitch.zip  (必装)
    │ · 可选  zram-lz4kd.zip
    ├────────────────────────────────────────────────
-   │   音量下 = 一起装上    音量上 = 只留热切换
+   │   音量下 = 一起装上    音量上 = 跳过
    │   正在等按键 ...
 ```
 
 安装器识别顺序：`ksud`（`/data/adb/ksud` → `/data/adb/ksu/bin/ksud` → `/data/adb/sukisu/ksud`），都没有则回落 `magisk --install-module`。
 
-`SUSFS 模块`（`ksu_module_susfs_*.zip`）仍走原来的独立询问逻辑，和随包模块互不影响。ZRAM 模块仍单独产出压缩包；热切换模块只在刷机包内置，不再单独上传。
+`SUSFS 模块`（`ksu_module_susfs_*.zip`）仍走原来的独立询问逻辑，和随包模块互不影响。ZRAM 模块仍单独产出压缩包。
 
 
 
@@ -197,7 +193,6 @@ scripts/               # 工作流调用的辅助脚本
   defconfig_utils.sh                   # 内核配置合并
   maximize-build-space.sh              # 释放磁盘空间
   check_rejects.sh / check_unicode_format.py / cache_apt_pkgs.sh / cleanup-runs.sh
-hotswitch/             # 内核热切换模块模板（action.sh / customize.sh / module.prop.tpl）
 lib/ccache             # 自带 ccache 二进制，编译缓存用
 ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 ```
@@ -206,7 +201,7 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 
 ## 五、注意事项
 
-**表单最多 25 个输入。** GitHub 对 `workflow_dispatch` 的输入数量有硬上限 25，超过整个工作流会判为无效、连 job 都不会启动。现在用了 24 个（含 `HOT_SWITCH`、`SU_MANAGER`，删掉 `DEVICES` 后空出一格），再加输入要留意别到 25，超了整个工作流会失效、新功能只能合并进现有参数。
+**表单最多 25 个输入。** GitHub 对 `workflow_dispatch` 的输入数量有硬上限 25，超过整个工作流会判为无效、连 job 都不会启动。现在用了 23 个（删掉 `BUILD_ALL`、`HOT_SWITCH` 后），再加输入要留意别到 25，超了整个工作流会失效、新功能只能合并进现有参数。
 
 **Actions 权限要开写。** 仓库 `Settings → Actions → General → Workflow permissions` 选 **Read and write**，否则产物上传和发版会失败。
 
@@ -404,58 +399,15 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 > 管理器的内核层和安装包都按「最新」取：分支名 `auto` → 仓库默认分支的最新提交；APK 扫该仓库最近成功的 Actions 运行。想锁旧版本，把 `KSU_META` 的分支或第 4 段 hash 填死即可。
 | 不想管分支 | `KSU_META=auto/auto/HuiMiao/` —— 管理器和内置分支全自动识别 |
 
-内核热切换模块和五个管理器都兼容，装在哪个管理器里都能点「执行」。
-
-## 七、内核热切换（HOT_SWITCH）
-
-热切换模块**内置在刷机包里**（`modules/hotswitch.zip`），刷内核时强制安装、不询问、不可跳过，所以**不再单独产出 `_SWITCH_` 模块压缩包**。装好后在管理器模块页面点一下「执行」，就把这次构建的内核写进当前槽位的 `boot` 分区，重启即生效。不用重刷 zip、不用进 recovery、不用连电脑。
-
-**它从哪来**：`HOT_SWITCH=on` 时构建会把内核镜像 + `action.sh` 打成 `modules/hotswitch.zip` 塞进 AK3；刷入阶段用 `ksud module install`（找不到就 `magisk --install-module`）装进去，失败则把 zip 复制到 `/sdcard/Download/` 供你手动装。
-
-**使用步骤**
-
-1. **先刷一次 AK3**（`.zip` 刷机包），boot 分区的 AVB 校验和热切换模块在这一步一起处理好。
-2. 刷完进管理器「模块」页面，确认 `hotswitch` 已在列表里（刷入时自动装的）。
-3. 安装完不要重启，直接在该模块上点「执行」（SukiSU Nova / FinaSU / BaKaSU / KernelSU / KernelSU-Next / Magisk 的模块「执行」按钮）。
-4. 脚本会打印 `目标分区`、`已备份当前 boot`、`✅ 内核已切换：<版本>`。
-5. 手动重启生效。首次开机会比平时久。
-
-**它做了什么**
-
-```
-读 boot 分区 → dd 出 boot.img → magiskboot unpack
-→ 用模块内置的 kernel 替换 → magiskboot repack
-→ 校验新镜像不大于分区容量 → dd 写回 → sync
-```
-
-- 自动识别 A/B 槽位（`ro.boot.slot_suffix`），只写当前槽。
-- 第一次运行会把当时的 boot 备份到 `/data/local/tmp/hui_hot_switch/boot-orig.img`，之后不再覆盖。
-- 任何一步失败都**不会写分区**，会直接退出并说明原因（缺 `magiskboot`、解包没有 `kernel`、镜像超容量、repack 失败）。
-- 只替换内核镜像，不动 ramdisk、不碰设备树、不动 Magisk / SUSFS 模块，所以刷过的模块和 root 状态都保留。
-
-**切回旧内核**
-
-- 刷另一个版本的刷机包（热切换模块随包自动更新），同样点「执行」；或
-- 进 fastboot：`fastboot flash boot <设备上的 boot-orig.img>`（先把备份拷出来）。
-
-**限制**（说清楚，免得白折腾）
-
-- 只对「内核在 `boot` 分区」的机型有效。解包后拿不到 `kernel`（内核在 `init_boot` / `vendor_boot` 的结构）会直接退出，不会硬写。
-- 不处理 AVB 签名，依赖第一次 AK3 刷入时已经把 boot 校验绕过。
-- 不做 A/B 双槽互切，只写当前槽。
-
----
-
 ### SELinux 上下文这块说明
 
 结论：**刷入阶段不碰 SELinux，运行时只有一个点需要看。**
 
 - **AK3 刷入（recovery 里）**：recovery 本身基本是 permissive，写 boot / 解包 / 重打包都不涉及 SELinux 上下文，不需要 `restorecon`。
 - **模块安装**：SUSFS 模块走 `ksud module install`，模块文件的上下文由管理器自己设置——这就是为什么我们不加任何 `chcon`。之前只认 `/data/adb/ksud` 一个路径，现在会依次回落 `/data/adb/ksud` → `/data/adb/ksu/bin/ksud` → `/data/adb/sukisu/ksud`，KernelSU / KernelSU-Next / SukiSU / FinaSU / BaKaSU 都能认到。
-- **热切换模块写 boot**：这一步在系统运行时做，是唯一可能被 SELinux 拦的地方（`avc: denied { write }`）。`action.sh` 现在会先打印 `getenforce` 结果和分区上下文，写失败时明确提示：换 Magisk 管理器执行，或临时 `setenforce 0` → 执行 → 立刻 `setenforce 1`。
 - **构建期自检**：改完刷入文案后会对 `anykernel.sh` 跑一次 `bash -n`，引号类/上下文类的改写错误会在构建阶段就报出来（`exit 30`），不会等到刷机才发现。
 
-## 八、风驰内核（Ace 5 走原厂模块；其它机型默认内核内置）
+## 七、风驰内核（Ace 5 走原厂模块；其它机型默认内核内置）
 
 > **2026-12-25 变更：Ace 5（`oneplus_ace5_b` / `oneplus_ace5`）不再打风驰补丁，风驰交回原厂 `oplus_bsp_sched_ext.ko`。**
 > 原因：内置风驰在 Ace 5 上一进游戏就关机重启（热路径裸指针 / cpumask 越界，见下面「进游戏就关机重启」一节）。
@@ -709,7 +661,7 @@ cat /proc/kallsyms | grep -c hmbird                    # 内核里有没有 hmbi
 - 按 `.rej` 里的上下文，对着 Ace 5 的源码把冲突段落手工改好，导出成 `patches/fengchi/oneplus_ace5_b.patch` 提交进仓库。
 - 下次构建就会直接用它，不再 fuzz。
 
-## 九、向下兼容低版本内核（5.10 / 5.15）
+## 八、向下兼容低版本内核（5.10 / 5.15）
 
 低版本内核刷入后不开机，绝大多数不是编译器问题，而是这几类改动把老内核弄坏了。工作流现在会自动识别并规避，不需要新参数（表单已用到 24 个，接近硬上限）。
 
@@ -730,7 +682,7 @@ cat /proc/kallsyms | grep -c hmbird                    # 内核里有没有 hmbi
 
 按这个顺序跑，通常两三轮就能定位是哪项在旧内核上不兼容：
 
-1. **最简内核**：`FILE` 选机型，`KPM=N/A`、`SUSFS_CI=N/A`、`LSM_BBG/NETFILTER/CCM/NOMOUNT/UNICODE_BYPASS/SCHED_HMBIRD/DROID_SPACES/RE_KERNEL` 全关、`ZRAM` 写 `0/lz4kd/8589934592`、`SUFFIX` 留空、`HOT_SWITCH=off`。能开机 → 说明兼容层生效，问题出在功能项。
+1. **最简内核**：`FILE` 选机型，`KPM=N/A`、`SUSFS_CI=N/A`、`LSM_BBG/NETFILTER/CCM/NOMOUNT/UNICODE_BYPASS/SCHED_HMBIRD/DROID_SPACES/RE_KERNEL` 全关、`ZRAM` 写 `0/lz4kd/8589934592`、`SUFFIX` 留空。能开机 → 说明兼容层生效，问题出在功能项。
 2. 加 `KPM=KPM` 再跑一次；能开机再加 `SUSFS_CI=CI`；再依次开 `LSM_BBG` / `NETFILTER` / `CCM`。
 3. 哪一步开始不开机，就是那一项在你这版内核上不兼容，单独报出来即可，不用整体回退。
 4. 抓日志定位：卡开机时 `adb shell cat /proc/last_kmsg`（老内核）或 `adb shell cat /sys/fs/pstore/console-ramoops`；能进 fastboot 就直接回刷原厂 `boot` 恢复。
@@ -741,7 +693,7 @@ cat /proc/kallsyms | grep -c hmbird                    # 内核里有没有 hmbi
 
 ---
 
-## 十、按机型的功能支持（只显示支持的）
+## 九、按机型的功能支持（只显示支持的）
 
 GitHub 的 `Run workflow` 表单是静态的，没法按机型动态隐藏输入框。所以「只显示支持的功能」发生在构建时：
 
@@ -751,11 +703,11 @@ GitHub 的 `Run workflow` 表单是静态的，没法按机型动态隐藏输入
 
 ### 5.10 机型
 
-BBRv3 拥塞控制（`CCM`）、ZRAM 附加模块（`ZRAM`）、Unicode 绕过（`UNICODE_BYPASS`）、DroidSpaces（`DROID_SPACES`）、Re-Kernel（`RE_KERNEL`）、基带保护（`LSM_BBG`）、NoMount（`NOMOUNT`）、KPM / KPN（`KPM`）、内核热切换（`HOT_SWITCH`）
+BBRv3 拥塞控制（`CCM`）、ZRAM 附加模块（`ZRAM`）、Unicode 绕过（`UNICODE_BYPASS`）、DroidSpaces（`DROID_SPACES`）、Re-Kernel（`RE_KERNEL`）、基带保护（`LSM_BBG`）、NoMount（`NOMOUNT`）、KPM / KPN（`KPM`）
 
 ### 5.15 机型
 
-同 5.10：BBRv3、ZRAM、Unicode 绕过、DroidSpaces、Re-Kernel、基带保护、NoMount、KPM / KPN、内核热切换
+同 5.10：BBRv3、ZRAM、Unicode 绕过、DroidSpaces、Re-Kernel、基带保护、NoMount、KPM / KPN
 
 ### 6.1 机型
 
@@ -767,7 +719,7 @@ BBRv3 拥塞控制（`CCM`）、ZRAM 附加模块（`ZRAM`）、Unicode 绕过�
 
 ### 6.12 机型
 
-Unicode 绕过、DroidSpaces、Re-Kernel、LZ4 升级、基带保护、NoMount、KPM / KPN、内核热切换、风驰驱动（限骁龙 8 Elite / 天玑 9400 平台）
+Unicode 绕过、DroidSpaces、Re-Kernel、LZ4 升级、基带保护、NoMount、KPM / KPN、风驰驱动（限骁龙 8 Elite / 天玑 9400 平台）
 
 ### 风驰驱动的平台范围
 
@@ -781,7 +733,7 @@ Unicode 绕过、DroidSpaces、Re-Kernel、LZ4 升级、基带保护、NoMount�
 
 ---
 
-## 十一、本地自检（不编译内核也能验）
+## 十、本地自检（不编译内核也能验）
 
 仓库自带一套离线验证脚本，改完工作流先跑它，能在不花几小时编译的前提下把流程逻辑查一遍：
 
@@ -789,11 +741,11 @@ Unicode 绕过、DroidSpaces、Re-Kernel、LZ4 升级、基带保护、NoMount�
 bash tools/verify.sh
 ```
 
-它会检查：工作流结构（输入数量 / 默认值 / 选项）、`build.yml` 里每段脚本的 shell 语法、57 个机型 × 5 种内核版本的兼容守卫决策、13 个功能开关是否真的接到步骤上、Ace 5 Pro / Ace 5 两种风驰模式的机型互斥、热切换模块打包与 `action.sh` 的三种失败场景、cleanup 的名字匹配。结果写到 `tools/verify-report.md`，附带 57 机型 × 风驰的支持矩阵。
+它会检查：工作流结构（输入数量 / 默认值 / 选项）、`build.yml` 里每段脚本的 shell 语法、57 个机型 × 5 种内核版本的兼容守卫决策、13 个功能开关是否真的接到步骤上、Ace 5 Pro / Ace 5 两种风驰模式的机型互斥、cleanup 的名字匹配。结果写到 `tools/verify-report.md`，附带 57 机型 × 风驰的支持矩阵。
 
 注意：这只验证「流程和脚本」，不等于内核能编出来、更不等于能开机。真机结果只能靠实际跑一次构建 + 刷入确认。
 
-## 十二、多选机型 + 编译加速
+## 十一、多选机型 + 编译加速
 
 ### 机型矩阵（勾选 issue 投递 / 表单单台）
 
@@ -832,7 +784,7 @@ GitHub 的 `workflow_dispatch` 本身**不支持多选控件**（`type: choice` 
 |---|---|
 | 内核修补方式（三选一） | `KPM` / `KPN` / 不打 |
 | SUSFS 来源（三选一） | `CI` / `Release` / 不用 |
-| 附加功能（可多选） | 风驰 `SCHED_HMBIRD`、ZRAM `lz4kd 8G`、LZ4 升级、BBG、NETFILTER、BBRv3、NoMount、Unicode 修复、DroidSpaces、Re-Kernel、SUSFS-DEV、极速编译、热切换模块 |
+| 附加功能（可多选） | 风驰 `SCHED_HMBIRD`、ZRAM `lz4kd 8G`、LZ4 升级、BBG、NETFILTER、BBRv3、NoMount、Unicode 修复、DroidSpaces、Re-Kernel、SUSFS-DEV、极速编译 |
 | 缓存 | 「启用缓存」勾了才复用 ccache；**多选（≥2 台）无论如何都停用缓存**，单台默认也不启用（避免读到旧对象编出脏包） |
 
 选项写进 label 的括号里（`（FAST_BUILD）`、`（KPM=KPN）`），解析脚本按括号取键，所以以后加选项只要在模板里加一行 + 在 `issues-options.py` 里登记键名，不用改工作流。

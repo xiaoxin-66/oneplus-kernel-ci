@@ -11,7 +11,6 @@
 固定映射：
   ZRAM_ON   → ZRAM=1/lz4kd/8589934592 | 0/lz4kd/8589934592
   CACHE     → BUILD_NOCACHE=false（勾了才复用缓存）| true（默认不启用缓存）
-  HOT_SWITCH→ on | off
 未出现在正文里的键按「不勾」处理，也就是最精简的一套。
 """
 import re
@@ -83,7 +82,6 @@ def main() -> int:
         out.append("%s=%s" % (k, choice.get(k, default)))
 
     out.append("ZRAM=%s" % (ZRAM_ON if "ZRAM_ON" in ticked else ZRAM_OFF))
-    out.append("HOT_SWITCH=%s" % ("on" if "HOT_SWITCH" in ticked else "off"))
     # 默认不启用缓存：只有明确勾了「启用缓存」才允许复用 ccache
     out.append("BUILD_NOCACHE=%s" % ("false" if "CACHE" in ticked else "true"))
 

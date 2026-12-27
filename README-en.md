@@ -70,7 +70,6 @@ No local toolchain needed. Pick a device on the GitHub Actions page, press Run, 
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
-| `HOT_SWITCH` | choice | `on` | Also build a manager-side hot-switch module: install it, tap **Action**, and the embedded kernel replaces the one in the current `boot` slot. No re-flash, no recovery, no PC |
 | `AEC5_FENGCHI` | choice | `off` | Fengchi driver: `off`, `pro` (Ace 5 Pro, upstream `sm8750` patch) or `ace5` (Ace 5 non-Pro, ported from the Pro patch) |
 
 ---
@@ -89,8 +88,6 @@ Text shown in the flash UI (rebranded, interaction logic unchanged):
 - The banner is spliced in right after the `properties` block, so it also appears on the plain osm0sis template (no dependency on any upstream line of copy)
 
 **ZRAM module zip** — `<repo>_ZRAM_<Device Name>_HuiMiao_<kernel version>`, only produced when `ZRAM` starts with `1`. Flash it after the main zip.
-
-**Hot-switch module** — `<repo>_SWITCH_<Device Name>_HuiMiao_<version><suffix>`, produced when `HOT_SWITCH=on`. Flash our AK3 zip once first (that handles AVB), then install this module, open the module page in your manager and tap **Action**: it dumps the current `boot`, swaps in the bundled `kernel` with `magiskboot`, repacks, size-checks and writes it back to the active slot. The first run backs the original up to `/data/local/tmp/hui_hot_switch/boot-orig.img`; any failure aborts before writing. Only works when the kernel lives in `boot` — if no `kernel` is found after unpacking, it exits without writing.
 
 **Fengchi (HMBIRD) — default: built into the kernel.** On Ace 5 the Fengchi scheduler ships as a loadable
 module (`oplus_bsp_sched_ext.ko`, built from `vendor/oplus/kernel/cpu/sched_ext/hmbird/`), not as kernel code.
@@ -114,7 +111,6 @@ Set `HMBIRD_ENABLE=1` plus `SCHED_HMBIRD` to build Fengchi into the kernel inste
 .github/workflows/cleanup.yml    run and cache cleanup
 patches/                         bbrv3, ntsync, susfs, kpm/patch_linux, kpn/, hmbird, unicode bypass, ...
 scripts/                         SusfsCompat.kts, SusfsContext.kts, defconfig_utils.sh, maximize-build-space.sh, ...
-hotswitch/                       hot-switch module template (action.sh, customize.sh, module.prop.tpl)
 lib/ccache                       bundled ccache binary
 ZRAM.zip                         ZRAM module sources, unpacked and built by the workflow
 ```

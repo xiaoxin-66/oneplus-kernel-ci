@@ -10,7 +10,6 @@
 #   3. 57 个机型 × 5 种内核版本(KMI) 的兼容守卫决策（285 次）
 #   4. 每个功能的开关是否正确影响守卫输出
 #   5. Ace 5 Pro / Ace 5 风驰两种模式的机型校验（exit 31/32 边界）
-#   6. 内核热切换模块打包 e2e + action.sh 三种运行场景
 #   7. cleanup 工作流的名字匹配与报错提示
 set -u
 
@@ -119,7 +118,7 @@ wf_path, root = sys.argv[1], sys.argv[2]
 wf = yaml.safe_load(open(wf_path, encoding='utf-8'))
 on = wf[True]; jobs = wf['jobs']; errs = []
 inp = on['workflow_dispatch']['inputs']
-if len(inp) != 24: errs.append(f'输入数 {len(inp)} != 24')
+if len(inp) != 23: errs.append(f'输入数 {len(inp)} != 23')
 if 'DEVICES' in inp: errs.append('DEVICES 手填框应已删除（机型只能从勾选来）')
 if 'repository_dispatch' not in (on or {}): errs.append('缺少 repository_dispatch（勾选式投递靠它）')
 if 'prep' not in jobs: errs.append('缺少 prep job（payload/表单/默认值统一解析）')
@@ -131,7 +130,6 @@ else:
     for k in ('IN_DEVICES', 'IN_KPM', 'IN_FAST_BUILD', 'IN_SCHED_HMBIRD', 'IN_BUILD_NOCACHE'):
         if k not in penv: errs.append(f'prep 缺少 {k}（payload 回退链）')
     if 'client_payload.devices' not in str(penv.get('IN_DEVICES', '')): errs.append('prep 的 IN_DEVICES 没读 client_payload.devices')
-if 'BUILD_ALL' in inp: errs.append('BUILD_ALL（一键全部机型）应已删除')
 if 'DYNAMIC_REPO' in inp: errs.append('DYNAMIC_REPO 输入应已移除（auto 固定）')
 devs = json.load(open(os.path.join(root, 'devices.json')))
 opts = inp['FILE']['options']
@@ -368,7 +366,7 @@ envs=' '.join(str(s.get('env','')) for s in d['jobs']['build']['steps'])
 miss=[]
 for v in ['BBRV3','ZRAM','UNICODE','DROID_SPACES','REKERNEL','HMBIRD','LZ4','BBG','NOMOUNT']:
     if f'SUP_{v}' not in ifs and f'SUP_{v}' not in envs: miss.append(v)
-for inp in ['CCM','ZRAM','UNICODE_BYPASS','DROID_SPACES','RE_KERNEL','SCHED_HMBIRD','LZ4_UPDATE','LSM_BBG','NOMOUNT','KPM','HOT_SWITCH','LEGACY_COMPAT','SU_MANAGER']:
+for inp in ['CCM','ZRAM','UNICODE_BYPASS','DROID_SPACES','RE_KERNEL','SCHED_HMBIRD','LZ4_UPDATE','LSM_BBG','NOMOUNT','KPM','LEGACY_COMPAT','SU_MANAGER']:
     low = inp.lower()
     if inp in ifs or inp in envs or low in ifs or low in envs: continue
     miss.append(inp)
@@ -410,66 +408,7 @@ PY3
   grep -q '源码里已有风驰本体，跳过符号壳' "$WF" && ok "接线：兼容层自带重复定义双保险（源码里有风驰就跳过）" || bad "兼容层缺重复定义双保险"
   grep -q "SCHED_MODE=stock" "$WF" && ok "接线：Ace 5 写 SCHED_MODE=stock（产物说明能区分补丁/原厂模块）" || bad "Ace 5 没写 SCHED_MODE=stock"
 
-  grep -q 'AEC5_FENGCHI' "$WF" && bad "工作流里还残留 AEC5_FENGCHI 选项" || ok "AEC5_FENGCHI 选项已彻底移除（输入数 25，含新增 SU_MANAGER）"
-fi
-
-# ---------- 5. 热切换模块 e2e ----------
-HS=$(ls "$STEPS"/*Build_Kernel_Hot_Switch*.sh 2>/dev/null | head -1)
-if [ -n "$HS" ]; then
-  E2E="$W/e2e"; mkdir -p "$E2E/AnyKernel3/tools" "$E2E/kernel_workspace/kernel_platform/out/Final-Image-Find"
-  head -c 4000000 /dev/urandom > "$E2E/AnyKernel3/Image"
-  head -c 4000000 /dev/urandom > "$E2E/kernel_workspace/kernel_platform/out/Final-Image-Find/Image"
-  printf '#!/bin/sh\nexit 0\n' > "$E2E/AnyKernel3/tools/magiskboot"
-  printf '#!/bin/sh\nexit 0\n' > "$E2E/AnyKernel3/tools/busybox"
-  cp -r "$ROOT/hotswitch" "$E2E/hotswitch"
-  ( cd "$E2E" && GITHUB_WORKSPACE="$E2E" CKERNEL_VERSION=6.6.118-test bash "$HS" > "$E2E/step.out" 2>&1 )
-  if [ -f "$E2E/HotSwitch.zip" ] && unzip -l "$E2E/HotSwitch.zip" | grep -q " module.prop" \
-     && unzip -l "$E2E/HotSwitch.zip" | grep -q " kernel" && unzip -l "$E2E/HotSwitch.zip" | grep -q "bin/magiskboot"; then
-    ok "热切换模块打包 e2e（kernel + magiskboot + module.prop + action.sh）"
-  else
-    bad "热切换模块打包 e2e 失败：$(tail -3 "$E2E/step.out" | tr '\n' ' ')"
-  fi
-  # action.sh 三种场景
-  AS="$ROOT/hotswitch/action.sh"
-  for sc in "ok:成功切换" "noboot:找不到 boot 分区" "nokernel:解包无 kernel" "dddeny:写盘被拦截" "initboot:只有 init_boot 时回落成功"; do
-    name=${sc%%:*}; desc=${sc#*:}
-    T="$W/as_$name"; mkdir -p "$T/bin" "$T/block" "$T/tmp"
-    sed -e "s#/dev/block/by-name /dev/block/bootdevice/by-name /dev/block/platform/soc/by-name /dev/block/platform/14700000.ufs/by-name#$T/block#" \
-        -e "s#/data/local/tmp/hui_hot_switch#$T/tmp#" -e "s#@VERSION@#test#" "$AS" > "$T/action.sh"
-    cat > "$T/bin/magiskboot" <<'EOF'
-#!/bin/sh
-case "$1" in
-  unpack) echo "KERNEL_FMT [gzip]"; [ "$UNPACK_MODE" = "nokernel" ] || head -c 1000 /dev/urandom > kernel; exit 0;;
-  repack) cat "$2" > "$3"; exit 0;;
-  *) exit 0;;
-esac
-EOF
-    printf '#!/bin/sh\n[ "$1" = blockdev ] && { echo 10485760; exit 0; }\nexec "$@"\n' > "$T/bin/busybox"
-    printf '#!/bin/sh\n[ "$1" = ro.boot.slot_suffix ] && echo "_a"\nexit 0\n' > "$T/bin/getprop"
-    printf '#!/bin/sh\necho Enforcing\n' > "$T/bin/getenforce"
-    if [ "$name" = "dddeny" ]; then
-      printf '#!/bin/sh\nfor a in "$@"; do case "$a" in *new-boot.img) echo "dd: /dev/block/boot_a: Permission denied" >&2; exit 1;; esac; done\nexec /bin/dd "$@"\n' > "$T/bin/dd"
-    else
-      printf '#!/bin/sh\nexec /bin/dd "$@"\n' > "$T/bin/dd"
-    fi
-    printf '#!/bin/sh\nexit 0\n' > "$T/bin/dd_call"
-    chmod +x "$T/bin/"* "$T/action.sh"
-    head -c 300000 /dev/urandom > "$T/kernel"
-    head -c 5000000 /dev/urandom > "$T/block/boot_a"
-    [ "$name" = "noboot" ] && rm -f "$T/block/boot_a"
-    if [ "$name" = "initboot" ]; then
-      rm -f "$T/block/boot_a"; head -c 5000000 /dev/urandom > "$T/block/init_boot_a"
-    fi
-    UNPACK_MODE=$name PATH="$T/bin:$PATH" bash "$T/action.sh" > "$T/out" 2>&1
-    rc=$?
-    case "$name" in
-      ok)       [ "$rc" = "0" ] && grep -q "内核已切换" "$T/out" && ok "action.sh 场景：$desc" || bad "action.sh 场景失败：$desc (rc=$rc)";;
-      noboot)   [ "$rc" = "1" ] && grep -q "找不到 boot" "$T/out" && ok "action.sh 场景：$desc（拒绝写入）" || bad "action.sh 场景失败：$desc (rc=$rc)";;
-      nokernel) [ "$rc" = "1" ] && grep -q "都没解出 kernel" "$T/out" && ok "action.sh 场景：$desc（拒绝写入）" || bad "action.sh 场景失败：$desc (rc=$rc)";;
-      dddeny)   [ "$rc" = "1" ] && grep -q "SELinux：Enforcing" "$T/out" && grep -q "setenforce 0" "$T/out" && ok "action.sh 场景：$desc（识别 SELinux 拦截并给出办法）" || bad "action.sh 场景失败：$desc (rc=$rc)";;
-      initboot) [ "$rc" = "0" ] && grep -q "目标分区：.*init_boot_a" "$T/out" && grep -q "内核已切换" "$T/out" && ok "action.sh 场景：$desc（boot 没 kernel 时自动改用 init_boot）" || bad "action.sh 场景失败：$desc (rc=$rc)";;
-    esac
-  done
+  grep -q 'AEC5_FENGCHI' "$WF" && bad "工作流里还残留 AEC5_FENGCHI 选项" || ok "AEC5_FENGCHI 选项已彻底移除（输入数 23，含新增 SU_MANAGER）"
 fi
 
 # ---------- 5b. 三个 Root 管理器集成 ----------
@@ -621,29 +560,28 @@ PYEOF
 [ "$NAMEFAIL" -eq 0 ] && ok "命名：运行标题只取 prep.tag（不再二次拼 [FAST]/[HMBIRD]，9 个标签各只出现一次）" || bad "命名重复了"
 
 
-# ---------- 5e. 随包模块（热切换必装 + 其余可选） ----------
+# ---------- 5e. 随包模块（ZRAM 等可选，音量键询问） ----------
 EM=0
 bash -n "$ROOT/scripts/ak3-extra-modules.sh" 2>/dev/null || { bad "ak3-extra-modules.sh 语法错误"; EM=1; }
 grep -q '/data/adb/ksud' "$ROOT/scripts/ak3-extra-modules.sh" || { bad "随包模块缺少 ksud 路径"; EM=1; }
 grep -q 'magisk --install-module' "$ROOT/scripts/ak3-extra-modules.sh" || { bad "随包模块缺少 magisk 兜底"; EM=1; }
-grep -q 'hotswitch.zip' "$ROOT/scripts/ak3-extra-modules.sh" || { bad "随包模块没有强制安装热切换"; EM=1; }
 python3 - "$WF" <<'PYEOF' || EM=1
 import sys, yaml
 wf = yaml.safe_load(open(sys.argv[1], encoding='utf-8'))
 names = [s.get('name') for s in wf['jobs']['build']['steps']]
 errs = []
 i_up = names.index('Upload AnyKernel3')
-for need in ('Build Kernel Hot Switch Module', 'Extract and Process ZRAM Module'):
+for need in ('Extract and Process ZRAM Module',):
     if names.index(need) > i_up: errs.append(f'{need} 必须在 Upload AnyKernel3 之前（否则模块进不了包）')
 raw = open(sys.argv[1], encoding='utf-8').read()
-for k in ('AnyKernel3/modules/hotswitch.zip', 'AnyKernel3/modules/zram-', 'ak3-extra-modules.sh'):
+for k in ('AnyKernel3/modules/zram-', 'ak3-extra-modules.sh'):
     if k not in raw: errs.append(f'缺少随包逻辑：{k}')
 if errs: print(*errs, sep=chr(10)); sys.exit(1)
 PYEOF
-# 端到端：两个模块；场景A 音量下（热切换+可选都装），场景B 音量上（热切换仍必须装）
+# 端到端：一个可选模块；场景A 音量下装上，场景B 音量上跳过
 _mm_case() {  # $1=按键
   TB=$(mktemp -d); mkdir -p "$TB/ak/modules" "$TB/bin" "$TB/root"
-  : > "$TB/ak/modules/hotswitch.zip"; : > "$TB/ak/modules/zram-lz4kd.zip"
+  : > "$TB/ak/modules/zram-lz4kd.zip"
   printf '#!/bin/sh\necho "/dev/input/event0: EV_KEY %s DOWN"\n' "$1" > "$TB/bin/getevent"
   printf '#!/bin/sh\necho "$*" >> "%s/log"\n' "$TB" > "$TB/root/ksud"
   chmod +x "$TB/bin/getevent" "$TB/root/ksud"
@@ -651,14 +589,13 @@ _mm_case() {  # $1=按键
   { echo "AKHOME=\"$TB/ak\"; ui_print() { :; };"; cat "$TB/snip.sh"; } > "$TB/run.sh"
   PATH="$TB/bin:$PATH" bash "$TB/run.sh" >/dev/null 2>&1
   grep -c 'module install' "$TB/log" 2>/dev/null || echo 0
-  grep -q 'hotswitch.zip' "$TB/log" 2>/dev/null && echo HOT_OK || echo HOT_MISS
   rm -rf "$TB"
 }
-A=$(_mm_case KEY_VOLUMEDOWN); A_N=$(echo "$A"|head -1); A_H=$(echo "$A"|tail -1)
-B=$(_mm_case KEY_VOLUMEUP);   B_N=$(echo "$B"|head -1); B_H=$(echo "$B"|tail -1)
-[ "$A_N" -ge 2 ] && [ "$A_H" = "HOT_OK" ] || { bad "音量下应装 2 个（热切换+ZRAM），实得 $A_N / $A_H"; EM=1; }
-[ "$B_N" -ge 1 ] && [ "$B_H" = "HOT_OK" ] || { bad "音量上跳过可选模块时热切换仍必须安装，实得 $B_N / $B_H"; EM=1; }
-[ "$EM" -eq 0 ] && ok "随包模块：热切换强制安装（音量上跳过可选模块也照装），ZRAM 等按音量键可选，ksud→magisk 兜底"
+A=$(_mm_case KEY_VOLUMEDOWN); A_N=$(echo "$A"|head -1)
+B=$(_mm_case KEY_VOLUMEUP);   B_N=$(echo "$B"|head -1)
+[ "$A_N" -ge 1 ] || { bad "音量下应装 1 个（ZRAM），实得 $A_N"; EM=1; }
+[ "$B_N" -eq 0 ] || { bad "音量上应跳过可选模块，实得 $B_N"; EM=1; }
+[ "$EM" -eq 0 ] && ok "随包模块：ZRAM 等按音量键可选，ksud→magisk 兜底"
 
 # ---------- 5e2. 刷入文案视觉：框线对齐、无旧 ASCII 分隔线、真渲染一次 ----------
 VM=0
@@ -696,7 +633,7 @@ PYEOF
 # 真渲染：把随包模块片段跑两遍（音量下 / 音量上），把 ui_print 落成文本再量宽度
 _render() {  # $1=按键  $2=输出文件
   TB=$(mktemp -d); mkdir -p "$TB/ak/modules" "$TB/bin" "$TB/root"
-  : > "$TB/ak/modules/hotswitch.zip"; : > "$TB/ak/modules/zram-lz4kd.zip"
+  : > "$TB/ak/modules/zram-lz4kd.zip"
   printf '#!/bin/sh\necho "/dev/input/event0: EV_KEY %s DOWN"\n' "$1" > "$TB/bin/getevent"
   printf '#!/bin/sh\nexit 0\n' > "$TB/root/ksud"
   chmod +x "$TB/bin/getevent" "$TB/root/ksud"
@@ -820,7 +757,7 @@ osrc = open(os.path.join(root, 'scripts/issues-options.py'), encoding='utf-8').r
 for k in sorted(set(optkeys)):
     if k not in osrc:
         errs.append(f'scripts/issues-options.py 不认识选项键 {k}')
-for k in ('SCHED_HMBIRD', 'FAST_BUILD', 'ZRAM_ON', 'CACHE', 'HOT_SWITCH', 'KPM', 'SUSFS_CI'):
+for k in ('SCHED_HMBIRD', 'FAST_BUILD', 'ZRAM_ON', 'CACHE', 'KPM', 'SUSFS_CI'):
     if k not in optkeys:
         errs.append(f'模板缺少编译选项 {k}')
 if errs:
@@ -871,13 +808,12 @@ body = """### 机型
 - [x] 极速编译（FAST_BUILD）
 - [x] ZRAM 附加模块 lz4kd 8G（ZRAM_ON）
 - [ ] 关键分区写入保护 BBG（LSM_BBG）
-- [x] 管理器内热切换模块（HOT_SWITCH）
 """
 out = subprocess.run([sys.executable, script], input=body, capture_output=True, text=True)
 print(' '.join(out.stdout.split()))
 PYEOF
 )
-for kv in "SCHED_HMBIRD=true" "FAST_BUILD=true" "LSM_BBG=false" "ZRAM=1/lz4kd/8589934592" "HOT_SWITCH=on" "KPM=KPN" "SUSFS_CI=N/A" "BUILD_NOCACHE=true"; do
+for kv in "SCHED_HMBIRD=true" "FAST_BUILD=true" "LSM_BBG=false" "ZRAM=1/lz4kd/8589934592" "KPM=KPN" "SUSFS_CI=N/A" "BUILD_NOCACHE=true"; do
   case " $OPTS " in *" $kv "*) ;; *) bad "编译选项解析缺 $kv（实得：$OPTS）"; MS=1;; esac
 done
 # 勾了「启用缓存」→ BUILD_NOCACHE=false（默认是 true，不勾不复用 ccache）
@@ -975,8 +911,8 @@ wf = yaml.safe_load(open(sys.argv[1], encoding='utf-8'))
 step = [s for s in wf['jobs']['build']['steps'] if s.get('name') == 'Configure Git'][0]['run']
 errs = []
 if '跳过克隆' not in step: errs.append('没有"本仓库即来源 → 跳过克隆"分支')
-for d in ('scripts', 'patches', 'lib', 'hotswitch'):
-    if f'Action-Build/$d' not in step and f'for d in scripts patches lib hotswitch' not in step:
+for d in ('scripts', 'patches', 'lib'):
+    if f'Action-Build/$d' not in step and f'for d in scripts patches lib' not in step:
         errs.append(f'复制分支没有覆盖 {d}')
 if 'ZRAM.zip' not in step: errs.append('复制分支没带 ZRAM.zip')
 if errs: print(*errs, sep=chr(10)); sys.exit(1)
@@ -1144,33 +1080,6 @@ if errs:
 PYEOF
 if [ "$?" -ne 0 ]; then bad "管理器 APK 检查未通过（见上方 ERROR）"; else ok "管理器 APK：五管理器映射齐全、按上游原文件名直接解压进 AnyKernel3（无改名、无自定义挑选）"; fi
 
-
-# ---------- 5k. 热切换模块只内置、不再单独出 _SWITCH_ 产物 ----------
-python3 - "$WF" <<'PYEOF'
-import sys, yaml
-d = yaml.safe_load(open(sys.argv[1], encoding='utf-8'))
-steps = d['jobs']['build']['steps']
-names = [s.get('name') for s in steps]
-errs = []
-if 'Upload Kernel Hot Switch Module' in names:
-    errs.append('仍有 Upload Kernel Hot Switch Module 步骤')
-for s in steps:
-    if s.get('uses', '').startswith('actions/upload-artifact'):
-        nm = str(s.get('with', {}).get('name', ''))
-        if '_SWITCH_' in nm:
-            errs.append('仍有上传 _SWITCH_ 产物')
-build = [s for s in steps if s.get('name') == 'Build Kernel Hot Switch Module']
-if not build:
-    errs.append('缺少热切换模块构建步骤（内置进 AK3 需要它）')
-else:
-    run = build[0]['run']
-    if 'cp HotSwitch.zip ./AnyKernel3/modules/hotswitch.zip' not in run:
-        errs.append('热切换模块没有放进 AK3 包')
-if errs:
-    for e in errs: print('ERROR ' + e)
-    sys.exit(1)
-PYEOF
-if [ "$?" -ne 0 ]; then bad "热切换模块独立产物未清理干净（见上方 ERROR）"; else ok "热切换模块只内置进 AK3（modules/hotswitch.zip），不再单独上传 _SWITCH_ 产物"; fi
 
 
 # ---------- 5l. 6.12（Kleaf/Bazel）构建路径 ----------
@@ -1947,7 +1856,6 @@ rm -rf "$MXT" "$MXT2"
   echo "| 功能开关 | 10 个功能的 SUP_* 输出 |"
   echo "| 风驰模式 | Ace 5：有 sched_ext 走 scx 直通（不打补丁），否则回落移植 / Ace 5 Pro 原版 / 无补丁机型不显示 |"
   echo "| Root 管理器 | SukiSU Nova / FinaSU / BaKaSU 集成参数 + 兜底路径 |"
-  echo "| 热切换 | 模块打包 e2e + action.sh 三种场景 |"
   echo "| 管理器取包 | 完全上游写法：workflow 文件 + 精确产物名 + 上游原文提示（无自定义兜底） |"
   echo "| 包内内容 | 上传前剔除 LICENSE / README，刷机包不带协议文件 |"
   echo "| cleanup | 名字填错 / 填对两条路径 |"

@@ -119,11 +119,6 @@ on:
         description: "ZRAM(0关闭1开启)/算法名/大小//ZRAM (0: disable, 1: enable) / Algorithm name / Size"
         required: true
         default: "0/lz4kd/8589934592"
-      BUILD_ALL:
-        type: boolean
-        description: "一键编译全部机型？(勾选=同时构建下面 FILE 里全部 57 台，不支持的功能自动跳过)//Build ALL devices in one run?"
-        required: false
-        default: false
       SUFFIX:
         type: string
         description: "自定义内核后缀(不输入使用RAND_STR或-1关闭)//Custom kernel suffix (Leave blank to use RAND_STR, or -1 to disable)"
@@ -193,15 +188,6 @@ on:
         description: "是否停用此次缓存？//Disable caching for this build?"
         required: true
         default: false
-      HOT_SWITCH:
-        type: choice
-        description: "内核管理器内热切换模块//Kernel hot-switch module for manager"
-        required: true
-        default: "on"
-        options:
-          - "on"
-          - "off"
-
 jobs:
   plan:
     name: Plan device matrix
@@ -213,17 +199,12 @@ jobs:
       - uses: actions/checkout@v7
       - id: m
         env:
-          ALL: ${{ github.event.inputs.BUILD_ALL }}
           SEL: ${{ github.event.inputs.FILE }}
         run: |
           set -euo pipefail
-          if [ "${ALL:-false}" != "true" ]; then
-            echo "devices=[\"${SEL}\"]" >> "$GITHUB_OUTPUT"
-            echo "count=1" >> "$GITHUB_OUTPUT"
-            echo "单机型模式：${SEL}"
-            exit 0
-          fi
-          python3 -c 'import json;d=json.load(open("devices.json"));print("devices="+json.dumps(d,separators=(",",":")));print("count=%d"%len(d))' >> "$GITHUB_OUTPUT"
+          echo "devices=[\"${SEL}\"]" >> "$GITHUB_OUTPUT"
+          echo "count=1" >> "$GITHUB_OUTPUT"
+          echo "单机型模式：${SEL}"
 
   build:
     name: ${{ github.event.inputs.FAST_BUILD == 'true' && ' [FAST]' || '' }}${{ contains(matrix.device, '_aosp') && ' [AOSP]' || '' }}${{ github.event.inputs.KPM == 'KPM' && ' [KPM]' || github.event.inputs.KPM == 'KPN' && ' [KPN]' || '' }}${{ github.event.inputs.LSM_BBG == 'true' && ' [BBG]' || '' }}${{ github.event.inputs.SCHED_HMBIRD == 'true' && ' [HMBIRD]' || '' }}${{ github.event.inputs.DROID_SPACES == 'true' && ' [DS]' || '' }}${{ startsWith(github.event.inputs.ZRAM, '1/') && ' [ZRAM]' || '' }}${{ github.event.inputs.RE_KERNEL == 'true' && ' [REKER]' || '' }}${{ github.event.inputs.LZ4_UPDATE == 'true' && ' [LZ4UPD]' || '' }}For ${{ matrix.device }} ${{ github.event.inputs.SUFFIX }}
@@ -338,7 +319,7 @@ jobs:
             # 脚本与补丁就在本仓库里（工作区已经 checkout 过），不用再克隆自己
             echo "本仓库即脚本/补丁来源：直接复用工作区文件，跳过克隆"
             rm -rf Action-Build && mkdir -p Action-Build
-            for d in scripts patches lib hotswitch; do
+            for d in scripts patches lib; do
               [ -d "$GITHUB_WORKSPACE/$d" ] && cp -a "$GITHUB_WORKSPACE/$d" Action-Build/
             done
             [ -f "$GITHUB_WORKSPACE/ZRAM.zip" ] && cp -a "$GITHUB_WORKSPACE/ZRAM.zip" Action-Build/
@@ -352,7 +333,7 @@ jobs:
           if [ ! -d Action-Build/scripts ]; then
             echo "::warning title=管理器集成分支::上游 ${UPSTREAM_BRANCH} 没取到，回退本仓库副本（脚本可能与所选管理器不完全对应）"
             rm -rf Action-Build && mkdir -p Action-Build
-            for d in scripts patches lib hotswitch; do
+            for d in scripts patches lib; do
               [ -d "$GITHUB_WORKSPACE/$d" ] && cp -a "$GITHUB_WORKSPACE/$d" Action-Build/
             done
             [ -f "$GITHUB_WORKSPACE/ZRAM.zip" ] && cp -a "$GITHUB_WORKSPACE/ZRAM.zip" Action-Build/
@@ -461,8 +442,8 @@ jobs:
           write_if_missing scripts/ak3-extra-modules.sh <<'EOF_AE'
           # ===== HuiMiao-extra-modules: 随包安装额外模块 =====
           # 由构建流程追加到 anykernel.sh 末尾：
-          #   1) 热切换模块（modules/hotswitch.zip）强制安装，不询问、不可跳过
-          #   2) 其余模块（ZRAM 等）刷入后询问一次，音量上跳过 / 音量下安装
+          #   ZRAM 等可选模块刷入后询问一次，音量下安装 / 音量上跳过
+          # 文案：方框 + 项目符号，框线统一 52 列（中文按两列算），TWRP / ksud 都能对齐
           _mm_installer() {
             for _p in /data/adb/ksud /data/adb/ksu/bin/ksud /data/adb/sukisu/ksud; do
               [ -f "$_p" ] && { echo "$_p"; return 0; }
@@ -481,36 +462,19 @@ jobs:
           }
 
           if [ -d "$AKHOME/modules" ]; then
-            # ---------- 1) 热切换模块：强制安装 ----------
-            if [ -f "$AKHOME/modules/hotswitch.zip" ]; then
-              ui_print "============="
-              ui_print " 安装内核热切换模块（必装）..."
-              if _mm_install "$AKHOME/modules/hotswitch.zip"; then
-                ui_print " 热切换模块安装完成"
-              else
-                ui_print " 热切换模块安装失败：未找到 ksud / magisk"
-                ui_print " 内核已刷入，开机后到管理器里手动安装 hotswitch.zip"
-                for _d in /sdcard/Download /data/media/0/Download /tmp; do
-                  [ -d "$_d" ] && [ -w "$_d" ] && cp -f "$AKHOME/modules/hotswitch.zip" "$_d/" 2>/dev/null && ui_print " 已复制到 $_d/hotswitch.zip" && break
-                done
-              fi
-            fi
-
-            # ---------- 2) 其余模块：询问一次 ----------
             _rest=""
             for _z in "$AKHOME"/modules/*.zip; do
               [ -e "$_z" ] || continue
-              case "$(basename "$_z")" in hotswitch.zip) continue;; esac
               _rest="$_rest $_z"
             done
             if [ -n "$_rest" ]; then
-              ui_print "============="
-              ui_print " 发现可选模块："
-              for _z in $_rest; do ui_print "  - $(basename "$_z")"; done
-              ui_print "-----------------"
-              ui_print " 音量上键：跳过安装（内核照常刷入）"
-              ui_print " 音量下键：安装这些模块"
-              ui_print "============="
+              ui_print "   ┌ 随包模块 ──────────────────────────────────────"
+              for _z in $_rest; do
+                ui_print "   │ · 可选  $(basename "$_z")"
+              done
+              ui_print "   ├────────────────────────────────────────────────"
+              ui_print "   │   音量下 = 一起装上    音量上 = 跳过"
+              ui_print "   │   正在等按键 ..."
               _key=""
               while [ "$_key" = "" ]; do
                 _key=$(getevent -qlc 1 | awk '{ print $3 }' | grep 'KEY_VOLUME')
@@ -518,17 +482,18 @@ jobs:
               done
               if [ "$_key" = "KEY_VOLUMEDOWN" ]; then
                 for _z in $_rest; do
-                  ui_print " 安装 $(basename "$_z") ..."
+                  ui_print "   · 正在安装 $(basename "$_z") ..."
                   if _mm_install "$_z"; then
-                    ui_print " 安装完成"
+                    ui_print "   │ √ $(basename "$_z") 装好了"
                   else
-                    ui_print " 安装失败（没有 ksud / magisk）"
+                    ui_print "   │ × $(basename "$_z") 装失败（没有 ksud / magisk）"
                     break
                   fi
                 done
               else
-                ui_print " 已跳过可选模块（内核与热切换模块已处理好）。"
+                ui_print "   │ · 已跳过可选模块"
               fi
+              ui_print "   └────────────────────────────────────────────────"
             fi
           fi
           EOF_AE
@@ -3001,61 +2966,6 @@ jobs:
         run: |
           SUF="${{ env.ZRAM_ALGO_U && format('_{0}', env.ZRAM_ALGO_U) || '' }}${{ github.event.inputs.KPM == 'KPM' && '_KPM' || github.event.inputs.KPM == 'KPN' && '_KPN' || '' }}${{ github.event.inputs.LSM_BBG == 'true' && '_BBG' || '' }}_ILH${{ github.event.inputs.DROID_SPACES== 'true' && '_DS' || '' }}${{ github.event.inputs.RE_KERNEL == 'true' && '_REKER' || '' }}${{ github.event.inputs.LZ4_UPDATE == 'true' && '_LZ4UPD' || '' }}"; echo "value=$SUF" >> $GITHUB_OUTPUT
           echo "full=${SUF:-}${PRESET_TAG:-}" >> $GITHUB_OUTPUT
-
-      - name: Build Kernel Hot Switch Module
-        if: ${{ github.event.inputs.HOT_SWITCH == 'on' }}
-        run: |
-          set -e
-          OUT=./HotSwitch
-          rm -rf "$OUT" HotSwitch.zip
-          mkdir -p "$OUT/bin"
-
-          # 模板优先取 workflow 克隆下来的本仓库副本，其次取当前工作区
-          SRC="${GITHUB_WORKSPACE}/kernel_workspace/Action-Build/hotswitch"
-          [ -d "$SRC" ] || SRC="./hotswitch"
-          if [ ! -d "$SRC" ]; then
-            echo "❌ 未找到 hotswitch/ 模板目录，跳过热切换模块"
-            exit 0
-          fi
-
-          IMG=""
-          for f in ./AnyKernel3/Image ./kernel_workspace/kernel_platform/out/Final-Image-Find/Image; do
-            [ -f "$f" ] && { IMG="$f"; break; }
-          done
-          if [ -z "$IMG" ]; then
-            echo "❌ 未找到内核镜像，跳过热切换模块"
-            exit 0
-          fi
-
-          VER="${CKERNEL_VERSION}${{ steps.suffix.outputs.full }}"
-          DEVICE="${{ steps.extract_info.outputs.value }}"
-
-          cp "$SRC/action.sh" "$SRC/customize.sh" "$OUT/"
-          cp "$IMG" "$OUT/kernel"
-
-          if [ -f ./AnyKernel3/tools/magiskboot ]; then
-            cp ./AnyKernel3/tools/magiskboot "$OUT/bin/"
-          else
-            echo "❌ AnyKernel3 未提供 magiskboot，跳过热切换模块"
-            exit 0
-          fi
-          [ -f ./AnyKernel3/tools/busybox ] && cp ./AnyKernel3/tools/busybox "$OUT/bin/" || true
-
-          sed -e "s|@VERSION@|$VER|g"               -e "s|@VERSIONCODE@|$(date +%y%m%d%H)|g"               -e "s|@DEVICE@|$DEVICE|g"               "$SRC/module.prop.tpl" > "$OUT/module.prop"
-          sed -i "s|@VERSION@|$VER|g" "$OUT/action.sh" "$OUT/customize.sh"
-
-          chmod 755 "$OUT/bin/magiskboot" "$OUT/action.sh" "$OUT/customize.sh"
-          [ -f "$OUT/bin/busybox" ] && chmod 755 "$OUT/bin/busybox"
-
-          echo "--- module.prop ---"
-          cat "$OUT/module.prop"
-          echo "内核镜像：$(du -h "$OUT/kernel" | cut -f1)"
-
-          (cd "$OUT" && zip -qr ../HotSwitch.zip .)
-          ls -lh HotSwitch.zip
-          mkdir -p ./AnyKernel3/modules
-          cp HotSwitch.zip ./AnyKernel3/modules/hotswitch.zip
-          echo "✅ 热切换模块已内置进 AK3 包（modules/hotswitch.zip），刷内核时强制安装，不再单独出模块压缩包"
 
       - name: Extract and Process ZRAM Module
         if: ${{ startsWith(github.event.inputs.ZRAM, '1/') && env.SUP_ZRAM != '0' }}

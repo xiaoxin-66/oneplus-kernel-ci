@@ -130,7 +130,6 @@ body:
         - label: "Re-Kernel（RE_KERNEL）"
         - label: "SUSFS 拉 DEV 分支（SUSFS_DEV）"
         - label: "极速编译（天玑机型自动跳过）（FAST_BUILD）"
-        - label: "管理器内热切换模块（HOT_SWITCH）"
 
   - type: checkboxes
     id: cache_mode
