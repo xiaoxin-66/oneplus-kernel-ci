@@ -1550,22 +1550,7 @@ jobs:
         run: |
           cd kernel_workspace
           SUSFS_OK=0
-          # 管理器内核层自带 SUSFS（drivers/kernelsu/kernel/Kconfig 里有 config KSU_SUSFS）时，
-          # 不需要外部 susfs4ksu 的 GKI 补丁——那套会给 common 再打一份 SUSFS 实现，与内置重复/冲突。
-          # 自带 SUSFS：SukiSU Nova(builtin-new) / FinaSU(master) / BaKaSU(main) / KernelSU-Next(next-susfs)。
-          MANAGER_HAS_SUSFS=0
-          for kc in "$KSU_DIR/kernel/Kconfig" kernel_platform/common/drivers/kernelsu/kernel/Kconfig kernel_platform/drivers/kernelsu/kernel/Kconfig; do
-            [ -n "$kc" ] && [ -f "$kc" ] || continue
-            if grep -qE '^[[:space:]]*config[[:space:]]+KSU_SUSFS' "$kc"; then
-              MANAGER_HAS_SUSFS=1
-              echo "✅ 管理器内核层自带 SUSFS（$kc 有 config KSU_SUSFS），跳过外部 susfs4ksu 补丁"
-              break
-            fi
-          done
-          echo "MANAGER_HAS_SUSFS=$MANAGER_HAS_SUSFS" >> $GITHUB_ENV
-          if [ "${MANAGER_HAS_SUSFS:-0}" = "1" ]; then
-            echo "（SUSFS 由管理器内核层提供，CONFIG_KSU_SUSFS 稍后直接启用）"
-          elif [ "${{ github.event.inputs.SUSFS_META }}" != "-1" ]; then
+          if [ "${{ github.event.inputs.SUSFS_META }}" != "-1" ]; then
             SUSFS_META="${{ github.event.inputs.SUSFS_META }}"
             # 新系统（如 android17）上游不一定有对应补丁分支，逐个候选试，全部失败就跳过 SUSFS 而不是炸掉整条构建
             for BR in "gki-${{ env.KANDROID_VERSION }}-${{ env.KERNEL_VERSION }}${{ github.event.inputs.SUSFS_DEV == 'true' && '-dev' || '' }}" \
@@ -2071,8 +2056,8 @@ jobs:
             kcfg_set "CONFIG_KPM=n"
           fi
 
-          # SUSFS配置：启用条件是「外部补丁打上了」或「管理器内核层自带 SUSFS」
-          if [ "${{ github.event.inputs.SUSFS_META }}" != "-1" ] && { [ "${SUSFS_OK:-0}" = "1" ] || [ "${MANAGER_HAS_SUSFS:-0}" = "1" ]; }; then
+          # SUSFS配置
+          if [ "${{ github.event.inputs.SUSFS_META }}" != "-1" ]; then
             kcfg_set "CONFIG_KSU_SUSFS=y"
             kcfg_set "CONFIG_KSU_SUSFS_SUS_PATH=y"
             kcfg_set "CONFIG_KSU_SUSFS_SUS_MAP=y"
