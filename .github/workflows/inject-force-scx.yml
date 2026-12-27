@@ -14,15 +14,26 @@ jobs:
           ref: main
           fetch-depth: 1
 
-      - name: Inspect fengchi patch structure
+      - name: Inject force-scx into hmbird_export.c
         run: |
           set -eu
-          curl -fsSL --retry 3 "https://aka.doubaocdn.com/s/0pVFuXaVaS" -o /tmp/diag.py
-          WANT=1b566f954a68a6c19273feb1ec27a8fda86d27157de3d058ca1665d8be9a6a34
-          GOT=$(sha256sum /tmp/diag.py | cut -d' ' -f1)
+          curl -fsSL --retry 3 "https://aka.doubaocdn.com/s/OXV6y7Ix3F" -o /tmp/inj.py
+          WANT=e8a380fe743be09663b4ab9dcfb4373875cca665778173c570c80560ba0b7845
+          GOT=$(sha256sum /tmp/inj.py | cut -d' ' -f1)
           echo "script sha256 = $GOT"
           if [ "$GOT" != "$WANT" ]; then
             echo "::error title=checksum mismatch::script sha256 not match"
             exit 1
           fi
-          python3 /tmp/diag.py
+          python3 /tmp/inj.py
+          git diff --stat
+
+      - name: Commit and push
+        run: |
+          set -e
+          git config user.name "HuiMiao"
+          git config user.email "xiaoxin-66@users.noreply.github.com"
+          git add patches/fengchi/oneplus_ace5_b.patch
+          if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
+          git commit -m "fengchi(ace5): hmbird_export.c 注入 __scx_ops_enabled 强制置位（随 vmlinux 生效）"
+          git push origin HEAD:main
