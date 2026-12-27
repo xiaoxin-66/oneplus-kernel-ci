@@ -1699,6 +1699,16 @@ jobs:
             kotlin "$GITHUB_WORKSPACE/kernel_workspace/Action-Build/scripts/SusfsCompat.kts" revert "$PWD"
             echo "susfs_patch完成"
           fi
+
+          if [ "${SUSFS_OK:-0}" = "1" ] && [ "$FILE" = "oneplus_ace5_b" ]; then
+            echo "正在修复 SUSFS access seqno 泄漏"
+            grep -q 'susfs_sel_write_access' security/selinux/selinuxfs.c
+            if ! grep -q 'avd.seqno = 1;' security/selinux/selinuxfs.c; then
+              sed -i '/susfs_security_compute_av_user(state, ssid, tsid, tclass, &avd);/a\	\tavd.seqno = 1;' security/selinux/selinuxfs.c
+            fi
+            grep -q 'avd.seqno = 1;' security/selinux/selinuxfs.c
+            echo "✅ SUSFS access seqno 已归一为 1（匹配 stock）"
+          fi
           source $REJ_CHECKER
           check_rejects .
 
