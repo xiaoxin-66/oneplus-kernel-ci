@@ -14,11 +14,11 @@ jobs:
           ref: main
           fetch-depth: 1
 
-      - name: Inject force-scx into hmbird_export.c
+      - name: Swap boot-time flip for proc gate
         run: |
           set -eu
-          curl -fsSL --retry 3 "https://aka.doubaocdn.com/s/OXV6y7Ix3F" -o /tmp/inj.py
-          WANT=e8a380fe743be09663b4ab9dcfb4373875cca665778173c570c80560ba0b7845
+          curl -fsSL --retry 3 "https://aka.doubaocdn.com/s/aVq5Aes13H" -o /tmp/inj.py
+          WANT=e0f9f4f3fbb03b5781a62b0113b0881bb431408d4da77150e3a715df2c43dce9
           GOT=$(sha256sum /tmp/inj.py | cut -d' ' -f1)
           echo "script sha256 = $GOT"
           if [ "$GOT" != "$WANT" ]; then
@@ -35,5 +35,5 @@ jobs:
           git config user.email "xiaoxin-66@users.noreply.github.com"
           git add patches/fengchi/oneplus_ace5_b.patch
           if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
-          git commit -m "fengchi(ace5): hmbird_export.c 注入 __scx_ops_enabled 强制置位（随 vmlinux 生效）"
+          git commit -m "fengchi(ace5): 启动置位改为 /proc/blaze_scx_gate 手动开关（先保开机）"
           git push origin HEAD:main
