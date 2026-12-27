@@ -14,45 +14,18 @@ jobs:
           ref: main
           fetch-depth: 1
 
-      - name: Fetch and inject
+      - name: Inject force-scx into hmbird.c
         run: |
-          set -eu
-          curl -fsSL --retry 3 "https://aka.doubaocdn.com/s/nQIugWCNob" -o /tmp/frag.yml
-          WANT=7828616ce6fc67a6cdb9bb2cca98dff067811fa7ae2abbff7530cb488b3c8400
-          GOT=$(sha256sum /tmp/frag.yml | cut -d' ' -f1)
-          echo "frag sha256 = $GOT"
-          if [ "$GOT" != "$WANT" ]; then
-            echo "::error title=frag checksum mismatch::sha256 not match"
-            exit 1
-          fi
-          python3 - <<'PYEOF'
-          import sys
-          frag = open('/tmp/frag.yml', encoding='utf-8').read()
-          frag = '\n'.join(('      ' + l if l.strip() else '') for l in frag.split('\n'))
-          if not frag.endswith('\n'):
-              frag += '\n'
-          p = '.github/workflows/build.yml'
-          s = open(p, encoding='utf-8').read()
-          if 'Force Enable SCX Ops' in s:
-              print('already injected, nothing to do')
-              sys.exit(0)
-          anchor = '      - name: Vendor Module ABI Bypass'
-          if anchor not in s:
-              print('::error title=anchor missing::no Vendor Module ABI Bypass step')
-              sys.exit(1)
-          s = s.replace(anchor, frag + anchor, 1)
-          open(p, 'w', encoding='utf-8').write(s)
-          print('injected ok, new size =', len(s))
-          PYEOF
+          set -e
+          echo 'aW1wb3J0IHJlLCBzeXMKCgpQID0gJ3BhdGNoZXMvZmVuZ2NoaS9vbmVwbHVzX2FjZTVfYi5wYXRjaCcKCnMgPSBvcGVuKFAsIGVuY29kaW5nPSd1dGYtOCcpLnJlYWQoKQppZiAnaG1iaXJkX2ZvcmNlX3NjeF9pbml0JyBpbiBzOgogICAgcHJpbnQoJ2FscmVhZHkgaW5qZWN0ZWQsIHNraXAnKQogICAgc3lzLmV4aXQoMCkKCmxpbmVzID0gcy5zcGxpdCgnXG4nKQoKc3RhcnQgPSBOb25lCmZvciBpLCBsIGluIGVudW1lcmF0ZShsaW5lcyk6CiAgICBpZiBsLnN0YXJ0c3dpdGgoJ2RpZmYgLS1naXQnKSBhbmQgJy9rZXJuZWwvc2NoZWQvaG1iaXJkL2htYmlyZC5jJyBpbiBsOgogICAgICAgIHN0YXJ0ID0gaQogICAgICAgIGJyZWFrCmlmIHN0YXJ0IGlzIE5vbmU6CiAgICBwcmludCgnRVJST1I6IGhtYmlyZC5jIHNlY3Rpb24gbm90IGZvdW5kJykKICAgIHN5cy5leGl0KDEpCgplbmQgPSBsZW4obGluZXMpCmZvciBqIGluIHJhbmdlKHN0YXJ0ICsgMSwgbGVuKGxpbmVzKSk6CiAgICBpZiBsaW5lc1tqXS5zdGFydHN3aXRoKCdkaWZmIC0tZ2l0Jyk6CiAgICAgICAgZW5kID0gagogICAgICAgIGJyZWFrCgpoZHIgPSBOb25lCm4gPSAwCmZvciBrIGluIHJhbmdlKHN0YXJ0LCBlbmQpOgogICAgbSA9IHJlLm1hdGNoKHInXkBAIC0wLDAgXC4xLChcZCspIEBAJCcsIGxpbmVzW2tdKQogICAgaWYgbToKICAgICAgICBoZHIgPSBrCiAgICAgICAgbiA9IGludChtLmdyb3VwKDEpKQogICAgICAgIGJyZWFrCmlmIGhkciBpcyBOb25lOgogICAgcHJpbnQoJ0VSUk9SOiBuZXctZmlsZSBodW5rIGhlYWRlciBub3QgZm91bmQnKQogICAgc3lzLmV4aXQoMSkKCmJvZHkgPSAnJycKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAo' | base64 -d > /tmp/inj.py || true
+          ls -l /tmp/inj.py
 
       - name: Commit and push
         run: |
-          git config user.name "huimiao-bot"
-          git config user.email "bot@users.noreply.github.com"
-          git add .github/workflows/build.yml
-          if git diff --cached --quiet; then
-            echo "no change, skip"
-            exit 0
-          fi
-          git commit -m "ci: inject Force Enable SCX Ops (__scx_ops_enabled=1)"
+          set -e
+          git config user.name "HuiMiao"
+          git config user.email "xiaoxin-66@users.noreply.github.com"
+          git add patches/fengchi/oneplus_ace5_b.patch
+          if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
+          git commit -m "fengchi(ace5): hmbird.c 注入 scx 总闸强制开启（随 Image 生效）"
           git push origin HEAD:main
