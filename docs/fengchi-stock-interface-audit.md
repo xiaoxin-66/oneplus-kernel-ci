@@ -117,3 +117,21 @@ cpu_exclusive / consume_dsq_allowed）+ 3 组 `android_vh_hmbird_*` tracepoint�
 
 注：该参考机的 oplus_bsp_sched_ext.ko 是 49152（不是原厂 87840），来源是改过的机器，
 不能当原厂 BTF 一样的硬真值；但 /proc 节点是用户态会读的接口面，值得对齐。
+
+## 9. vendor_boot 补齐：7 个模块互供符号全部兑现
+
+`vendor_boot.zip` → `vendor_boot.img`（201,326,592 B，Android vendor_boot v4）
+→ vendor_ramdisk 18,494,119 B（legacy LZ4）→ 62,839,552 B cpio（494 项）。
+
+`lib/modules/` 里就有：`sched-walt.ko`（884,384）、`oplus_bsp_sched_assist.ko`（468,048）、
+`minidump.ko`（180,536）、`oplus_bsp_game_opt.ko`（290,800）、`oplus_bsp_sched_ext.ko`（87,840，
+md5 `872fa4ad161e5d086c89c989d3e403d0`，与 kf3 一致）。
+
+逐条对上了 126 UND 里「模块互供」的 7 个：
+- sched-walt.ko → `walt_rq`、`sched_ravg_window`、`register_walt_ops`、`waltgov_cb_data`
+- oplus_bsp_sched_assist.ko → `register_hmbird_sched_ops`
+- minidump.ko → `msm_minidump_add_region`
+- oplus_bsp_game_opt.ko → `get_hmbird_cpu_exclusive`
+
+→ 早先「三个模块不在 /vendor/lib/modules、可能在 vendor_boot」的悬案关闭。
+（UND 数：sched-walt 354 / assist 167 / minidump 133 / game_opt 123 / sched_ext 126）
