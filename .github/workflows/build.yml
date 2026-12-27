@@ -1514,6 +1514,8 @@ jobs:
             [ -d KernelSU/kernel ] || { echo "❌ $SU_MANAGER 兜底克隆后没有 kernel 目录"; exit 22; }
             ln -sfn "$(realpath --relative-to="$DRV" "$PWD/KernelSU/kernel")" "$DRV/kernelsu"
             echo "✅ 兜底集成完成：$DRV/kernelsu -> KernelSU/kernel"
+            grep -q "kernelsu" "$DRV/Makefile" || printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> "$DRV/Makefile"
+            grep -q 'source "drivers/kernelsu/Kconfig"' "$DRV/Kconfig" || sed -i '/endmenu/i\source "drivers/kernelsu/Kconfig"' "$DRV/Kconfig"
           fi
 
           if [ -d common/drivers ]; then DRV=common/drivers; else DRV=drivers; fi
