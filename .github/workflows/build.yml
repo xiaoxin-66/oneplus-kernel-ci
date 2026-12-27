@@ -1447,6 +1447,10 @@ jobs:
           fi
           if [ -n "${KSU_COMMITS:-}" ]; then
             KSUVER=$((KSU_COMMITS + KSU_OFFSET))
+            if [ "$KSU_MGR_TAG" = "SukiSUNova" ]; then
+              KSUVER=35204
+              echo "🔒 SukiSU Nova KSUVER 固定为 35204"
+            fi
             echo "✅ 管理器版本：$SU_MANAGER $KSU_MANAGER_BRANCH 共 $KSU_COMMITS 个提交 → KSUVER=$KSUVER"
           else
             KSUVER="$KSU_OFFSET"
@@ -1524,7 +1528,7 @@ jobs:
           cd "$KSU_DIR"
 
           # ===== UAPI7 补丁（builtin-new 内核层 + main 管理器）=====
-          UAPI7_PATCH="${GITHUB_WORKSPACE:-.}/patches/fengchi/oneplus_ace5_b_uapi7.patch"
+          UAPI7_PATCH="${GITHUB_WORKSPACE:-.}/patches/fengchi/builtin_new_uapi7.patch"
           if [ -f "$UAPI7_PATCH" ] && { [ "$SU_MANAGER" = "SukiSU Nova" ] || [ "$SU_MANAGER" = "SukiSU-Nova" ] || [ "$SU_MANAGER" = "SukiSU" ]; } && [ "$KSU_BUILTIN_BRANCH" = "builtin-new" ]; then
             echo "正在应用 UAPI7 补丁：$UAPI7_PATCH"
             patch -p1 -F0 --forward < "$UAPI7_PATCH" || { echo "❌ UAPI7 补丁应用失败"; exit 23; }
@@ -1570,6 +1574,10 @@ jobs:
               printf '\nKSU_VERSION_FULL := %s\n' "$VERSION_FULL" >> "$VFILE"
             fi
             grep -q '^KSU_VERSION_API := ' "$VFILE" && sed -i "s|^KSU_VERSION_API := .*|KSU_VERSION_API := $ESC_KSU_VERSION_TAG|" "$VFILE"
+            if [ "$KSU_MGR_TAG" = "SukiSUNova" ] && [ "$KSU_BUILTIN_BRANCH" = "builtin-new" ] && [ -f kernel/Makefile ]; then
+              sed -i -E 's/^KSU_VERSION[[:space:]]*:=.*/KSU_VERSION     := 35204/' kernel/Makefile
+              echo "🔒 SukiSU Nova 内核 KSU_VERSION 固定为 35204"
+            fi
             echo "✅ 版本串已写入 $VFILE：$VERSION_FULL"
           else
             echo "::warning title=版本串::没找到可写入的版本文件（$SU_MANAGER 布局不同），管理器里会显示上游原版本串"
