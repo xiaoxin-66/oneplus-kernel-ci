@@ -1473,27 +1473,36 @@ jobs:
 
           # ===== 优先用官方 kernel/setup.sh =====
           OK=0
-          CAND_BRS="$KSU_MANAGER_BRANCH ${DEF_BR:-main} main master dev"
-          echo "分支候选：$CAND_BRS"
-          for BR in $CAND_BRS; do
-            if curl -fsSL "https://raw.githubusercontent.com/${SREPO}/${BR}/kernel/setup.sh" -o /tmp/ksu_setup.sh; then
-              [ "$BR" = "$KSU_MANAGER_BRANCH" ] || echo "::warning title=分支回落::$SU_MANAGER 的 $KSU_MANAGER_BRANCH 分支没有 setup.sh，已改用 $BR"
-              echo "拉取到 setup.sh（$SREPO@$BR）"
-              if [ "$SU_MANAGER" = "BaKaSU" ] && [ "$KSU_BUILTIN_BRANCH" = "builtin-new" ]; then
-                # BaKaSU 不带参数 = 取最新 tag
-                if bash /tmp/ksu_setup.sh; then OK=1; break; fi
-              else
-                if bash /tmp/ksu_setup.sh "$KSU_BUILTIN_BRANCH"; then OK=1; break; fi
+          # SukiSU Nova 的 builtin-new 分支：setup.sh 有已知缺陷，直接走兜底集成
+          #   - builtin-new@setup.sh：git clone 不带目录名，落到 SukiSU-Nova/，却 cd KernelSU/，set -e 直接退出
+          #   - main@setup.sh：从镜像克隆，镜像里没有 builtin-new，checkout 失败后静默留在 main，
+          #     内核层 Kconfig 没有 CONFIG_KSU_SUSFS，olddefconfig 会把 SUSFS 配置全丢
+          # 因此 builtin-new 跳过 setup.sh，确保从 GitHub 正确签出 builtin-new 并把内核层接进 Makefile/Kconfig。
+          if { [ "$SU_MANAGER" = "SukiSU Nova" ] || [ "$SU_MANAGER" = "SukiSU-Nova" ] || [ "$SU_MANAGER" = "SukiSU" ]; } && [ "$KSU_BUILTIN_BRANCH" = "builtin-new" ]; then
+            echo "SukiSU Nova builtin-new：跳过有缺陷的 setup.sh，直接使用兜底集成"
+          else
+            CAND_BRS="$KSU_MANAGER_BRANCH ${DEF_BR:-main} main master dev"
+            echo "分支候选：$CAND_BRS"
+            for BR in $CAND_BRS; do
+              if curl -fsSL "https://raw.githubusercontent.com/${SREPO}/${BR}/kernel/setup.sh" -o /tmp/ksu_setup.sh; then
+                [ "$BR" = "$KSU_MANAGER_BRANCH" ] || echo "::warning title=分支回落::$SU_MANAGER 的 $KSU_MANAGER_BRANCH 分支没有 setup.sh，已改用 $BR"
+                echo "拉取到 setup.sh（$SREPO@$BR）"
+                if [ "$SU_MANAGER" = "BaKaSU" ] && [ "$KSU_BUILTIN_BRANCH" = "builtin-new" ]; then
+                  # BaKaSU 不带参数 = 取最新 tag
+                  if bash /tmp/ksu_setup.sh; then OK=1; break; fi
+                else
+                  if bash /tmp/ksu_setup.sh "$KSU_BUILTIN_BRANCH"; then OK=1; break; fi
+                fi
+                echo "::warning title=setup.sh 失败::$SU_MANAGER 的 setup.sh 执行失败，尝试其它分支或兜底集成"
               fi
-              echo "::warning title=setup.sh 失败::$SU_MANAGER 的 setup.sh 执行失败，尝试其它分支或兜底集成"
-            fi
-          done
+            done
+          fi
 
           # ===== 兜底：把管理器内核层直接放进 drivers/kernelsu =====
           if [ "$OK" != "1" ]; then
             echo "::warning title=兜底集成::改用源码方式集成 $SU_MANAGER 内核层"
             if [ -d common/drivers ]; then DRV=common/drivers; else DRV=drivers; fi
-            rm -rf KernelSU "$DRV/kernelsu"
+            rm -rf KernelSU SukiSU-Nova "$DRV/kernelsu"
             if [ "$SU_MANAGER" = "BaKaSU" ]; then
               # BakaSU 的 Kbuild 强制要求 submodule，直接拷贝会 abort
               git submodule add -f "https://github.com/${SREPO}" KernelSU || exit 21
@@ -1503,7 +1512,10 @@ jobs:
             fi
             [ -d KernelSU/kernel ] || { echo "❌ $SU_MANAGER 兜底克隆后没有 kernel 目录"; exit 22; }
             ln -sfn "$(realpath --relative-to="$DRV" "$PWD/KernelSU/kernel")" "$DRV/kernelsu"
-            echo "✅ 兜底集成完成：$DRV/kernelsu -> KernelSU/kernel"
+            # setup.sh 里本会做下面这两步；兜底时也要把内核层接进构建，否则 CONFIG_KSU 会被 olddefconfig 丢掉
+            grep -q "kernelsu" "$DRV/Makefile" || printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> "$DRV/Makefile"
+            grep -q 'source "drivers/kernelsu/Kconfig"' "$DRV/Kconfig" || sed -i '/endmenu/i\source "drivers/kernelsu/Kconfig"' "$DRV/Kconfig"
+            echo "✅ 兜底集成完成：$DRV/kernelsu -> KernelSU/kernel（已接入 Makefile/Kconfig）"
           fi
 
           if [ -d common/drivers ]; then DRV=common/drivers; else DRV=drivers; fi
@@ -1555,8 +1567,8 @@ jobs:
             echo "::warning title=版本串::没找到可写入的版本文件（$SU_MANAGER 布局不同），管理器里会显示上游原版本串"
           fi
 
-          KSU_VERSION=$(expr $(git rev-list --count "$KSU_MANAGER_BRANCH" 2>/dev/null || echo 13000) + 30996)
-          echo "KSUVER=$KSU_VERSION" >> $GITHUB_ENV
+          # KSUVER 已在本步骤前面按远程分支提交数 + 管理器偏移算好并写入 GITHUB_ENV；
+          # 这里不能再按本地浅克隆的 commit 数覆盖（浅克隆会退化成 13000 + 30996 = 43996）。
           echo "✅ $SU_MANAGER 内核层集成完成（$VERSION_FULL）"
 
       - name: Apply Manager Patches (SUSFS / ZRAM / KPM)
