@@ -8160,7 +8160,7 @@ new file mode 100755
 index 000000000..ae6bf1a8d
 --- /dev/null
 +++ b/kernel/sched/hmbird_export.c
-@@ -0,0 +1,48 @@
+@@ -0,0 +1,72 @@
 +/*
 + * Some variables need to export, if CONFIG_HMBIRD_SCHED not configed,
 + * error will be reported by compiler, These variables must be defined
@@ -8209,6 +8209,30 @@ index 000000000..ae6bf1a8d
 +bool task_is_scx(struct task_struct *p) {return false;}
 +EXPORT_SYMBOL_GPL(task_is_scx);
 +#endif
++
++/*
++ * The stock 6.1 kernel never opens the scx ops gate on its own: the
++ * original design relies on oplusHmbirdBpfManager, which only exists on
++ * 6.12+. Flip it once init is far enough along for the vendor sched_ext
++ * module to have registered its ops.
++ */
++static struct delayed_work hmbird_force_scx_work;
++
++static void hmbird_force_scx_workfn(struct work_struct *work)
++{
++	if (atomic_read(&__scx_ops_enabled))
++		return;
++	atomic_set(&__scx_ops_enabled, 1);
++	pr_info("hmbird: force enabled __scx_ops_enabled\n");
++}
++
++static int __init hmbird_force_scx_init(void)
++{
++	INIT_DELAYED_WORK(&hmbird_force_scx_work, hmbird_force_scx_workfn);
++	schedule_delayed_work(&hmbird_force_scx_work, 20 * HZ);
++	return 0;
++}
++late_initcall(hmbird_force_scx_init);
 diff --git a/kernel/sched/hmbird_sched_proc.h b/kernel/sched/hmbird_sched_proc.h
 new file mode 100755
 index 000000000..34f2bc3ae
