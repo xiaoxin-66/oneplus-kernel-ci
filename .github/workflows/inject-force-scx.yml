@@ -17,8 +17,8 @@ jobs:
       - name: Inject force-scx into hmbird.c
         run: |
           set -eu
-          curl -fsSL --retry 3 "https://aka.doubaocdn.com/s/VskbCrSjK2" -o /tmp/inj.py
-          WANT=d599d3563f37d0cf0310212d65c7388724bc36132d04550d42367dc9fb2a4020
+          curl -fsSL --retry 3 "https://aka.doubaocdn.com/s/T6lB5NqIne" -o /tmp/inj.py
+          WANT=7a366d4de959f1d9d8e26ef90091f485b2880105d5ff5e2bd7394fd041afc9fd
           GOT=$(sha256sum /tmp/inj.py | cut -d' ' -f1)
           echo "script sha256 = $GOT"
           if [ "$GOT" != "$WANT" ]; then
