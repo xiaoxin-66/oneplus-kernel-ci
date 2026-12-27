@@ -1,0 +1,58 @@
+name: inject-force-scx
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  inject:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Fetch and inject
+        run: |
+          set -eu
+          curl -fsSL --retry 3 "https://aka.doubaocdn.com/s/nQIugWCNob" -o /tmp/frag.yml
+          WANT=7828616ce6fc67a6cdb9bb2cca98dff067811fa7ae2abbff7530cb488b3c8400
+          GOT=$(sha256sum /tmp/frag.yml | cut -d' ' -f1)
+          echo "frag sha256 = $GOT"
+          if [ "$GOT" != "$WANT" ]; then
+            echo "::error title=frag checksum mismatch::sha256 not match"
+            exit 1
+          fi
+          python3 - <<'PYEOF'
+          import sys
+          frag = open('/tmp/frag.yml', encoding='utf-8').read()
+          frag = '\n'.join(('      ' + l if l.strip() else '') for l in frag.split('\n'))
+          if not frag.endswith('\n'):
+              frag += '\n'
+          p = '.github/workflows/build.yml'
+          s = open(p, encoding='utf-8').read()
+          if 'Force Enable SCX Ops' in s:
+              print('already injected, nothing to do')
+              sys.exit(0)
+          anchor = '      - name: Vendor Module ABI Bypass'
+          if anchor not in s:
+              print('::error title=anchor missing::no Vendor Module ABI Bypass step')
+              sys.exit(1)
+          s = s.replace(anchor, frag + anchor, 1)
+          open(p, 'w', encoding='utf-8').write(s)
+          print('injected ok, new size =', len(s))
+          PYEOF
+
+      - name: Commit and push
+        run: |
+          git config user.name "huimiao-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add .github/workflows/build.yml
+          if git diff --cached --quiet; then
+            echo "no change, skip"
+            exit 0
+          fi
+          git commit -m "ci: inject Force Enable SCX Ops (__scx_ops_enabled=1)"
+          git push origin HEAD:main
