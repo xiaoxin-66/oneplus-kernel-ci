@@ -1,0 +1,35 @@
+name: Sync Fengchi Thin Interface
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ github.token }}
+
+      - name: Sync files from deepseek
+        run: |
+          set -e
+          git fetch origin deepseek
+          git checkout origin/deepseek -- \
+            .github/workflows/build.yml \
+            patches/fengchi/oneplus_ace5_b.patch \
+            patches/fengchi/oneplus_ace5_b_vendor.patch
+          git config user.name "fengchi-sync"
+          git config user.email "fengchi-sync@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "nothing to sync"
+            exit 0
+          fi
+          git commit -m "sync: 薄接口 build.yml + ace5 补丁（deepseek 38c10b2）"
+          git push origin HEAD:main
