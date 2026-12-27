@@ -1414,11 +1414,19 @@ jobs:
           case "$USER_BI" in
             ""|auto|AUTO|-|default)
               KSU_BUILTIN_BRANCH=""
-              for c in builtin-new builtin "$KSU_MANAGER_BRANCH"; do
-                br_exists "$c" && { KSU_BUILTIN_BRANCH="$c"; break; }
-              done
-              KSU_BUILTIN_BRANCH="${KSU_BUILTIN_BRANCH:-$KSU_MANAGER_BRANCH}"
-              BI_SRC="自动（builtin-new → builtin → 管理器分支）";;
+              # KernelSU-Next 的内置 SUSFS 只在 next-susfs 分支（dev 分支的 kernel/Kconfig 没有 CONFIG_KSU_SUSFS）
+              if [ "$SU_MANAGER" = "KernelSU-Next" ]; then
+                for c in next-susfs dev "$KSU_MANAGER_BRANCH"; do
+                  br_exists "$c" && { KSU_BUILTIN_BRANCH="$c"; break; }
+                done
+                BI_SRC="自动（next-susfs → dev → 管理器分支）"
+              else
+                for c in builtin-new builtin "$KSU_MANAGER_BRANCH"; do
+                  br_exists "$c" && { KSU_BUILTIN_BRANCH="$c"; break; }
+                done
+                BI_SRC="自动（builtin-new → builtin → 管理器分支）"
+              fi
+              KSU_BUILTIN_BRANCH="${KSU_BUILTIN_BRANCH:-$KSU_MANAGER_BRANCH}";;
             *)
               if br_exists "$USER_BI"; then BI_SRC="手动"
               else
