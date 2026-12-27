@@ -154,3 +154,34 @@ slim_walt_dump、slim_walt_policy）。→ 之前 0.zip 的 27 项清单是真�
 v2 随手补了：cpu7_tl、highres_tick_ctrl_dbg、scx_shadow_tick_enable（指向 highres_tick_ctrl）、
 slim_freq_gov/、slim_walt/ 两目录及 6 个子节点（含 slim_walt_ctrl 专用 ops）。
 仍缺：`yield_opt`（要连同 6.6 上游的 yield_opt 实现一起移植，暂未动）。
+
+## 11. 最终归因（2026-12-28，模块 init 反汇编实锤）
+
+对原厂 `oplus_bsp_sched_ext.ko` 的 `hmbird_sysctrl_init`（0x2948，436B）反汇编，
+结合 `kallsyms` 变量归属 + 内核字符串表，确认 `/proc/hmbird_sched` 的分工：
+
+| 归属 | 节点 |
+|---|---|
+| **内核**（21 个） | scx_enable、partial_ctrl、cpuctrl_high/low、slim_stats、hmbirdcore_debug、slim_for_app、misfit_ds、save_gov、heartbeat、heartbeat_enable、watchdog_enable、isolate_ctrl、parctrl_high/low、isoctrl_high/low、iso_free_rescue、parctrl_high_ratio_l/low_ratio_l、hmbird_stats |
+| **模块**（12 个） | scx_shadow_tick_enable（data=&highres_tick_ctrl）、highres_tick_ctrl_dbg、cpu7_tl、slim_walt/{slim_walt_ctrl,slim_walt_dump,slim_walt_policy,frame_per_sec}、slim_freq_gov/{slim_gov_debug,scx_gov_ctrl}、yield_opt |
+
+→ **v2 把模块的 12 个节点补进内核是错的**：模块 init 用 `proc_create_data(..., hmbird_dir, ...)`
+创建这些节点，内核先建会同名冲突，模块的节点建不起来，用户态写进去的数值进不到模块逻辑。
+→ **v3 = v1 + 2 个默认值修正（hmbirdcore_debug=1、heartbeat_enable=1），不再补模块节点。**
+
+其余三项归因：
+
+- **ext_ctrl 的 update_load_enable**：原厂 3 次 trace（false/true/false）是 `scx_ops_enable`/
+  `scx_ops_disable` 被内联进 `ext_ctrl` 的历史展开；trace 的 handler 是单条 ret，真正作用是
+  `WRITE_ONCE(tick_sched_clock, 0)` + `atomic_set_release(&set_sched_clock_prepare, true)`。
+  本补丁 `update_load_enable(true/false)` 两处已覆盖语义，**无需改动**。
+- **get_cpus_max_util**：原厂是 static 内核函数（t，无导出），反汇编确认它内部用
+  `trace_android_vh_get_util` 取 util（**不调 cpufreq**，比 6.6 上游简单）。本补丁
+  `partial_dynamic_ctrl` 已等价实现，**无需单独移植**。
+- **hmbird_panic_handler / hmbird_panic_blk / hmbird_switch_t / hmbird_sched_info**：内核 debug
+  设施（panic 时给 minidump 抓 snapshot），不导出、模块不 import（126 UND 无这些符号）。
+  复刻要连带 `md_info_t` + `get_hmbird_snapshot` 全套，panic 路径写错会二次崩溃。
+  **判定：不做（风险大于收益），保持接口补丁最小面。**
+
+→ 结论：**内核侧薄接口已完整**（符号 24 项 + 3 tracepoint + 21 proc 节点 + 2 默认值 + 2 调用点）。
+  其余全是模块的活，不该由内核复刻。
