@@ -34,7 +34,7 @@ No local toolchain needed. Pick a device on the GitHub Actions page, press Run, 
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
-| `KPM` | choice | `KPM` | `KPM` (patch_linux), `KPN` (kptools + kpimg), `N/A` |
+| `KPM` | choice | `N/A` | `KPM` (patch_linux), `KPN` (kptools + kpimg), `N/A` |
 | `SUSFS_CI` | choice | `N/A` | SUSFS module source: `CI`, `Release`, or `N/A` |
 | `SUSFS_META` | string | empty | SUSFS rollback (commit hash or count), `-1` disables |
 | `SUSFS_DEV` | boolean | off | Pull the SUSFS-DEV branch |
@@ -43,7 +43,7 @@ No local toolchain needed. Pick a device on the GitHub Actions page, press Run, 
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
-| `LSM_BBG` | boolean | on | Critical partition write protection (BBG) |
+| `LSM_BBG` | boolean | off | Critical partition write protection (BBG) |
 | `NETFILTER` | boolean | on | Network feature extensions |
 | `CCM` | boolean | on | Congestion control (BBRv1 + BBRv3 + ECN) |
 | `NOMOUNT` | boolean | off | NoMount metamodule |

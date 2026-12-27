@@ -40,7 +40,7 @@
 
 | 参数 | 类型 | 默认 | 说明 |
 |---|---|---|---|
-| `KPM` | 下拉 | `KPM` | 内核模块实现方式，可选 `KPM`（patch_linux 直接修补）、`KPN`（kptools + kpimg 打包）、`N/A` 关闭 |
+| `KPM` | 下拉 | `N/A` | 内核模块实现方式，可选 `KPM`（patch_linux 直接修补）、`KPN`（kptools + kpimg 打包）、`N/A` 关闭 |
 | `SUSFS_CI` | 下拉 | `N/A` | SUSFS 模块下载方向：`CI` 从工作流产物取、`Release` 从发行版取、`N/A` 不装 |
 | `SUSFS_META` | 文本 | 空 | 回退 SUSFS 版本，可填提交哈希或回退次数，`-1` 关闭 |
 | `SUSFS_DEV` | 布尔 | 关 | 是否拉取 SUSFS-DEV 分支 |
@@ -49,7 +49,7 @@
 
 | 参数 | 类型 | 默认 | 说明 |
 |---|---|---|---|
-| `LSM_BBG` | 布尔 | 开 | 关键分区写入保护（BBG） |
+| `LSM_BBG` | 布尔 | 关 | 关键分区写入保护（BBG） |
 | `NETFILTER` | 布尔 | 开 | 网络功能拓展 |
 | `CCM` | 布尔 | 开 | 网络拥塞控制（BBRv1 + BBRv3 + ECN） |
 | `NOMOUNT` | 布尔 | 关 | NoMount 挂载元模块 |
