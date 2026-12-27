@@ -16,9 +16,17 @@ jobs:
 
       - name: Inject force-scx into hmbird.c
         run: |
-          set -e
-          echo 'aW1wb3J0IHJlLCBzeXMKCgpQID0gJ3BhdGNoZXMvZmVuZ2NoaS9vbmVwbHVzX2FjZTVfYi5wYXRjaCcKCnMgPSBvcGVuKFAsIGVuY29kaW5nPSd1dGYtOCcpLnJlYWQoKQppZiAnaG1iaXJkX2ZvcmNlX3NjeF9pbml0JyBpbiBzOgogICAgcHJpbnQoJ2FscmVhZHkgaW5qZWN0ZWQsIHNraXAnKQogICAgc3lzLmV4aXQoMCkKCmxpbmVzID0gcy5zcGxpdCgnXG4nKQoKc3RhcnQgPSBOb25lCmZvciBpLCBsIGluIGVudW1lcmF0ZShsaW5lcyk6CiAgICBpZiBsLnN0YXJ0c3dpdGgoJ2RpZmYgLS1naXQnKSBhbmQgJy9rZXJuZWwvc2NoZWQvaG1iaXJkL2htYmlyZC5jJyBpbiBsOgogICAgICAgIHN0YXJ0ID0gaQogICAgICAgIGJyZWFrCmlmIHN0YXJ0IGlzIE5vbmU6CiAgICBwcmludCgnRVJST1I6IGhtYmlyZC5jIHNlY3Rpb24gbm90IGZvdW5kJykKICAgIHN5cy5leGl0KDEpCgplbmQgPSBsZW4obGluZXMpCmZvciBqIGluIHJhbmdlKHN0YXJ0ICsgMSwgbGVuKGxpbmVzKSk6CiAgICBpZiBsaW5lc1tqXS5zdGFydHN3aXRoKCdkaWZmIC0tZ2l0Jyk6CiAgICAgICAgZW5kID0gagogICAgICAgIGJyZWFrCgpoZHIgPSBOb25lCm4gPSAwCmZvciBrIGluIHJhbmdlKHN0YXJ0LCBlbmQpOgogICAgbSA9IHJlLm1hdGNoKHInXkBAIC0wLDAgXC4xLChcZCspIEBAJCcsIGxpbmVzW2tdKQogICAgaWYgbToKICAgICAgICBoZHIgPSBrCiAgICAgICAgbiA9IGludChtLmdyb3VwKDEpKQogICAgICAgIGJyZWFrCmlmIGhkciBpcyBOb25lOgogICAgcHJpbnQoJ0VSUk9SOiBuZXctZmlsZSBodW5rIGhlYWRlciBub3QgZm91bmQnKQogICAgc3lzLmV4aXQoMSkKCmJvZHkgPSAnJycKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAoKPAo' | base64 -d > /tmp/inj.py || true
-          ls -l /tmp/inj.py
+          set -eu
+          curl -fsSL --retry 3 "https://aka.doubaocdn.com/s/VskbCrSjK2" -o /tmp/inj.py
+          WANT=d599d3563f37d0cf0310212d65c7388724bc36132d04550d42367dc9fb2a4020
+          GOT=$(sha256sum /tmp/inj.py | cut -d' ' -f1)
+          echo "script sha256 = $GOT"
+          if [ "$GOT" != "$WANT" ]; then
+            echo "::error title=checksum mismatch::script sha256 not match"
+            exit 1
+          fi
+          python3 /tmp/inj.py
+          git diff --stat
 
       - name: Commit and push
         run: |
