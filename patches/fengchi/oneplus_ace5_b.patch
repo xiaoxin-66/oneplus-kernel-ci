@@ -8160,7 +8160,7 @@ new file mode 100755
 index 000000000..ae6bf1a8d
 --- /dev/null
 +++ b/kernel/sched/hmbird_export.c
-@@ -0,0 +1,72 @@
+@@ -0,0 +1,101 @@
 +/*
 + * Some variables need to export, if CONFIG_HMBIRD_SCHED not configed,
 + * error will be reported by compiler, These variables must be defined
@@ -8209,30 +8209,59 @@ index 000000000..ae6bf1a8d
 +bool task_is_scx(struct task_struct *p) {return false;}
 +EXPORT_SYMBOL_GPL(task_is_scx);
 +#endif
++#include <linux/proc_fs.h>
++#include <linux/fs.h>
++#include <linux/uaccess.h>
 +
 +/*
-+ * The stock 6.1 kernel never opens the scx ops gate on its own: the
-+ * original design relies on oplusHmbirdBpfManager, which only exists on
-+ * 6.12+. Flip it once init is far enough along for the vendor sched_ext
-+ * module to have registered its ops.
++ * Manual gate for __scx_ops_enabled on 6.1. The stock model lets
++ * oplusHmbirdBpfManager (6.12+) drive the real enable path, which also
++ * initialises ops and per-task state. Flipping the bare flag at boot
++ * skips that setup and hangs the device, so expose it as a proc switch
++ * and only flip it by hand on a running system:
++ *   cat /proc/blaze_scx_gate
++ *   echo 1 > /proc/blaze_scx_gate
 + */
-+static struct delayed_work hmbird_force_scx_work;
-+
-+static void hmbird_force_scx_workfn(struct work_struct *work)
++static ssize_t blaze_gate_read(struct file *f, char __user *ubuf,
++			       size_t n, loff_t *pos)
 +{
-+	if (atomic_read(&__scx_ops_enabled))
-+		return;
-+	atomic_set(&__scx_ops_enabled, 1);
-+	pr_info("hmbird: force enabled __scx_ops_enabled\n");
++	char buf[32];
++	int len = scnprintf(buf, sizeof(buf), "gate=%d mod=%d\n",
++			    atomic_read(&__scx_ops_enabled),
++			    atomic_read(&ext_module_loaded));
++	return simple_read_from_buffer(ubuf, n, pos, buf, len);
 +}
 +
-+static int __init hmbird_force_scx_init(void)
++static ssize_t blaze_gate_write(struct file *f, const char __user *ubuf,
++				size_t n, loff_t *pos)
 +{
-+	INIT_DELAYED_WORK(&hmbird_force_scx_work, hmbird_force_scx_workfn);
-+	schedule_delayed_work(&hmbird_force_scx_work, 20 * HZ);
++	char buf[8];
++	int v;
++
++	if (n >= sizeof(buf))
++		return -EINVAL;
++	if (copy_from_user(buf, ubuf, n))
++		return -EFAULT;
++	buf[n] = 0;
++	if (kstrtoint(buf, 10, &v))
++		return -EINVAL;
++	atomic_set(&__scx_ops_enabled, v ? 1 : 0);
++	pr_info("blaze: __scx_ops_enabled=%d\n",
++		atomic_read(&__scx_ops_enabled));
++	return n;
++}
++
++static const struct proc_ops blaze_gate_pops = {
++	.proc_read = blaze_gate_read,
++	.proc_write = blaze_gate_write,
++};
++
++static int __init blaze_gate_init(void)
++{
++	proc_create("blaze_scx_gate", 0644, NULL, &blaze_gate_pops);
 +	return 0;
 +}
-+late_initcall(hmbird_force_scx_init);
++late_initcall(blaze_gate_init);
 diff --git a/kernel/sched/hmbird_sched_proc.h b/kernel/sched/hmbird_sched_proc.h
 new file mode 100755
 index 000000000..34f2bc3ae
