@@ -1523,6 +1523,14 @@ jobs:
           echo "KSU_DIR=$KSU_DIR" >> "$GITHUB_ENV"
           cd "$KSU_DIR"
 
+          # ===== UAPI7 补丁（builtin-new 内核层 + main 管理器）=====
+          UAPI7_PATCH="${GITHUB_WORKSPACE:-.}/patches/fengchi/oneplus_ace5_b_uapi7.patch"
+          if [ -f "$UAPI7_PATCH" ] && { [ "$SU_MANAGER" = "SukiSU Nova" ] || [ "$SU_MANAGER" = "SukiSU-Nova" ] || [ "$SU_MANAGER" = "SukiSU" ]; } && [ "$KSU_BUILTIN_BRANCH" = "builtin-new" ]; then
+            echo "正在应用 UAPI7 补丁：$UAPI7_PATCH"
+            patch -p1 -F0 --forward < "$UAPI7_PATCH" || { echo "❌ UAPI7 补丁应用失败"; exit 23; }
+            echo "✅ UAPI7 补丁已完整应用"
+          fi
+
           if [[ -n "$MANUAL_HASH" ]]; then
             git fetch origin "$KSU_BUILTIN_BRANCH" --depth=50 || true
             git checkout "$MANUAL_HASH" || true
