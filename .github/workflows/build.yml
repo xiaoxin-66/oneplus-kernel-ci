@@ -2757,20 +2757,29 @@ jobs:
           [ -f "$F" ] || { echo "❌ 未找到 anykernel.sh，跳过改文案"; exit 0; }
           # 品牌名与提示语换成我们的（交互逻辑一行不动）
           sed -i 's#^kernel\.string=.*#kernel.string=OnePlus Kernel by HuiMiao#' "$F"
-          sed -i 's#^ui_print "开始安装Anykernel3\.\.\."#ui_print "开始安装一加定制内核 (HuiMiao)..."#' "$F"
-          sed -i 's#^ui_print "Powered by GitHub@Numbersf.*#ui_print "Powered by GitHub@xiaoxin-66 (HuiMiao / 灰渺)"\nui_print "QQ 频道: HX00000OvO"\nui_print "TG 频道: @OnePlusXingQiu"#' "$F"
+          # 顶部横幅：把上游那句「开始安装Anykernel3...」扩成一张对齐的欢迎卡
+          sed -i 's#^ui_print "开始安装Anykernel3\.\.\."#ui_print "=========================================="\nui_print "       一 加 定 制 内 核"\nui_print "   OnePlus Kernel by HuiMiao"\nui_print "------------------------------------------"\nui_print "   制作人：HuiMiao / 灰渺"\nui_print "=========================================="#' "$F"
+          # 署名行：替换成居中信息
+          sed -i 's#^ui_print "Powered by GitHub@Numbersf.*#ui_print "  Powered by GitHub@xiaoxin-66"\nui_print "  QQ 频道：HX00000OvO"\nui_print "  TG 频道：@OnePlusXingQiu"#' "$F"
           # 上游改文案时的兜底（作者名、鸣谢名一律替换）
           sed -i 's/Numbersf/HuiMiao/g; s/Aq1298/灰渺/g; s/咿云冷雨/灰渺/g' "$F"
           # 上游文件末尾可能没有换行，先补一个，避免 fi 和 ui_print 粘成一行
           [ -n "$(tail -c 1 "$F")" ] && printf '\n' >> "$F"
-          # 收尾横幅按我们的风格补一段
+          # 收尾横幅：信息更完整、居中对齐
           printf '%s\n' \
-            'ui_print "================================================"' \
-            'ui_print "               刷 入 完 成"' \
-            'ui_print "================================================"' \
-            'ui_print "  制作人: HuiMiao / 灰渺"' \
-            'ui_print "  请重启设备，首次开机会耗时较长。"' \
-            'ui_print "  如卡开机，请回刷原厂 boot 恢复。"' >> "$F"
+            'ui_print "=========================================="' \
+            'ui_print ""' \
+            'ui_print "              刷 入 完 成"' \
+            'ui_print ""' \
+            'ui_print "------------------------------------------"' \
+            'ui_print "  内核    : OnePlus Kernel by HuiMiao"' \
+            'ui_print "  制作人  : HuiMiao / 灰渺"' \
+            'ui_print "  QQ 频道 : HX00000OvO"' \
+            'ui_print "  TG 频道 : @OnePlusXingQiu"' \
+            'ui_print "------------------------------------------"' \
+            'ui_print "  请重启设备，首次开机耗时较长属正常。"' \
+            'ui_print "  如卡开机，请回刷原厂 boot 恢复。"' \
+            'ui_print "=========================================="' >> "$F"
           # ksud 路径回落：KernelSU 家族有的在 /data/adb/ksud，有的在 /data/adb/ksu/bin/ksud
           if grep -q 'KSUD_PATH="/data/adb/ksud"' "$F"; then
             sed -i 's#^\([[:space:]]*\)KSUD_PATH="/data/adb/ksud"#\1KSUD_PATH="/data/adb/ksud"\n\1[ -f "$KSUD_PATH" ] || KSUD_PATH="/data/adb/ksu/bin/ksud"\n\1[ -f "$KSUD_PATH" ] || KSUD_PATH="/data/adb/sukisu/ksud"#' "$F"
