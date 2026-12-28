@@ -854,6 +854,14 @@ jobs:
 
       - name: Create and Enable 3G Swap
         run: |
+          # Maximize Build Space 已经建好并启用了 4G swap（buildvg-swap）；
+          # 这里再 swapoff 掉再去根分区建 /swapfile，根分区只剩 ~2G 时就会 fallocate 失败（#113/#118/#119）。
+          if [ -n "$(swapon --show --noheadings 2>/dev/null)" ]; then
+            echo "✅ swap 已由 Maximize Build Space 启用，跳过新建："
+            swapon --show
+            free -h
+            exit 0
+          fi
           sudo swapoff -a
           sudo fallocate -l 3G /swapfile
           sudo chmod 600 /swapfile
