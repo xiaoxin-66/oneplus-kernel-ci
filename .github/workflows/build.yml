@@ -1158,6 +1158,10 @@ jobs:
             echo "✅ 已移除 dtc 源树自带的 BUILD.bazel，改用 soc-repo/BUILD.dtc"
           fi
 
+          # OnePlus 16 的 soc-repo 还缺少一批 OnePlus 15 里存在的 OPLUS 符号链接；
+          # 目标存在时补上，目标不存在（对应特性已移除）则跳过。
+          bash "$GITHUB_WORKSPACE/scripts/fix-oneplus-soc-symlinks.sh" kernel_platform/soc-repo
+
           KERNEL_REPOS=""
           KERNEL_REPOS_PATH=$(find . -type f -name "build.config.msm.common" | head -n 1)
           if [[ -n "$KERNEL_REPOS_PATH" ]]; then
