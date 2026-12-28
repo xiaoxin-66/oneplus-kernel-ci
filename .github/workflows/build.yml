@@ -2861,6 +2861,27 @@ jobs:
             fi
           done
 
+      - name: Symbol Align Check
+        continue-on-error: true
+        env:
+          DEV: ${{ matrix.device }}
+        run: |
+          BASE="$GITHUB_WORKSPACE/stock-exports/${DEV}.txt"
+          if [ ! -f "$BASE" ]; then
+            echo "ℹ️ 没有 ${DEV} 的原厂导出符号基准，跳过符号对齐"
+            exit 0
+          fi
+          cd kernel_workspace/kernel_platform
+          IMG=""
+          for c in "$KERNEL_REPOS/arch/arm64/boot/Image" common/out/arch/arm64/boot/Image out/arch/arm64/boot/Image common/arch/arm64/boot/Image arch/arm64/boot/Image; do
+            [ -f "$c" ] && { IMG="$c"; break; }
+          done
+          if [ -z "$IMG" ]; then
+            echo "ℹ️ 找不到 Image，跳过符号对齐"
+            exit 0
+          fi
+          python3 "$GITHUB_WORKSPACE/tools/symalign.py" --stock "$BASE" --built "$IMG" --json "$RUNNER_TEMP/symalign-${DEV}.json" | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Make AnyKernel3
         run: |
           git clone "https://github.com/${UP_SRC_AK3}.git" --depth=1
