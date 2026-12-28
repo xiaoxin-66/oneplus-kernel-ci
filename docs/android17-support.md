@@ -60,3 +60,9 @@ python3 scripts/boot-check.py out.img
 ```
 
 `gen-boot.py` 的 17 模板与 16 模板同一格式：`stub_header_len=4096`，`vbmeta_size` 按原图（1600~2496，以 json 为准）。
+
+## Root 路径
+
+- 17 系统的 generic ramdisk 在 `init_boot.img`（8MB）里：`system/etc/ramdisk/build.prop` 写着 `ro.bootimage.build.version.release=17`、`ro.bootimage.build.version.sdk=37`；`boot.img` 的 ramdisk 依旧为 0。
+- 走 KernelSU / SukiSU 的 LKM 模式时修补对象是 `init_boot.img`；本仓库的 AnyKernel3 走 boot 内核路径（只换 `boot.img` 的 kernel 段），`ak3-inplace-boot.py` 的 hdr v4 + ramdisk 0 处理在 17 系统上照样适用。
+- `gen-boot.py` 的 `--os` 默认值已改成 `17.0.0`（要 16 模板可显式传 `--os 16.0.7.200`）。
