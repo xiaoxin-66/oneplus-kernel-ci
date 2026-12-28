@@ -618,7 +618,8 @@ jobs:
           fi
           FILE_BASE=$(echo "$FILE_CONF" | sed -E 's/_bak//g; /_aosp/{s/_aosp//g;s/$/(AOSP)/;}; s/_([a-zA-Z0-9])/\U\1/g; s/^oneplus/OnePlus/; s/^realme/RealME/; s/^oppo/OPPO/')
           mkdir -p ".repo/manifests_fallback"
-          XML_PATH=".repo/manifests_fallback/${FILE}.xml"
+          SEARCH_FILE="$FILE"
+          XML_PATH=".repo/manifests_fallback/${SEARCH_FILE}.xml"
           README_PATH=".repo/manifests_fallback/README.md"
           echo "处理 FILE=$FILE, CONF=$FILE_CONF, BASE=$FILE_BASE"
           echo "FILE_CONF=$FILE_CONF" >> $GITHUB_ENV
@@ -684,6 +685,7 @@ jobs:
             local OWNER=${ENTRY%%|*}
             local REPO_NAME=${ENTRY##*|}
             local BRANCHES BRANCH="" TMP="" XML_URL README_URL
+            XML_PATH=".repo/manifests_fallback/${SEARCH_FILE}.xml"
 
             echo "🌐 尝试拉取 ${OWNER}/${REPO_NAME} 分支列表..."
             BRANCHES=$(get_branches "$OWNER" "$REPO_NAME" || true)
@@ -697,9 +699,9 @@ jobs:
             if timeout 120 git clone --quiet --mirror "https://github.com/${OWNER}/${REPO_NAME}.git" "$TMP/repo.git" 2>/dev/null; then
               while IFS= read -r BRANCH; do
                 [[ -z "$BRANCH" ]] && continue
-                if git --git-dir="$TMP/repo.git" show "refs/heads/${BRANCH}:${FILE}.xml" > "$XML_PATH" 2>/dev/null && [[ -s "$XML_PATH" ]] && grep -q '<manifest' "$XML_PATH"; then
+                if git --git-dir="$TMP/repo.git" show "refs/heads/${BRANCH}:${SEARCH_FILE}.xml" > "$XML_PATH" 2>/dev/null && [[ -s "$XML_PATH" ]] && grep -q '<manifest' "$XML_PATH"; then
                   git --git-dir="$TMP/repo.git" show "refs/heads/${BRANCH}:README.md" > "$README_PATH" 2>/dev/null || true
-                  echo "✅ 在 ${OWNER}/${REPO_NAME} 找到 ${FILE}.xml (分支: ${BRANCH})"
+                  echo "✅ 在 ${OWNER}/${REPO_NAME} 找到 ${SEARCH_FILE}.xml (分支: ${BRANCH})"
                   FOUND_REPO="$OWNER"
                   FOUND_REPO_NAME="$REPO_NAME"
                   FOUND_BRANCH="$BRANCH"
@@ -715,10 +717,10 @@ jobs:
             # git 克隆失败时的兜底：按分支逐个 GET 下载（带重试，不再用 HEAD 探测）。
             while IFS= read -r BRANCH; do
               [[ -z "$BRANCH" ]] && continue
-              XML_URL="https://raw.githubusercontent.com/${OWNER}/${REPO_NAME}/${BRANCH}/${FILE}.xml"
+              XML_URL="https://raw.githubusercontent.com/${OWNER}/${REPO_NAME}/${BRANCH}/${SEARCH_FILE}.xml"
               README_URL="https://raw.githubusercontent.com/${OWNER}/${REPO_NAME}/${BRANCH}/README.md"
               if download_xml "$XML_URL" "$XML_PATH"; then
-                echo "✅ 在 ${OWNER}/${REPO_NAME} 找到 ${FILE}.xml (分支: ${BRANCH})"
+                echo "✅ 在 ${OWNER}/${REPO_NAME} 找到 ${SEARCH_FILE}.xml (分支: ${BRANCH})"
                 curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 45 -o "$README_PATH" "$README_URL" || true
                 FOUND_REPO="$OWNER"
                 FOUND_REPO_NAME="$REPO_NAME"
@@ -737,9 +739,115 @@ jobs:
             echo "❌ 无法在任何仓库中找到 ${FILE}.xml"
             exit 8
           fi
+
+          # 清单引用的 CLO 分支可能尚未公开（例如 OnePlus 16 的 6.0 分支），
+          # 这会让 repo sync 在 Initialize 步骤失败。先探测这些分支，若不可用则
+          # 用 AOSP kernel manifest 的公共项目替换它们（保留 OnePlusOSS 主清单）。
+          manifest_clo_refs_missing() {
+            local xml=$1
+            local probes
+            probes=$(python3 - "$xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          try:
+              root = ET.parse(sys.argv[1]).getroot()
+          except Exception:
+              sys.exit(1)
+          seen = set()
+          for project in root.iter('project'):
+              if project.get('remote') == 'clo-la' and project.get('upstream'):
+                  ref = project.get('upstream')
+                  if ref not in seen:
+                      seen.add(ref)
+                      print(project.get('name') + '\t' + ref)
+          PY
+          ) || return 1
+            while IFS=$'\t' read -r NAME REF; do
+              [ -z "$NAME" ] && continue
+              PROBE_OK=0
+              for PROBE_TRY in 1 2 3; do
+                if timeout 30 git ls-remote "https://git.codelinaro.org/clo/la/${NAME}.git" "$REF" 2>/dev/null | grep -q .; then
+                  PROBE_OK=1
+                  break
+                fi
+                sleep 2
+              done
+              if [ "$PROBE_OK" = "0" ]; then
+                echo "⚠️ 清单依赖的 CLO 分支不可用：${NAME} @ ${REF}" >&2
+                return 0
+              fi
+            done <<< "$probes"
+            return 1
+          }
+
+          if manifest_clo_refs_missing "$XML_PATH"; then
+            echo "::warning title=清单依赖未公开::${FILE} 的清单引用了尚未公开的 CLO 分支，将用 AOSP 公共项目替换"
+            MAIN_REPO="$FOUND_REPO"
+            MAIN_REPO_NAME="$FOUND_REPO_NAME"
+            MAIN_BRANCH="$FOUND_BRANCH"
+            MAIN_XML="$XML_PATH"
+            MAIN_SEARCH_FILE="$SEARCH_FILE"
+            MAIN_README_COPY=$(mktemp)
+            cp "$README_PATH" "$MAIN_README_COPY" 2>/dev/null || true
+            FOUND_REPO=""
+            FOUND_REPO_NAME=""
+            FOUND_BRANCH=""
+            SEARCH_FILE="${FILE}_aosp"
+            if ! check_repo "${REPOS["Dynamic"]}"; then
+              check_repo "${REPOS["Appendix"]}" || true
+            fi
+            if [[ -z "$FOUND_REPO" || ! -s "$XML_PATH" ]]; then
+              echo "❌ ${FILE} 的清单依赖尚未公开的 CLO 分支，且找不到 ${SEARCH_FILE}.xml 回退清单"
+              echo "| 清单检查 | ❌ ${FILE} 的 CLO 分支未公开，且没有 ${SEARCH_FILE}.xml 回退清单 |" >> "$GITHUB_STEP_SUMMARY"
+              exit 9
+            fi
+            AOSP_MANIFEST_FILE="${SEARCH_FILE}.xml"
+            AOSP_MANIFEST_REPO="$FOUND_REPO"
+            AOSP_MANIFEST_BRANCH="$FOUND_BRANCH"
+            AOSP_KERNEL_MANIFEST_BRANCH=$(python3 - "$XML_PATH" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          try:
+              root = ET.parse(sys.argv[1]).getroot()
+          except Exception:
+              sys.exit(1)
+          node = root.find('superproject')
+          if node is None:
+              sys.exit(1)
+          print(node.get('revision', ''))
+          PY
+          ) || true
+            if [[ -z "$AOSP_KERNEL_MANIFEST_BRANCH" ]]; then
+              echo "❌ 无法从 ${AOSP_MANIFEST_FILE} 解析 AOSP kernel manifest 分支"
+              echo "| 清单检查 | ❌ 无法从 ${AOSP_MANIFEST_FILE} 解析 superproject 版本 |" >> "$GITHUB_STEP_SUMMARY"
+              exit 10
+            fi
+            echo "✅ AOSP 参考清单：${AOSP_MANIFEST_FILE}（${AOSP_MANIFEST_REPO}@${AOSP_MANIFEST_BRANCH}），kernel manifest 分支：${AOSP_KERNEL_MANIFEST_BRANCH}"
+            echo "| 清单回退 | ⚠️ ${FILE} 的 CLO 项目未公开，将用 AOSP 公共项目替换（kernel manifest ${AOSP_KERNEL_MANIFEST_BRANCH}） |" >> "$GITHUB_STEP_SUMMARY"
+            FILE_BASE="${FILE_BASE}(AOSP-Fallback)"
+            echo "FILE_BASE=$FILE_BASE" >> "$GITHUB_ENV"
+            echo "MANIFEST_FALLBACK=1" >> "$GITHUB_ENV"
+            echo "AOSP_MANIFEST_FILE=$AOSP_MANIFEST_FILE" >> "$GITHUB_ENV"
+            echo "AOSP_MANIFEST_REPO=$AOSP_MANIFEST_REPO" >> "$GITHUB_ENV"
+            echo "AOSP_MANIFEST_BRANCH=$AOSP_MANIFEST_BRANCH" >> "$GITHUB_ENV"
+            echo "AOSP_KERNEL_MANIFEST_BRANCH=$AOSP_KERNEL_MANIFEST_BRANCH" >> "$GITHUB_ENV"
+            # 恢复主清单选择：OnePlusOSS 清单仍作为主清单，稍后用本地清单替换 CLO 项目。
+            FOUND_REPO="$MAIN_REPO"
+            FOUND_REPO_NAME="$MAIN_REPO_NAME"
+            FOUND_BRANCH="$MAIN_BRANCH"
+            XML_PATH="$MAIN_XML"
+            SEARCH_FILE="$MAIN_SEARCH_FILE"
+            cp "$MAIN_README_COPY" "$README_PATH" 2>/dev/null || true
+            rm -f "$MAIN_README_COPY"
+          fi
+          if [[ -z "$FOUND_REPO" || ! -s "$XML_PATH" ]]; then
+            echo "❌ 无法在任何仓库中找到 ${SEARCH_FILE}.xml"
+            exit 8
+          fi
           echo "MANIFEST_REPO=$FOUND_REPO" >> "$GITHUB_ENV"
           echo "MANIFEST_REPO_NAME=$FOUND_REPO_NAME" >> "$GITHUB_ENV"
           echo "MANIFEST_BRANCH=$FOUND_BRANCH" >> "$GITHUB_ENV"
+          echo "MANIFEST_FILE=${SEARCH_FILE}.xml" >> "$GITHUB_ENV"
 
           # 解析 revision 字符串
           REVISION=$(grep -oP '<project[^>]+revision="\K[^"]+' "$XML_PATH" | head -n1 || true)
@@ -962,13 +1070,31 @@ jobs:
           FILE: ${{ matrix.device }}
         run: |
           cd kernel_workspace
+          MANIFEST_FILE="${MANIFEST_FILE:-${FILE}.xml}"
           mkdir -p .repo/manifests
-          cp "$GITHUB_WORKSPACE/.repo/manifests_fallback/${FILE}.xml" ".repo/manifests/${FILE}.xml"
+          cp "$GITHUB_WORKSPACE/.repo/manifests_fallback/${MANIFEST_FILE}" ".repo/manifests/${MANIFEST_FILE}"
           BASE_URL="https://github.com/${MANIFEST_REPO}/${MANIFEST_REPO_NAME}.git"
 
-          echo "使用$MANIFEST_REPO/$MANIFEST_REPO_NAME($MANIFEST_BRANCH)初始化仓库..."
-          repo init -u "$BASE_URL" -b "$MANIFEST_BRANCH" -m "${FILE}.xml" --depth=1 --no-clone-bundle --no-tags
-          sed -i -e '/prebuilts\/asuite"/{/ks-kernel\.lnx\.5\.0\.r3-rel/d}' -e '/tools\/tradefederation\/prebuilts"/{/ks-kernel\.lnx\.5\.0\.r3-rel/d}' ".repo/manifests/${FILE}.xml"
+          echo "使用$MANIFEST_REPO/$MANIFEST_REPO_NAME($MANIFEST_BRANCH) 清单 ${MANIFEST_FILE} 初始化仓库..."
+          repo init -u "$BASE_URL" -b "$MANIFEST_BRANCH" -m "${MANIFEST_FILE}" --depth=1 --no-clone-bundle --no-tags
+          sed -i -e '/prebuilts\/asuite"/{/ks-kernel\.lnx\.5\.0\.r3-rel/d}' -e '/tools\/tradefederation\/prebuilts"/{/ks-kernel\.lnx\.5\.0\.r3-rel/d}' ".repo/manifests/${MANIFEST_FILE}"
+
+          if [ "${MANIFEST_FALLBACK:-0}" = "1" ]; then
+            echo "清单回退：下载 AOSP kernel manifest（${AOSP_KERNEL_MANIFEST_BRANCH}）并生成公共本地清单..."
+            KERNEL_MANIFEST_URL="https://android.googlesource.com/kernel/manifest/+/refs/heads/${AOSP_KERNEL_MANIFEST_BRANCH}/default.xml?format=TEXT"
+            if ! curl -fsSL "$KERNEL_MANIFEST_URL" -o /tmp/kernel_manifest.b64; then
+              echo "❌ 无法下载 AOSP kernel manifest：$KERNEL_MANIFEST_URL"
+              exit 10
+            fi
+            base64 -d /tmp/kernel_manifest.b64 > /tmp/kernel_manifest.xml
+            mkdir -p .repo/local_manifests
+            python3 "$GITHUB_WORKSPACE/scripts/make-public-manifest.py" \
+              --device-manifest "$GITHUB_WORKSPACE/.repo/manifests_fallback/${MANIFEST_FILE}" \
+              --kernel-manifest /tmp/kernel_manifest.xml \
+              --output .repo/local_manifests/oneplus_public.xml
+            echo "✅ 已生成 .repo/local_manifests/oneplus_public.xml"
+          fi
+
           repo sync -c -j$(( $(nproc) * 2 )) --no-clone-bundle --no-tags --force-sync
 
           KERNEL_REPOS=""

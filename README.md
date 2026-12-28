@@ -348,6 +348,8 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 
 **现状（2026-12）**：上游已经放出 Android 17 / 6.18 的 OnePlus 16 清单：`OnePlusOSS/kernel_manifest` 的 `oneplus/sm8975` 分支有 `oneplus_16.xml`，动态清单仓库的 `oneplus/sm8975` 分支有 `oneplus_16_aosp.xml`。本仓库已把 `oneplus_16` / `oneplus_16_aosp` 加入机型表；其余 Android 17 机型继续按版本无关逻辑处理。
 
+OnePlus 16 的 OnePlusOSS 清单目前还引用了尚未公开的 CLO 6.0 分支（`ks-kernel.lnx.6.0.r2-rel` 等），直接同步会在 `Initialize Repo and Sync` 失败。工作流会先探测清单里的 CLO 分支；不可用时保留 OnePlusOSS 主清单，从 AOSP kernel manifest（`common-android17-6.18-2026-06`）取出同名公共项目，生成 `.repo/local_manifests/oneplus_public.xml` 替换这些 CLO 项目，并在构建日志和摘要里标出「清单回退」（产物名带 `(AOSP-Fallback)`）。等 OnePlus 公开这些分支后会自动恢复使用 OnePlusOSS 清单。
+
 已做的版本无关化：
 
 | 机制 | 作用 |
@@ -832,4 +834,3 @@ GitHub 的 `workflow_dispatch` 本身**不支持多选控件**（`type: choice` 
 5. **回写**：`AnyKernel3/Image`、`out/Final-Image-Find/Image`、`common|out/arch/arm64/boot/Image` 一并覆盖；`LEGACY_COMPAT=1` 生成的 `Image.gz` 会按新 Image 重新压一遍。
 
 任何一步不满足（没 Image、没工具、打不了、校验没过）都只打 `::warning` 并**保持未打补丁的 Image 继续构建**——KPM 失败不会产出坏包，也不会把整条构建炸掉。
-

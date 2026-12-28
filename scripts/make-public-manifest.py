@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Generate a repo local manifest that replaces unavailable CLO projects.
+
+OnePlus device manifests can reference CLO branches that are not public yet
+(for example OnePlus 16's ks-kernel.lnx.6.0.r2-rel).  This script keeps the
+device manifest's own projects (the OnePlusOSS kernel repositories) and
+replaces only the unavailable CLO projects with the matching AOSP projects
+from the kernel manifest that the device's AOSP manifest points to.
+
+The result is written as a local manifest; place it in
+.repo/local_manifests/ and run `repo sync`.
+"""
+
+import argparse
+import sys
+import xml.etree.ElementTree as ET
+
+
+def norm_path(path):
+    path = (path or "").strip()
+    while path.startswith("./"):
+        path = path[2:]
+    return path
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--device-manifest", required=True)
+    parser.add_argument("--kernel-manifest", required=True)
+    parser.add_argument("--output", required=True)
+    parser.add_argument("--aosp-fetch", default="https://android.googlesource.com")
+    parser.add_argument("--aosp-remote", default="aosp")
+    args = parser.parse_args()
+
+    device = ET.parse(args.device_manifest).getroot()
+    kernel = ET.parse(args.kernel_manifest).getroot()
+
+    kernel_by_path = {}
+    for project in kernel.findall("project"):
+        kernel_by_path[norm_path(project.get("path"))] = project
+
+    default_node = kernel.find("default")
+    default_revision = (
+        default_node.get("revision") if default_node is not None else None
+    ) or "main-kernel-2026"
+
+    out = ET.Element("manifest")
+    ET.SubElement(
+        out,
+        "remote",
+        {"fetch": args.aosp_fetch, "name": args.aosp_remote},
+    )
+
+    replaced = 0
+    missing = []
+    for project in device.findall("project"):
+        if project.get("remote") != "clo-la":
+            continue
+
+        path = norm_path(project.get("path"))
+        relative = path
+        if relative.startswith("kernel_platform/"):
+            relative = relative[len("kernel_platform/") :]
+        if relative == "external/qcom-dtc":
+            relative = "external/dtc"
+
+        source = kernel_by_path.get(relative)
+        if source is None:
+            missing.append((path, project.get("name")))
+            continue
+
+        ET.SubElement(
+            out,
+            "remove-project",
+            {"name": project.get("name")},
+        )
+        new_project = ET.SubElement(
+            out,
+            "project",
+            {
+                "remote": args.aosp_remote,
+                "name": source.get("name"),
+                "path": project.get("path"),
+                "revision": source.get("revision") or default_revision,
+            },
+        )
+        for attr in ("groups", "clone-depth"):
+            if source.get(attr):
+                new_project.set(attr, source.get(attr))
+        for linkfile in project.findall("linkfile"):
+            ET.SubElement(new_project, "linkfile", dict(linkfile.attrib))
+        replaced += 1
+
+    if missing:
+        print("Unmapped CLO projects:", file=sys.stderr)
+        for path, name in missing:
+            print(f"  {path} ({name})", file=sys.stderr)
+        return 2
+
+    ET.indent(out, space="  ")
+    with open(args.output, "w", encoding="utf-8") as handle:
+        handle.write('<?xml version="1.0" encoding="UTF-8"?>\n')
+        handle.write(ET.tostring(out, encoding="unicode"))
+        handle.write("\n")
+
+    print(f"Replaced {replaced} CLO projects with AOSP projects -> {args.output}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
