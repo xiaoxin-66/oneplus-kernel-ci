@@ -74,3 +74,9 @@ python3 scripts/boot-check.py out.img
 - 原厂 config **没有** `CONFIG_KSU` / `CONFIG_KSU_SUSFS` / `CONFIG_KPM` / `CONFIG_TCP_CONG_BBR3` —— 这些是我们的增量；android17 上游也暂时没有 `gki-android17-6.18` 的 SUSFS 分支。
 - 29 个都有 `CONFIG_MODVERSIONS=y`、`CONFIG_IKCONFIG=y`、`CONFIG_SECURITY_SELINUX=y`；`CONFIG_DEBUG_INFO_BTF=y` 26 个；`CONFIG_LTO_NONE=y` 23 个、`CONFIG_LTO_CLANG` 6 个。
 - 结论：17 系统原厂并不带 SUSFS/KSU，所以跳过 SUSFS 补丁时必须同时把 `CONFIG_KSU_SUSFS` 关掉（否则会报 `linux/susfs.h: file not found`）。
+
+## 原厂导出符号基准（stock-exports）
+
+已用 vmlinux-to-elf 从 32 个机型的 17 系统 boot 内核里恢复出 `__ksymtab_*` 导出符号，写入 `stock-exports/<机型>.txt`（共 32 份，7,246~15,713 条/机型，`oneplus_ace5_b.txt` 从 16 系统 8,209 条更新为 17 系统 8,377 条）。
+
+CI 新增 **Symbol Align Check** 步骤（`continue-on-error: true`）：构建后拿 `stock-exports/${DEV}.txt` 与产物 Image 做 `tools/symalign.py` 比对，写 `$RUNNER_TEMP/symalign-${DEV}.json`，缺失只告警不炸构建。`tools/verify.sh` 由 PASS=148/FAIL=132 变为 **PASS=150/FAIL=130**。
