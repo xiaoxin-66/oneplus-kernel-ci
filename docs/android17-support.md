@@ -66,3 +66,11 @@ python3 scripts/boot-check.py out.img
 - 17 系统的 generic ramdisk 在 `init_boot.img`（8MB）里：`system/etc/ramdisk/build.prop` 写着 `ro.bootimage.build.version.release=17`、`ro.bootimage.build.version.sdk=37`；`boot.img` 的 ramdisk 依旧为 0。
 - 走 KernelSU / SukiSU 的 LKM 模式时修补对象是 `init_boot.img`；本仓库的 AnyKernel3 走 boot 内核路径（只换 `boot.img` 的 kernel 段），`ak3-inplace-boot.py` 的 hdr v4 + ramdisk 0 处理在 17 系统上照样适用。
 - `gen-boot.py` 的 `--os` 默认值已改成 `17.0.0`（要 16 模板可显式传 `--os 16.0.7.200`）。
+
+## 原厂 17 系统内核配置基线（IKCONFIG）
+
+从 17 系统 `boot.img` 的内核里解 `IKCFG_ST ... IKCFG_ED`（gzip）：32 个机型里有 29 个带嵌入配置（3 个 lz4 内核没带：`oneplus_ace_v` / `oneplus_ace_2v_b` / `oneplus_ace_race_v`）。
+
+- 原厂 config **没有** `CONFIG_KSU` / `CONFIG_KSU_SUSFS` / `CONFIG_KPM` / `CONFIG_TCP_CONG_BBR3` —— 这些是我们的增量；android17 上游也暂时没有 `gki-android17-6.18` 的 SUSFS 分支。
+- 29 个都有 `CONFIG_MODVERSIONS=y`、`CONFIG_IKCONFIG=y`、`CONFIG_SECURITY_SELINUX=y`；`CONFIG_DEBUG_INFO_BTF=y` 26 个；`CONFIG_LTO_NONE=y` 23 个、`CONFIG_LTO_CLANG` 6 个。
+- 结论：17 系统原厂并不带 SUSFS/KSU，所以跳过 SUSFS 补丁时必须同时把 `CONFIG_KSU_SUSFS` 关掉（否则会报 `linux/susfs.h: file not found`）。
