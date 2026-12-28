@@ -130,6 +130,15 @@ AnyKernel3_<管理器>_<管理器版本号>_<机型显示名>_Android<大版本>
 
 Magisk 检测、SUSFS 模块安装、音量键选择等交互逻辑保持原样，没有改动。
 
+### AK3 内置开机画面
+
+仓库机型与开机画面套件的交集共 13 个（完整对照见 [docs/ak3-splash.md](docs/ak3-splash.md)）。这些机型的 AK3 包根目录会多一个 `splash.img`：
+
+- 构建时从本仓库 Release `splash-girl-v1` 下载对应素材，SHA-256 校验后放入包内。
+- 刷入内核时，安装脚本会同步写入 `splash_a` / `splash_b`（没有 A/B 槽时写 `splash`），不会动 `splash_odm`。
+- 写入前会尝试把原分区备份到 `/sdcard/<分区>_backup_<时间>.img`；`/sdcard` 不可写时跳过并在刷入界面提示。
+- 其余 44 个仓库机型没有对应开机画面，包内不会带 `splash.img`，脚本自动跳过。
+
 ### 随包模块（一次刷入全搞定）
 
 刷机包里现在自带 `modules/` 目录，**单独模块不用再去单独下载安装**：

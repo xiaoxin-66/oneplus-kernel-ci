@@ -2739,6 +2739,29 @@ jobs:
             ls -lh ./AnyKernel3/Image 2>/dev/null || true
           fi
 
+      - name: AK3 Splash Image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          DEV="${{ matrix.device }}"
+          . "$GITHUB_WORKSPACE/scripts/ak3-splash-map.sh"
+          if ! INFO="$(ak3_splash_info "$DEV")"; then
+            echo "ℹ️ $DEV 没有对应的开机画面，跳过"
+            exit 0
+          fi
+          ASSET="${INFO%% *}"
+          EXPECTED="${INFO##* }"
+          echo "⬇️ 下载开机画面素材：$ASSET"
+          gh release download "$AK3_SPLASH_RELEASE_TAG" \
+            -R "$GITHUB_REPOSITORY" \
+            -p "$ASSET" \
+            -O ./AnyKernel3/splash.img \
+            --clobber
+          echo "$EXPECTED  ./AnyKernel3/splash.img" | sha256sum -c -
+          ls -lh ./AnyKernel3/splash.img
+          echo "开机画面：$ASSET" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Rebrand Flash Text
         run: |
           F=./AnyKernel3/anykernel.sh
@@ -2786,6 +2809,15 @@ jobs:
           done
 
           AK3_EXTRA_SH="${GITHUB_WORKSPACE:-$(pwd)}/scripts/ak3-extra-modules.sh"
+          # ---- 追加：刷内核时同步刷入开机画面，片段在 scripts/ak3-splash.sh ----
+          AK3_SPLASH_SH="${GITHUB_WORKSPACE:-$(pwd)}/scripts/ak3-splash.sh"
+          if [ -f "$AK3_SPLASH_SH" ] && ! grep -q 'HuiMiao-ak3-splash' "$F"; then
+            cat "$AK3_SPLASH_SH" >> "$F"
+            printf '\n' >> "$F"
+            echo "✅ 已追加开机画面刷入逻辑"
+          elif [ ! -f "$AK3_SPLASH_SH" ]; then
+            echo "::warning title=开机画面::未找到 scripts/ak3-splash.sh，本次不追加开机画面刷入逻辑"
+          fi
           if [ -f "$AK3_EXTRA_SH" ] && ! grep -q 'HuiMiao-extra-modules' "$F"; then
             cat "$AK3_EXTRA_SH" >> "$F"
             printf '\n' >> "$F"
