@@ -780,7 +780,55 @@ jobs:
             return 1
           }
 
-          if manifest_clo_refs_missing "$XML_PATH"; then
+          get_superproject_revision() {
+            local xml=$1
+            python3 - "$xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          try:
+              root = ET.parse(sys.argv[1]).getroot()
+          except Exception:
+              sys.exit(1)
+          node = root.find('superproject')
+          if node is None:
+              sys.exit(1)
+          print(node.get('revision', ''))
+          PY
+          }
+
+          PUBLIC_FALLBACK_READY=0
+          if [[ "$FILE" == *_aosp ]] && grep -q '<superproject' "$XML_PATH"; then
+            AOSP_MANIFEST_FILE="${SEARCH_FILE}.xml"
+            AOSP_MANIFEST_REPO="$FOUND_REPO"
+            AOSP_MANIFEST_BRANCH="$FOUND_BRANCH"
+            AOSP_KERNEL_MANIFEST_BRANCH=$(get_superproject_revision "$XML_PATH") || true
+            if [[ -z "$AOSP_KERNEL_MANIFEST_BRANCH" ]]; then
+              echo "❌ 无法从 ${AOSP_MANIFEST_FILE} 解析 AOSP kernel manifest 分支"
+              echo "| 清单检查 | ❌ 无法从 ${AOSP_MANIFEST_FILE} 解析 superproject 版本 |" >> "$GITHUB_STEP_SUMMARY"
+              exit 10
+            fi
+            BASE_FILE="${FILE%_aosp}"
+            echo "⚠️ ${FILE} 的上游 AOSP 清单只有 $(grep -c '<project' "$XML_PATH") 个项目，改用 OnePlusOSS 的 ${BASE_FILE}.xml 作为主清单"
+            SEARCH_FILE="$BASE_FILE"
+            FOUND_REPO=""
+            FOUND_REPO_NAME=""
+            FOUND_BRANCH=""
+            if ! check_repo "${REPOS["OnePlusOSS"]}"; then
+              echo "❌ 找不到 ${BASE_FILE}.xml，无法为 ${FILE} 生成完整公共清单"
+              echo "| 清单回退 | ❌ ${FILE} 的上游 AOSP 清单不完整，且找不到 ${BASE_FILE}.xml |" >> "$GITHUB_STEP_SUMMARY"
+              exit 9
+            fi
+            echo "✅ 已改用 OnePlusOSS 的 ${SEARCH_FILE}.xml 作为主清单，稍后用 AOSP 公共项目替换 CLO 项目"
+            echo "| 清单回退 | ⚠️ ${FILE} 的上游 AOSP 清单不完整，已改用 ${SEARCH_FILE}.xml + AOSP 公共项目 |" >> "$GITHUB_STEP_SUMMARY"
+            echo "MANIFEST_FALLBACK=1" >> "$GITHUB_ENV"
+            echo "AOSP_MANIFEST_FILE=$AOSP_MANIFEST_FILE" >> "$GITHUB_ENV"
+            echo "AOSP_MANIFEST_REPO=$AOSP_MANIFEST_REPO" >> "$GITHUB_ENV"
+            echo "AOSP_MANIFEST_BRANCH=$AOSP_MANIFEST_BRANCH" >> "$GITHUB_ENV"
+            echo "AOSP_KERNEL_MANIFEST_BRANCH=$AOSP_KERNEL_MANIFEST_BRANCH" >> "$GITHUB_ENV"
+            PUBLIC_FALLBACK_READY=1
+          fi
+
+          if [ "$PUBLIC_FALLBACK_READY" = "0" ] && manifest_clo_refs_missing "$XML_PATH"; then
             echo "::warning title=清单依赖未公开::${FILE} 的清单引用了尚未公开的 CLO 分支，将用 AOSP 公共项目替换"
             MAIN_REPO="$FOUND_REPO"
             MAIN_REPO_NAME="$FOUND_REPO_NAME"
@@ -804,19 +852,7 @@ jobs:
             AOSP_MANIFEST_FILE="${SEARCH_FILE}.xml"
             AOSP_MANIFEST_REPO="$FOUND_REPO"
             AOSP_MANIFEST_BRANCH="$FOUND_BRANCH"
-            AOSP_KERNEL_MANIFEST_BRANCH=$(python3 - "$XML_PATH" <<'PY'
-          import sys
-          import xml.etree.ElementTree as ET
-          try:
-              root = ET.parse(sys.argv[1]).getroot()
-          except Exception:
-              sys.exit(1)
-          node = root.find('superproject')
-          if node is None:
-              sys.exit(1)
-          print(node.get('revision', ''))
-          PY
-          ) || true
+            AOSP_KERNEL_MANIFEST_BRANCH=$(get_superproject_revision "$XML_PATH") || true
             if [[ -z "$AOSP_KERNEL_MANIFEST_BRANCH" ]]; then
               echo "❌ 无法从 ${AOSP_MANIFEST_FILE} 解析 AOSP kernel manifest 分支"
               echo "| 清单检查 | ❌ 无法从 ${AOSP_MANIFEST_FILE} 解析 superproject 版本 |" >> "$GITHUB_STEP_SUMMARY"
