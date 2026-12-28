@@ -1,0 +1,9 @@
+{
+ "device": "oneplus_ace_race_v",
+ "os_version": "17.0.0",
+ "partition_size": 67108864,
+ "kernel_off": 4096,
+ "stub_header_len": 4096,
+ "vbmeta_size": 1600,
+ "source_boot_md5": "0978321a7414728084453d6462995969"
+}

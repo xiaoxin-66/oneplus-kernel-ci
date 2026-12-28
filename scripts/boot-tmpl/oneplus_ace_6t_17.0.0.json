@@ -1,0 +1,9 @@
+{
+ "device": "oneplus_ace_6t",
+ "os_version": "17.0.0",
+ "partition_size": 100663296,
+ "kernel_off": 4096,
+ "stub_header_len": 4096,
+ "vbmeta_size": 2368,
+ "source_boot_md5": "cc74997796e2374aa36e9afc31c6d7a8"
+}

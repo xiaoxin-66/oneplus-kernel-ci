@@ -1,0 +1,9 @@
+{
+ "device": "oneplus_turbo_6v",
+ "os_version": "17.0.0",
+ "partition_size": 100663296,
+ "kernel_off": 4096,
+ "stub_header_len": 4096,
+ "vbmeta_size": 2496,
+ "source_boot_md5": "7b0496c1e8b4ab7f57d002ba71b0176a"
+}

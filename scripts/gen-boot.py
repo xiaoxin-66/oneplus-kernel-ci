@@ -33,10 +33,10 @@ def load_template(dev, osver):
     stub = os.path.join(TMPL_DIR, base + ".stub")
     meta = os.path.join(TMPL_DIR, base + ".json")
     if not (os.path.exists(stub) and os.path.exists(meta)):
-        cands = [f for f in os.listdir(TMPL_DIR) if f.endswith(".stub") and dev in f]
+        cands = sorted(f for f in os.listdir(TMPL_DIR) if f.endswith(".stub") and dev in f)
         if not cands:
             raise SystemExit(f"没有 {dev} 的 boot 模板（{TMPL_DIR}）")
-        base = cands[0][:-5]
+        base = cands[-1][:-5]
         stub = os.path.join(TMPL_DIR, base + ".stub")
         meta = os.path.join(TMPL_DIR, base + ".json")
         print(f"   模板回退到 {base}")
@@ -48,7 +48,7 @@ def main():
     ap.add_argument("image")
     ap.add_argument("out")
     ap.add_argument("--dev", default="oneplus_ace5_b")
-    ap.add_argument("--os", dest="osver", default="16.0.7.200")
+    ap.add_argument("--os", dest="osver", default="17.0.0")
     a = ap.parse_args()
 
     stub, meta = load_template(a.dev, a.osver)

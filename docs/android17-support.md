@@ -1,0 +1,62 @@
+# Android 17 系统支持（33 机型）
+
+> 2026-12-29 生成。数据来自用户提供的 19 个 17 系统分区包（各机型 `boot.img` / `dtbo.img` / `init_boot.img`）。
+
+## 结论
+
+- Android 17 系统（`ro.bootimage.build.version.release=17`，SDK 37）的这 33 个仓库机型，内核都还是原来的 KMI 代（android12-5.10 ~ android17-6.18），没有新的 KMI；原来的 `KERNEL_MM` 数值判断直接适用。
+- 17 系统的 `boot.img` 始终是 **header v4 / page 4096 / ramdisk 0**（generic ramdisk 在 `init_boot`），并且**内嵌 AVB0 + AVBf footer**——和 16 系统一致；现有 `ak3-inplace-boot.py`（hdr v4 且 ramdisk 0 时保持 ramdisk 为空）和 `gen-boot.py` 模板方式可以直接用。
+- `device-platforms.tsv` 的「Android 大版本」已从 16 → 17；`FILE.md` 的这 33 个机型移到 `# Android17`。
+- 没有发现需要改构建/刷入代码的地方；17 系统的内核串、KMI 与 `androidXX-<KERNEL_VERSION>` 推导规则一致。
+
+| 仓库机型 | 17 系统内核串 | KMI | boot 内核 | init_boot os_version |
+| --- | --- | --- | --- | --- |
+| `oneplus_10_pro_b` | `5.10.236-android12-9-o-g3317261f9fa1` | android12-5.10 | 45 MB | — |
+| `oneplus_11_b` | `5.15.197-android13-8-o-01222-g5db9a745ae6b` | android13-5.15 | 51 MB | 17.0.0 |
+| `oneplus_12_b` | `6.1.157-android14-11-o-g9cea0a157758` | android14-6.1 | 34 MB | 17.0.0 |
+| `oneplus_13_b` | `6.6.118-android15-8-ge10635625ae9-abogki577807702-4k` | android15-6.6 | 35 MB | 17.0.0 |
+| `oneplus_13t_b` | `6.6.118-android15-8-ge10635625ae9-abogki577807702-4k` | android15-6.6 | 35 MB | 17.0.0 |
+| `oneplus_15` | `6.12.69-android16-6-g5fd39602326e-ab16372235-4k` | android16-6.12 | 40 MB | 17.0.0 |
+| `oneplus_15t` | `6.12.69-android16-6-gb1d12d482d76-ab16966461-4k` | android16-6.12 | 40 MB | 17.0.0 |
+| `oneplus_16` | `6.18.21-android17-5-g5489049a8442-ab16881216-4k` | android17-6.18 | 41 MB | 17.0.0 |
+| `oneplus_ace_v` | `5.10.236-android12-9-o-g72f67a3adb5a` | android12-5.10 | 19 MB | — |
+| `oneplus_ace_race_v` | `5.10.226-android12-9-o-g18972ebc96a3` | android12-5.10 | 19 MB | — |
+| `oneplus_ace_pro_v` | `5.10.236-android12-9-o-g273ff3162568` | android12-5.10 | 45 MB | — |
+| `oneplus_ace2_b` | `5.10.246-android12-9-o-g374dd24caf16` | android12-5.10 | 45 MB | — |
+| `oneplus_ace2_pro_b` | `5.15.197-android13-8-o-01215-gebb3f44fc108` | android13-5.15 | 50 MB | 13.0.0 |
+| `oneplus_ace_2v_b` | `5.10.246-android12-9-o-g288c2c3287ed` | android12-5.10 | 19 MB | — |
+| `oneplus_ace3_b` | `5.15.197-android13-8-o-01222-g5db9a745ae6b` | android13-5.15 | 51 MB | 17.0.0 |
+| `oneplus_ace3_pro_b` | `6.1.157-android14-11-o-gfa18a61ca1b1` | android14-6.1 | 34 MB | 17.0.0 |
+| `oneplus_ace_3v_b` | `6.1.157-android14-11-o-gfa18a61ca1b1` | android14-6.1 | 34 MB | 17.0.0 |
+| `oneplus_ace5_b` | `6.1.157-android14-11-o-gdc612721d560` | android14-6.1 | 34 MB | 17.0.0 |
+| `oneplus_ace5_pro_b` | `6.6.118-android15-8-g9bc34d5b0c79-abogki537459655-4k` | android15-6.6 | 35 MB | 17.0.0 |
+| `oneplus_ace5_race_b` | `6.1.172-android14-11-o-gf87ad508a2ff` | android14-6.1 | 16 MB | 14.0.0 |
+| `oneplus_ace5_ultra_b` | `6.6.118-android15-8-gb1422e39c313-abogki552867473-4k` | android15-6.6 | 16 MB | 15.0.0 |
+| `oneplus_ace_6` | `6.6.118-android15-8-ge10635625ae9-abogki577807702-4k` | android15-6.6 | 35 MB | 17.0.0 |
+| `oneplus_ace_6t` | `6.12.69-android16-6-gb1d12d482d76-ab16966461-4k` | android16-6.12 | 40 MB | 17.0.0 |
+| `oneplus_ace6_ultra` | `6.12.69-android16-6-gb1d12d482d76-ab16966461-4k` | android16-6.12 | 19 MB | 16.0.0 |
+| `oneplus_pad_mt6983_b` | `6.1.172-android14-11-o-gf87ad508a2ff` | android14-6.1 | 16 MB | 14.0.0 |
+| `oneplus_pad2_b` | `6.6.118-android15-8-gb1422e39c313-abogki552867473-4k` | android15-6.6 | 16 MB | 15.0.0 |
+| `oneplus_pad_2_pro_b` | `6.6.89-android15-8-g5a0ffb447c1d-ab13771415-4k` | android15-6.6 | 34 MB | 15.0.0 |
+| `oneplus_pad_3_pro` | `6.12.69-android16-6-gb1d12d482d76-ab16966461-4k` | android16-6.12 | 40 MB | 17.0.0 |
+| `oneplus_pad_pro_b` | `6.1.157-android14-11-o-g0b12acfd4d40` | android14-6.1 | 34 MB | 17.0.0 |
+| `oneplus_turbo_6` | `6.6.118-android15-8-g9bc34d5b0c79-abogki537459655-4k` | android15-6.6 | 35 MB | 17.0.0 |
+| `oneplus_turbo_6v` | `6.1.157-android14-11-o-g5f64f501685f` | android14-6.1 | 34 MB | 17.0.0 |
+| `oneplus_turbo_6x_b` | `6.1.157-android14-11-o-g9f3e0d04f8d6` | android14-6.1 | 16 MB | 14.0.0 |
+
+## 看到的差异（vs 16 系统）
+
+- 内核小版本变化（例如 Ace 5：`6.1.141-android14-11` → `6.1.157-android14-11`；Ace 3：`5.15.197-android13-8` 不变）。
+- `init_boot.img` 的 `os_version` 已置为 17.0.0（`boot.img` 的 os_version 多数是 0/旧值，这是正常的：boot 的 os_version 字段不代表系统版本）。
+- boot 结构、分区大小、AVB 布局均未变：所有 boot 的 AVB0 紧跟 kernel（4096 对齐），末尾 64B 是 AVBf footer，`vbmeta_size` 按机型 1600~2496B（见各 json）。
+
+## 17 系统 boot 模板
+
+已从这 32 张 17 系统 `boot.img` 生成 `scripts/boot-tmpl/<机型>_17.0.0.stub/.json`（header 4096B + 内嵌 vbmeta，`kernel_off=4096`、`vbmeta_size` 按原图）。用法：
+
+```sh
+python3 scripts/gen-boot.py Image out.img --dev oneplus_12_b --os 17.0.0
+python3 scripts/boot-check.py out.img
+```
+
+`gen-boot.py` 的 17 模板与 16 模板同一格式：`stub_header_len=4096`，`vbmeta_size` 按原图（1600~2496，以 json 为准）。
