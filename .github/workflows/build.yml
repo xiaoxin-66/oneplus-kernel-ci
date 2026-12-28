@@ -1133,6 +1133,15 @@ jobs:
 
           repo sync -c -j$(( $(nproc) * 2 )) --no-clone-bundle --no-tags --force-sync
 
+          # OnePlus 16 的 soc-repo 缺少 arch/arm64/boot/dts/vendor 符号链接
+          # （OnePlus 15 的 soc-repo 有），补上后 Kleaf 才能解析
+          # //soc-repo/arch/arm64/boot/dts/vendor:qcom/platform_map.bzl。
+          if [ -d kernel_platform/qcom/opensource/devicetree ] && [ ! -e kernel_platform/soc-repo/arch/arm64/boot/dts/vendor ]; then
+            mkdir -p kernel_platform/soc-repo/arch/arm64/boot/dts
+            ln -s ../../../../../qcom/opensource/devicetree kernel_platform/soc-repo/arch/arm64/boot/dts/vendor
+            echo "✅ 已补上 soc-repo/arch/arm64/boot/dts/vendor -> qcom/opensource/devicetree"
+          fi
+
           KERNEL_REPOS=""
           KERNEL_REPOS_PATH=$(find . -type f -name "build.config.msm.common" | head -n 1)
           if [[ -n "$KERNEL_REPOS_PATH" ]]; then
