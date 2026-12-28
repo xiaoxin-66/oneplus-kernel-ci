@@ -30,6 +30,11 @@ def main():
     parser.add_argument("--output", required=True)
     parser.add_argument("--aosp-fetch", default="https://android.googlesource.com")
     parser.add_argument("--aosp-remote", default="aosp")
+    parser.add_argument(
+        "--qcom-dtc-revision",
+        default="kernel.build.lnx.3.0.r2-rel",
+        help="public Qualcomm dtc branch used when the device manifest's 4.0 SHA is not public",
+    )
     args = parser.parse_args()
 
     device = ET.parse(args.device_manifest).getroot()
@@ -61,8 +66,32 @@ def main():
         relative = path
         if relative.startswith("kernel_platform/"):
             relative = relative[len("kernel_platform/") :]
+
         if relative == "external/qcom-dtc":
-            relative = "external/dtc"
+            # The OnePlus 16 manifest pins a qcom-dtc SHA from the 4.0 branch,
+            # which is not public yet.  The public 3.0 branch already has the
+            # files expected by soc-repo/BUILD.dtc (version_non_gen.h,
+            # fdtoverlaymerge.c, ...), so keep using the Qualcomm fork instead
+            # of the incompatible AOSP platform/external/dtc tree.
+            ET.SubElement(
+                out,
+                "remove-project",
+                {"name": project.get("name")},
+            )
+            new_project = ET.SubElement(
+                out,
+                "project",
+                {
+                    "remote": "clo-la",
+                    "name": project.get("name"),
+                    "path": project.get("path"),
+                    "revision": args.qcom_dtc_revision,
+                },
+            )
+            for linkfile in project.findall("linkfile"):
+                ET.SubElement(new_project, "linkfile", dict(linkfile.attrib))
+            replaced += 1
+            continue
 
         source = kernel_by_path.get(relative)
         if source is None:

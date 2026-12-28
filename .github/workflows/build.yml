@@ -1142,11 +1142,12 @@ jobs:
             echo "✅ 已补上 soc-repo/arch/arm64/boot/dts/vendor -> qcom/opensource/devicetree"
           fi
 
-          # AOSP dtc 自带 BUILD.bazel，而 Kleaf 的 dtc local_repository 会把
-          # soc-repo/BUILD.dtc 链接成 BUILD.bazel；保留 AOSP 的 BUILD.bazel 会冲突。
+          # 如果 dtc 源树自带 BUILD.bazel（例如以后换回 AOSP dtc），Kleaf 的
+          # dtc local_repository 会把 soc-repo/BUILD.dtc 链接成 BUILD.bazel，
+          # 保留源树的 BUILD.bazel 会冲突，所以这里清掉它。
           if [ -f kernel_platform/external/qcom-dtc/BUILD.bazel ]; then
             rm -f kernel_platform/external/qcom-dtc/BUILD.bazel
-            echo "✅ 已移除 AOSP dtc 自带的 BUILD.bazel，改用 soc-repo/BUILD.dtc"
+            echo "✅ 已移除 dtc 源树自带的 BUILD.bazel，改用 soc-repo/BUILD.dtc"
           fi
 
           KERNEL_REPOS=""

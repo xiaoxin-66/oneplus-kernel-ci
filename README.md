@@ -348,7 +348,7 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 
 **现状（2026-12）**：上游已经放出 Android 17 / 6.18 的 OnePlus 16 清单：`OnePlusOSS/kernel_manifest` 的 `oneplus/sm8975` 分支有 `oneplus_16.xml`，动态清单仓库的 `oneplus/sm8975` 分支有 `oneplus_16_aosp.xml`。本仓库已把 `oneplus_16` / `oneplus_16_aosp` 加入机型表；其余 Android 17 机型继续按版本无关逻辑处理。
 
-OnePlus 16 的 OnePlusOSS 清单目前还引用了尚未公开的 CLO 6.0 分支（`ks-kernel.lnx.6.0.r2-rel` 等），直接同步会在 `Initialize Repo and Sync` 失败。工作流会先探测清单里的 CLO 分支；不可用时保留 OnePlusOSS 主清单，从 AOSP kernel manifest（`common-android17-6.18-2026-06`）取出同名公共项目，生成 `.repo/local_manifests/oneplus_public.xml` 替换这些 CLO 项目，并在构建日志和摘要里标出「清单回退」（产物名带 `(AOSP-Fallback)`）。等 OnePlus 公开这些分支后会自动恢复使用 OnePlusOSS 清单。
+OnePlus 16 的 OnePlusOSS 清单目前还引用了尚未公开的 CLO 6.0 分支（`ks-kernel.lnx.6.0.r2-rel` 等），直接同步会在 `Initialize Repo and Sync` 失败。工作流会先探测清单里的 CLO 分支；不可用时保留 OnePlusOSS 主清单，从 AOSP kernel manifest（`common-android17-6.18-2026-06`）取出同名公共项目，生成 `.repo/local_manifests/oneplus_public.xml` 替换这些 CLO 项目，并在构建日志和摘要里标出「清单回退」（产物名带 `(AOSP-Fallback)`）。`external/qcom-dtc` 例外：它改用公开的 CLO `kernel.build.lnx.3.0.r2-rel` 分支（4.0 分支尚未公开），因为 AOSP dtc 缺少 `soc-repo/BUILD.dtc` 需要的 `version_non_gen.h` 和 `fdtoverlaymerge.c`。等 OnePlus 公开这些分支后会自动恢复使用 OnePlusOSS 清单。
 
 另外，OnePlus 16 的 `soc-repo` 目前缺少 `arch/arm64/boot/dts/vendor` 符号链接（OnePlus 15 的 `soc-repo` 有），Kleaf 会报 `//soc-repo/arch/arm64/boot/dts/vendor:qcom/platform_map.bzl` 无效。工作流在同步后检测到 `kernel_platform/qcom/opensource/devicetree` 存在且该链接缺失时会自动补上。
 
