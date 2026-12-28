@@ -12,7 +12,7 @@ No local toolchain needed. Pick a device on the GitHub Actions page, press Run, 
 
 1. Open the repo's **Actions** tab and select **Kernel Build Action** on the left.
 2. Click **Run workflow** (branch `main`).
-3. Pick your device in the `配置文件` dropdown (57 options); leave everything else at its default.
+3. Pick your device in the `配置文件` dropdown (59 options); leave everything else at its default.
 4. Run it. A full build takes roughly 40–90 minutes (less with fast build enabled).
 5. When it finishes, download the AK3 zip from **Artifacts** at the bottom of the run page. A ZRAM module zip appears as well if ZRAM is enabled.
 
@@ -24,7 +24,7 @@ No local toolchain needed. Pick a device on the GitHub Actions page, press Run, 
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
-| `FILE` | choice | `oneplus_15` | Device config. 57 options covering Nord / Ace / numbered flagships / Pad |
+| `FILE` | choice | `oneplus_15` | Device config. 59 options covering Nord / Ace / numbered flagships / Pad |
 | `SUFFIX` | string | empty | Custom kernel suffix. Empty = random spoofed-official suffix, `-1` = no suffix |
 | `RESUBLEVEL` | string | empty | Kernel SUBLEVEL spoofing |
 | `BUILD_TIME` | string | `Wed Jul 15 11:18:49 UTC 2026` | Custom build time. `F` = current UTC, `-1` = disabled |
@@ -87,7 +87,7 @@ Text shown in the flash UI (rebranded, interaction logic unchanged):
 - Closing banner: `√ 刷 入 完 成`, `制作人 HuiMiao / 灰渺`, first-boot warning, and a reminder to flash stock boot if the device bootloops
 - The banner is spliced in right after the `properties` block, so it also appears on the plain osm0sis template (no dependency on any upstream line of copy)
 
-**Built-in boot splash** — 13 repo devices have a matching splash kit (full comparison in [docs/ak3-splash.md](docs/ak3-splash.md)). For those devices the AK3 zip carries a `splash.img` at its root:
+**Built-in boot splash** — 14 splash kits cover 15 repo device options (full comparison in [docs/ak3-splash.md](docs/ak3-splash.md)). For those devices the AK3 zip carries a `splash.img` at its root:
 
 - The build downloads the matching asset from release `splash-girl-v1` and verifies its SHA-256 before adding it to the zip.
 - The installer writes `splash_a` / `splash_b` (or `splash` on non-A/B layouts) after the kernel flash and SUSFS prompt, and never touches `splash_odm`.

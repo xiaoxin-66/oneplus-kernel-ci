@@ -21,6 +21,8 @@ ak3_splash_info() {
     oneplus_ace_6) echo "oneplusace6_huimiao.splash.img 7abb41a7040dda928e151349f373184cb9d1b5998bd35bf4a0c7884eba6e8de9" ;;
     oneplus_ace_6t) echo "oneplusace6t_huimiao.splash.img 7811ab3c7c609bc6ae530a83211c778d3759dbe4f918addd823e8fd7d8d29242" ;;
     oneplus_turbo_6) echo "oneplusturbo6_huimiao.splash.img 2d6a223c2788c4d766fe02c428189fe2c002e0ddbd9287b68d0ea99257dc5883" ;;
+    oneplus_16) echo "oneplus16_huimiao.splash.img ff0f68174a6560b3c4352732e517bccab0f566c3bc1aea7c172906fc820db7af" ;;
+    oneplus_16_aosp) echo "oneplus16_huimiao.splash.img ff0f68174a6560b3c4352732e517bccab0f566c3bc1aea7c172906fc820db7af" ;;
     *) return 1 ;;
   esac
 }

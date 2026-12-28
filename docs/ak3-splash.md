@@ -2,7 +2,7 @@
 
 ## 机型对比
 
-`oneplus-kernel-ci` 当前支持 57 个机型；`oplus-realme-splash-kits` v1.0.0 提供 20 个机型的开机画面。两者交集为 **13 个机型**：
+`oneplus-kernel-ci` 当前支持 59 个机型；`oplus-realme-splash-kits` v1.0.0 提供 20 个机型的开机画面。两者交集为 **14 个套件机型（对应 15 个仓库机型选项）**：
 
 | 仓库机型 | 显示名 | 开机画面素材 | boot | fastboot |
 | --- | --- | --- | --- | --- |
@@ -19,8 +19,10 @@
 | `oneplus_ace_6` | OnePlus Ace 6 | `oneplusace6_huimiao.splash.img` | 1272×2800 | 1272×2800 |
 | `oneplus_ace_6t` | OnePlus Ace 6T | `oneplusace6t_huimiao.splash.img` | 1272×2800 | 1272×2800 |
 | `oneplus_turbo_6` | OnePlus Turbo 6 | `oneplusturbo6_huimiao.splash.img` | 1272×2772 | 1240×2772 |
+| `oneplus_16` | OnePlus 16 | `oneplus16_huimiao.splash.img` | 1272×2772 | 1240×2772 |
+| `oneplus_16_aosp` | OnePlus 16 AOSP | `oneplus16_huimiao.splash.img` | 1272×2772 | 1240×2772 |
 
-套件中有、但仓库没有对应机型的 7 个：OPPO Find X7 Ultra、OPPO Find X8 Ultra、OnePlus 16、Realme GT7 Pro、Realme GT8 Pro、Realme GT8、Realme Neo8。
+套件中有、但仓库没有对应机型的 6 个：OPPO Find X7 Ultra、OPPO Find X8 Ultra、Realme GT7 Pro、Realme GT8 Pro、Realme GT8、Realme Neo8。
 
 其余 44 个仓库机型没有对应开机画面，AK3 包不会带 `splash.img`。
 
@@ -42,7 +44,7 @@
 
 ## 手动刷入
 
-如果不想用 AK3 自动刷，仍可使用 20 机型成品包里的同名镜像手动 `dd` / `fastboot`，方法见该成品包的 README。AK3 只带上述 13 个机型的素材。
+如果不想用 AK3 自动刷，仍可使用 20 机型成品包里的同名镜像手动 `dd` / `fastboot`，方法见该成品包的 README。AK3 只带上述 15 个仓库机型选项（14 个套件机型）的素材。
 
 ## 更新素材
 

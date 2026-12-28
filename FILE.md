@@ -4,6 +4,10 @@
 #### ``If there are special suffixes such as AOSP, bak, or Canary, it is recommended to prioritize using them; the global suffix refers to a specially handled variant of the same device model, so please ensure compatibility.``
 
 ```
+# Android17
+oneplus_16
+oneplus_16_aosp
+
 # Android16
 oneplus_nord_3_b
 oneplus_10_pro_b

@@ -12,7 +12,7 @@
 
 1. 打开仓库的 **Actions** 页面，左侧选择 **Kernel Build Action**。
 2. 点右上角 **Run workflow**，分支保持 `main`。
-3. 在 `配置文件` 下拉里选你的机型（共 57 个选项，覆盖一加手机主线与 _b/_v 常用变体），其余参数保持默认即可。
+3. 在 `配置文件` 下拉里选你的机型（共 59 个选项，覆盖一加手机主线与 _b/_v 常用变体），其余参数保持默认即可。
 4. 点绿色 **Run workflow** 开始构建。全程约 40~90 分钟（开了极速构建会更快）。
 5. 构建完成后进入该次运行页面底部 **Artifacts**，下载 `AK3` 刷机包；开了 ZRAM 会多一个 ZRAM 模块包
 
@@ -29,7 +29,7 @@
 | 参数 | 类型 | 默认 | 说明 |
 |---|---|---|---|
 | ~~`DEVICES`~~ | — | — | **已删除**。机型不再在表单里手打，只能从 issue 模板勾选（`repository_dispatch` 投递）；表单里想单台编就用 `FILE` |
-| `FILE` | 下拉 | `oneplus_15` | 单机型配置，57 个选项覆盖一加手机与平板常用机型（含 `_b` / `_v` / `_u` / `_t` / `_s` 变体）（Nord / Ace / 数字旗舰 / Pad）。勾选式入口（issue）送来的机型优先；只选 `FILE` 就只编这一台 |
+| `FILE` | 下拉 | `oneplus_15` | 单机型配置，59 个选项覆盖一加手机与平板常用机型（含 `_b` / `_v` / `_u` / `_t` / `_s` 变体）（Nord / Ace / 数字旗舰 / Pad）。勾选式入口（issue）送来的机型优先；只选 `FILE` 就只编这一台 |
 | `SUFFIX` | 文本 | 空 | 自定义内核后缀。留空自动生成随机伪官方后缀，填 `-1` 关闭后缀 |
 | `RESUBLEVEL` | 文本 | 空 | 自定义内核 SUBLEVEL 等级欺骗 |
 | `BUILD_TIME` | 文本 | `Wed Jul 15 11:18:49 UTC 2026` | 自定义构建时间。填 `F` 使用当前 UTC 时间，填 `-1` 关闭 |
@@ -132,7 +132,7 @@ Magisk 检测、SUSFS 模块安装、音量键选择等交互逻辑保持原样�
 
 ### AK3 内置开机画面
 
-仓库机型与开机画面套件的交集共 13 个（完整对照见 [docs/ak3-splash.md](docs/ak3-splash.md)）。这些机型的 AK3 包根目录会多一个 `splash.img`：
+仓库机型与开机画面套件的交集共 14 个套件机型（对应 15 个仓库机型选项，完整对照见 [docs/ak3-splash.md](docs/ak3-splash.md)）。这些机型的 AK3 包根目录会多一个 `splash.img`：
 
 - 构建时从本仓库 Release `splash-girl-v1` 下载对应素材，SHA-256 校验后放入包内。
 - 刷入内核时，安装脚本会同步写入 `splash_a` / `splash_b`（没有 A/B 槽时写 `splash`），不会动 `splash_odm`。
@@ -247,7 +247,7 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 
 | 缺什么 | 兜底从哪来 |
 |---|---|
-| `CPU` / `ANDROID_VERSION` | `tools/device-platforms.tsv`（57 台机型真实平台表，先精确匹配，再退回去掉 `_v/_b/_bak` 的名字） |
+| `CPU` / `ANDROID_VERSION` | `tools/device-platforms.tsv`（59 台机型真实平台表，先精确匹配，再退回去掉 `_v/_b/_bak` 的名字） |
 | `CPUD` | 由机型名推导（`oneplus_ace5_b` → `oneplus_ace5`） |
 | `BUILD_METHOD` | 默认 `gki_defconfig` |
 
@@ -346,7 +346,7 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 
 ### Android 17 与高低版本兼容
 
-**现状（2026-12）**：上游还没有 Android 17 的清单。`OnePlusOSS/kernel_manifest` 目前 13 个分支、74 个机型 xml，最新 revision 是 `_b_16.0.0_*`（6.12）；清单附录仓库只有 10 条 mtk oneplus 分支。所以 17 的源码一放出来，本流水线**不用改代码**就能接。
+**现状（2026-12）**：上游已经放出 Android 17 / 6.18 的 OnePlus 16 清单：`OnePlusOSS/kernel_manifest` 的 `oneplus/sm8975` 分支有 `oneplus_16.xml`，动态清单仓库的 `oneplus/sm8975` 分支有 `oneplus_16_aosp.xml`。本仓库已把 `oneplus_16` / `oneplus_16_aosp` 加入机型表；其余 Android 17 机型继续按版本无关逻辑处理。
 
 已做的版本无关化：
 
@@ -356,7 +356,7 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 | KMI 推导兜底 | 清单里 `build.config` 没有 `BRANCH=` 时，用 `Makefile` 的 `VERSION/PATCHLEVEL` + 清单 Android 版本拼出 `android17-6.17`，不会因为少一行 BRANCH 就空跑 |
 | 功能门控按版本收缩 | BBRv3 / ZRAM 只在 5.10 / 5.15 / 6.1 / 6.6 出现；风驰只在有上游补丁的机型出现；LZ4 只到 6.12（更高版本未验证，自动跳过而不是打补丁硬失败） |
 | 低版本兼容 `LEGACY_COMPAT` | 内核 < 6.1 自动开：不改内核版本串、镜像按 `Image.gz` 交包、关 LZ4 升级，避免 `vendor_dlkm` vermagic 不匹配卡开机 |
-| 机型表兜底 | 57 台机型的平台 / Android 大版本都在 `tools/device-platforms.tsv`，清单解析失败也能继续；查不到才硬失败 |
+| 机型表兜底 | 59 台机型的平台 / Android 大版本都在 `tools/device-platforms.tsv`，清单解析失败也能继续；查不到才硬失败 |
 
 给 Android 17 机型刷的时候按这个顺序来：先 `KPM=N/A` + 全部补丁关，确认能开机，再逐项加。
 
@@ -750,7 +750,7 @@ Unicode 绕过、DroidSpaces、Re-Kernel、LZ4 升级、基带保护、NoMount�
 bash tools/verify.sh
 ```
 
-它会检查：工作流结构（输入数量 / 默认值 / 选项）、`build.yml` 里每段脚本的 shell 语法、57 个机型 × 5 种内核版本的兼容守卫决策、13 个功能开关是否真的接到步骤上、Ace 5 Pro / Ace 5 两种风驰模式的机型互斥、cleanup 的名字匹配。结果写到 `tools/verify-report.md`，附带 57 机型 × 风驰的支持矩阵。
+它会检查：工作流结构（输入数量 / 默认值 / 选项）、`build.yml` 里每段脚本的 shell 语法、59 个机型 × 5 种内核版本的兼容守卫决策、13 个功能开关是否真的接到步骤上、Ace 5 Pro / Ace 5 两种风驰模式的机型互斥、cleanup 的名字匹配。结果写到 `tools/verify-report.md`，附带 59 机型 × 风驰的支持矩阵。
 
 注意：这只验证「流程和脚本」，不等于内核能编出来、更不等于能开机。真机结果只能靠实际跑一次构建 + 刷入确认。
 
@@ -763,13 +763,13 @@ bash tools/verify.sh
 | job | 作用 |
 |---|---|
 | `prep`（Resolve inputs） | 把三个来源统一成一份：`repository_dispatch` 的 `client_payload` > `workflow_dispatch` 表单 > 内置默认值。issue 勾选触发时表单是空的，靠这一层兜住全套默认值（否则功能会全被关掉），顺带拼运行标题 |
-| `plan`（Plan device matrix） | 校验机型名（对照 `devices.json` 的 57 台，支持简写、`@分组`、去重）→ 输出矩阵与缓存策略；没有多选就只用 `FILE` 单台 |
+| `plan`（Plan device matrix） | 校验机型名（对照 `devices.json` 的 59 台，支持简写、`@分组`、去重）→ 输出矩阵与缓存策略；没有多选就只用 `FILE` 单台 |
 | `build`（build） | `strategy.matrix` 每台一个独立 runner，`max-parallel: 8`，互不影响；一台失败不拖累其他（`fail-fast: false`） |
 
 - 不再有「一键编译全部机型」开关：要全量就在 issue 模板里把 5 组机型全勾上；`@all` / `@ace5` 这类分组简写仍被 `plan` 支持（走 payload 时可用），只是表单里已无处可填。
 - 缓存策略：**多选（≥2 台）一律停用缓存**（`ccache` 不读也不写），避免多机型共用一个缓存互相污染；单台才按表单「停用此次缓存」的勾选走。
 
-> **为什么表单里没有勾选框**：GitHub 的 `workflow_dispatch` 只提供 `string` / `number` / `boolean` / `choice` / `environment` 五种输入，没有多选（checkbox）控件，把 57 台拆成 57 个开关也不现实。所以「点着勾」走 Issue 模板（真多选），表单里只留 `FILE` 单台下拉——手打机型名的那个输入框已经删掉了。
+> **为什么表单里没有勾选框**：GitHub 的 `workflow_dispatch` 只提供 `string` / `number` / `boolean` / `choice` / `environment` 五种输入，没有多选（checkbox）控件，把 59 台拆成 59 个开关也不现实。所以「点着勾」走 Issue 模板（真多选），表单里只留 `FILE` 单台下拉——手打机型名的那个输入框已经删掉了。
 - 机型名写错会**在 plan 阶段直接失败**，并打印全部可选机型，不会等到 runner 起来才报错。
 - 每台 job 名字只显示自己那台机型，产物名各带机型，不会互相覆盖。
 - 不支持的功能在 `Feature Compatibility Guard` 阶段就被判定跳过：Summary 里列出「⏭️ 已跳过」和具体原因，构建过程**不执行、不报错、不中断**。
@@ -780,7 +780,7 @@ GitHub 的 `workflow_dispatch` 本身**不支持多选控件**（`type: choice` 
 
 | 文件 | 作用 |
 |---|---|
-| `.github/ISSUE_TEMPLATE/build.yml` | issue 模板「一键编译（多选机型）」：57 台按系列分成 5 组复选框（每项形如 `Ace 5（oneplus_ace5_b）`）+ 4 组编译选项复选框（全部是勾选，**没有任何需要手打的输入框**） |
+| `.github/ISSUE_TEMPLATE/build.yml` | issue 模板「一键编译（多选机型）」：59 台按系列分成 5 组复选框（每项形如 `Ace 5（oneplus_ace5_b）`）+ 4 组编译选项复选框（全部是勾选，**没有任何需要手打的输入框**） |
 | `.github/workflows/build-from-issue.yml` | 认标题前缀 `[build]` 的 issue → 解析正文里勾上的 `- [x]` → `gh api /dispatches`（`repository_dispatch`，机型与选项全在 `client_payload` 里）→ 抓到这次运行后回评论和链接 |
 | `scripts/issues-devices.py` | 抠 `- [x]` 行里的 `oneplus_*`，对照 `devices.json` 校验、去重、保持表单顺序；一个都没勾就输出空 |
 | `scripts/issues-options.py` | 抠选项行末尾的 `（KEY）` / `（KEY=值）`，转成 `client_payload` 的键值（没勾＝`false` / `N/A`） |

@@ -56,3 +56,5 @@ oneplus_15t	sm8850	16	oneplusoss	oneplus/sm8850
 oneplus_pad_3_pro	sm8850	16	oneplusoss	oneplus/sm8850
 oneplus_pad_4	sm8850	16	oneplusoss	oneplus/sm8850
 oneplus_ace6_ultra	mt6993	16	dynamic	oneplus/mt6993
+oneplus_16	sm8975	17	oneplusoss	oneplus/sm8975
+oneplus_16_aosp	sm8975	17	dynamic	oneplus/sm8975

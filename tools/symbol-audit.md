@@ -2,14 +2,14 @@
 
 排查对象：`test_task_ux`（风驰补丁与 OnePlus `vendor_dlkm` 侧同名符号可能冲突，触发 `exports duplicate symbol`，表现为卡第一屏 / 闪一下重启）。
 
-数据来源：上游风驰补丁库 `SCHED_PATCH` 全 14 个补丁原文 + 本仓库 `tools/device-platforms.tsv` 的 57 台机型 + `build.yml` 的风驰路径判定。
+数据来源：上游风驰补丁库 `SCHED_PATCH` 全 14 个补丁原文 + 本仓库 `tools/device-platforms.tsv` 的 59 台机型 + `build.yml` 的风驰路径判定。
 
 ## 结论
 
 - 14 个补丁里 **7 个**出现 `test_task_ux`，且全部只是**函数声明**（`+bool test_task_ux(struct task_struct *task);`），**没有任何 `EXPORT_SYMBOL`**。
-- 这 7 个补丁（`oneplus_13` / `oneplus_13_global` / `oneplus_13s` / `oneplus_13t` / `oneplus_ace5_pro` / `oneplus_pad_2_pro` / `oneplus_pad_3`）**都不在 57 台机型表里**；表里对应机型用的是带 `_b` 的补丁。
+- 这 7 个补丁（`oneplus_13` / `oneplus_13_global` / `oneplus_13s` / `oneplus_13t` / `oneplus_ace5_pro` / `oneplus_pad_2_pro` / `oneplus_pad_3`）**都不在 59 台机型表里**；表里对应机型用的是带 `_b` 的补丁。
 - 7 个 `_b` 补丁与 `oneplus_ace_6` 补丁里**没有**该符号。
-- 其余 50 台没有专属风驰补丁（走 scx 直通或风驰不支持），源码里也不会引入该符号。
+- 其余 52 台没有专属风驰补丁（走 scx 直通或风驰不支持），源码里也不会引入该符号。
 - **但这条静态推导已经被实机推翻**：朋友那台 Ace 5 刷原包卡住、把 `Image` 里 `test_task_ux` 的最后一个字节 `x`(0x78) 改成 `y`(0x79) 后正常开机，证明该符号**确实在这台机的 Image 里**。
 - 结论修正：这个符号不是从风驰补丁来的，而是从**一加 vendor 侧的调度代码**（`vendor/oplus/... sched` 一类，进 `Image` 时带 `EXPORT_SYMBOL`）来的——这部分不在 `OnePlusOSS` 的 common 内核树里，所以只搜 `kernel/`、`include/` 会漏检。原厂之所以不冲突，是那部分在官方镜像里以模块形式存在，本流水线编进了内核。
 - **最终取证（已定位到具体文件行号）**：这个导出就在 `OnePlusOSS/android_kernel_common_oneplus_sm8650` 的 `oneplus/sm8650_b_16.0.0_ace_5` 分支里，`block/blk-mq.c`：
@@ -84,8 +84,10 @@
 | `oneplus_pad_3_pro` | sm8850 | 16 | 无专属补丁（scx 直通 / 风驰不支持） | 无 | ✅ 不引入该符号 |
 | `oneplus_pad_4` | sm8850 | 16 | 无专属补丁（scx 直通 / 风驰不支持） | 无 | ✅ 不引入该符号 |
 | `oneplus_ace6_ultra` | mt6993 | 16 | 无专属补丁（scx 直通 / 风驰不支持） | 无 | ✅ 不引入该符号 |
+| `oneplus_16` | sm8975 | 17 | 无专属补丁（scx 直通 / 风驰不支持） | 无 | ✅ 不引入该符号 |
+| `oneplus_16_aosp` | sm8975 | 17 | 无专属补丁（scx 直通 / 风驰不支持） | 无 | ✅ 不引入该符号 |
 
-合计：57 台 —— 命中含符号补丁 **0** 台；有补丁但不含符号 **7** 台；无补丁 **50** 台。
+合计：59 台 —— 命中含符号补丁 **0** 台；有补丁但不含符号 **7** 台；无补丁 **52** 台。
 
 ## 为什么这条链路很难出现「重复导出」
 

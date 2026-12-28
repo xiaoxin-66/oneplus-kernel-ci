@@ -7,7 +7,7 @@
 # 覆盖范围：
 #   1. workflow YAML 结构（输入数量、默认值、选项、步骤完整性）
 #   2. 61 个步骤里每一段 run 脚本的 shell 语法
-#   3. 57 个机型 × 5 种内核版本(KMI) 的兼容守卫决策（285 次）
+#   3. 59 个机型 × 5 种内核版本(KMI) 的兼容守卫决策（295 次）
 #   4. 每个功能的开关是否正确影响守卫输出
 #   5. Ace 5 Pro / Ace 5 风驰两种模式的机型校验（exit 31/32 边界）
 #   7. cleanup 工作流的名字匹配与报错提示
@@ -715,7 +715,7 @@ PYEOF
 
 # ---------- 5e3. 多选机型：issue 勾选表单 + 解析脚本 + 触发工作流 ----------
 MS=0
-# 表单：57 个勾选项，与 devices.json 一一对应，不重不漏
+# 表单：59 个勾选项，与 devices.json 一一对应，不重不漏
 python3 - "$ROOT" <<'PYEOF' || MS=1
 import sys, os, json, yaml, re
 root = sys.argv[1]
@@ -844,7 +844,7 @@ for k in ('scripts/issues-devices.py', 'repos/${REPO}/dispatches', 'client_paylo
 if "empty == '1'" not in raw: errs.append('没有拦「一台都没勾」的情况')
 if errs: print(*errs, sep=chr(10)); sys.exit(1)
 PYEOF
-[ "$MS" -eq 0 ] && [ "$MI" -eq 0 ] && ok "多选机型+选项：issue 表单 57 台与 devices.json 一一对应、全是勾选无自由文本、勾选解析按序去重且丢脏 id、编译选项转 -f 参数且缓存默认关、空勾选拦住、触发工作流权限与参数齐备" || MS=1
+[ "$MS" -eq 0 ] && [ "$MI" -eq 0 ] && ok "多选机型+选项：issue 表单 59 台与 devices.json 一一对应、全是勾选无自由文本、勾选解析按序去重且丢脏 id、编译选项转 -f 参数且缓存默认关、空勾选拦住、触发工作流权限与参数齐备" || MS=1
 [ "$MS" -eq 0 ]
 
 BF0="$ROOT/.github/workflows/build.yml"
@@ -1323,7 +1323,7 @@ rm -rf "$SYMT"
 AUD="$ROOT/tools/symbol-audit.md"
 if [ -f "$AUD" ]; then
   n=$(grep -c '^| `oneplus_' "$AUD" || true)
-  [ "${n:-0}" -ge 57 ] && ok "全机型符号排查：报告覆盖 ${n} 台（≥57），结论表齐全" || bad "符号排查报告机型数不足（$n）"
+  [ "${n:-0}" -ge 59 ] && ok "全机型符号排查：报告覆盖 ${n} 台（≥59），结论表齐全" || bad "符号排查报告机型数不足（$n）"
   grep -q '没有任何 `EXPORT_SYMBOL`' "$AUD" && ok "全机型符号排查：已核对 14 个补丁里 test_task_ux 仅声明、无导出" || bad "排查结论缺少补丁核对"
 else
   bad "缺少 tools/symbol-audit.md"

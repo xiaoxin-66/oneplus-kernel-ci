@@ -16,7 +16,7 @@ body:
   - type: checkboxes
     id: group1
     attributes:
-      label: "数字旗舰（10 / 11 / 12 / 13 / 15）（14 台）"
+      label: "数字旗舰（10 / 11 / 12 / 13 / 15 / 16）（16 台）"
       options:
         - label: "10 Pro（oneplus_10_pro_b）"
         - label: "10R（oneplus_10r_v）"
@@ -32,6 +32,8 @@ body:
         - label: "15（oneplus_15）"
         - label: "15R（oneplus_15r）"
         - label: "15T（oneplus_15t）"
+        - label: "16（oneplus_16）"
+        - label: "16 AOSP（oneplus_16_aosp）"
   - type: checkboxes
     id: group2
     attributes:
