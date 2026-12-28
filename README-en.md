@@ -90,7 +90,7 @@ Text shown in the flash UI (rebranded, interaction logic unchanged):
 **Built-in boot splash** — 13 repo devices have a matching splash kit (full comparison in [docs/ak3-splash.md](docs/ak3-splash.md)). For those devices the AK3 zip carries a `splash.img` at its root:
 
 - The build downloads the matching asset from release `splash-girl-v1` and verifies its SHA-256 before adding it to the zip.
-- The installer writes `splash_a` / `splash_b` (or `splash` on non-A/B layouts) right after the kernel flash and never touches `splash_odm`.
+- The installer writes `splash_a` / `splash_b` (or `splash` on non-A/B layouts) after the kernel flash and SUSFS prompt, and never touches `splash_odm`.
 - Before writing, it tries to back up the original partition to `/sdcard/<partition>_backup_<time>.img`; if `/sdcard` is not writable it prints a notice and continues.
 - The other 44 repo devices have no matching splash kit, so their zips contain no `splash.img` and the installer skips this section.
 
