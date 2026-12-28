@@ -501,20 +501,23 @@ jobs:
           write_if_missing scripts/ak3-kver-align.sh <<'EOF_KVF'
           # ===== HuiMiao-kver-align: 安装时按原机内核改写版本串（方案 C，整串对齐） =====
           # 背景：内核 release 串（"6.1.141-android14-0-o-g9e10265f1fc42c"）整串参与 vermagic 比对，
-          #       不只是数字。系统 vendor_dlkm 里的 .ko 都是按原厂这串编的，串里任何一位不同
-          #       （hash 不同、加了 -HuiMiao、随机后缀位数不同）→ 模块全部加载失败 → 卡第一屏 / 闪一下重启。
-          # 做法：读原机 boot 里内核的完整 release 串，与包内 Image 的整串比对：
+          #       不只是数字。系统 vendor_dlkm 里的 .ko 都按原厂这串编，串里任何一位不同
+          #       （hash 不同、加了 -HuiMiao、后缀位数不同）→ 模块加载失败 → 卡第一屏 / 闪一下重启。
+          # 做法：读原机 boot 里内核的完整 release 串，与包内 Image 整串比对：
           #       完全一致 → 直接刷；
-          #       长度一致 → 整串等长替换（覆盖"格式一样、hash 不同"的情形，Linux version 与 vermagic 一起改）；
-          #       长度不同 → 无法等长改写：默认打警告继续刷（实测多数能开机），KVER_STRICT=1 才中止。
-          # 安全线：改写后仍有残留则还原 Image 并中止；长度不同默认只告警（KVER_STRICT=1 严格中止）。
+          #       长度一致 → 整串等长替换（Linux version 与 vermagic 一起改）；
+          #       长度不同 → 没法等长改写：默认告警继续刷（实测多数能开机），KVER_STRICT=1 才中止。
+          # 安全线：改写后仍有残留则还原 Image 并中止。
+          # 文案：方框 + 项目符号，框线统一 52 列，与随包模块段落同一套视觉。
 
           _kv_full() {
             strings -a "$1" 2>/dev/null | grep -m1 -o 'Linux version [^ ]*' | awk '{print $3}'
           }
+
           _kv_hex() {
             printf '%s' "$1" | od -An -tx1 | tr -d ' \n'
           }
+
           _kv_find_orig() {
             for _k in "$SPLITIMG/kernel" "$SPLITIMG/boot.img-kernel" \
                       "$SPLITIMG/kernel.gz" "$SPLITIMG/kernel.lz4" "$SPLITIMG/kernel.bz2"; do
@@ -524,47 +527,57 @@ jobs:
           }
 
           kver_align() {
-            [ "${KVER_PATCH:-1}" = "1" ] || { ui_print " 版本串对齐：已关闭（KVER_PATCH=0），按原串刷入"; return 0; }
+            if [ "${KVER_PATCH:-1}" != "1" ]; then
+              ui_print "   · 版本串对齐已关闭（KVER_PATCH=0），按原串刷入"
+              return 0
+            fi
+
             _img="$AKHOME/Image"
             if [ ! -f "$_img" ]; then
-              ui_print " 未找到 Image，跳过版本串对齐"
+              ui_print "   · 没找到 Image，跳过版本串对齐"
               return 0
             fi
 
             _full_new=$(_kv_full "$_img")
             if [ -z "$_full_new" ]; then
-              ui_print " 包内 Image 读不到版本串（可能是压缩内核），跳过对齐"
+              ui_print "   · 包内 Image 读不到版本串，跳过对齐"
               return 0
             fi
 
-            _ok=$(_kv_find_orig) || { ui_print " 取不到原机内核，跳过版本串对齐"; return 0; }
+            if ! _ok=$(_kv_find_orig); then
+              ui_print "   · 取不到原机内核，跳过版本串对齐"
+              return 0
+            fi
             _full_dev=$(_kv_full "$_ok")
             if [ -z "$_full_dev" ]; then
               magiskboot decompress "$_ok" /tmp/kv_raw >/dev/null 2>&1
               _full_dev=$(_kv_full /tmp/kv_raw)
             fi
             if [ -z "$_full_dev" ]; then
-              ui_print " 原机内核版本读不出来（可能被压缩），跳过版本串对齐"
+              ui_print "   · 原机内核版本读不出来（可能被压缩），跳过对齐"
               return 0
             fi
 
-            ui_print "============="
-            ui_print "  包内内核版本: $_full_new"
-            ui_print "  本机内核版本: $_full_dev"
+            ui_print "   ┌ 版本串对齐 ────────────────────────────────────"
+            ui_print "   │ · 包内  $_full_new"
+            ui_print "   │ · 本机  $_full_dev"
 
             if [ "$_full_new" = "$_full_dev" ]; then
-              ui_print "  整串一致，无需改写"
+              ui_print "   │ √ 整串一致，不用改，直接刷"
+              ui_print "   └────────────────────────────────────────────────"
               return 0
             fi
 
             if [ "${#_full_new}" != "${#_full_dev}" ]; then
-              ui_print "  两串长度不同（${#_full_new} / ${#_full_dev}），无法等长改写"
+              ui_print "   │ × 两串长度不同（${#_full_new} / ${#_full_dev}），没法等长改写"
               if [ "${KVER_STRICT:-0}" = "1" ]; then
-                ui_print "  KVER_STRICT=1：按严格模式中止，不写入 boot"
+                ui_print "   │ × KVER_STRICT=1：严格模式中止，不写 boot"
+                ui_print "   └────────────────────────────────────────────────"
                 abort "内核版本串不匹配：包 $_full_new / 本机 $_full_dev"
               fi
-              ui_print "  实测这类包多数能正常开机（vendor 模块不逐字校验 vermagic），"
-              ui_print "  按原串继续刷入；若卡第一屏，请把 SUFFIX 填成原厂整段后重编。"
+              ui_print "   │ · 这类包实测多数能正常开机"
+              ui_print "   │ · 卡第一屏就回编，SUFFIX 填原厂整段"
+              ui_print "   └────────────────────────────────────────────────"
               return 0
             fi
 
@@ -574,12 +587,14 @@ jobs:
             if [ "${_left:-0}" != "0" ]; then
               cp -f "$_img.kvbak" "$_img"
               rm -f "$_img.kvbak"
-              ui_print "  改写失败（还有 $_left 处未替换），Image 已还原，安装中止"
+              ui_print "   │ × 改写失败（还有 $_left 处没替换），Image 已还原"
+              ui_print "   └────────────────────────────────────────────────"
               abort "无法把内核版本串 $_full_new 改成 $_full_dev，请回刷原厂 boot"
             fi
             rm -f "$_img.kvbak"
-            ui_print "  已改写为: $(_kv_full "$_img")"
-            ui_print "  版本串已与本机系统整串对齐，vendor 模块可正常加载"
+            ui_print "   │ √ 已改写为 $(_kv_full "$_img")"
+            ui_print "   │ · 整串已对齐，vendor 模块能正常加载"
+            ui_print "   └────────────────────────────────────────────────"
           }
           EOF_KVF
 
@@ -1345,23 +1360,35 @@ jobs:
           [[ -n "$KSU_CUSTOM_TAG" ]] && echo "自定义版本标识: $KSU_CUSTOM_TAG" || echo "自定义版本标识: 未启用"
           [[ -n "$MANUAL_HASH" ]] && echo "手动指定 hash: $MANUAL_HASH" || echo "手动指定 hash: 未启用"
 
-          # ===== 三个管理器的仓库表 =====
+          # ===== 管理器仓库表 =====
+          # SukiSU Nova 主仓已迁到 shirkneko 的 Gitea 镜像：GitHub 的 SukiSU-Nova/SukiSU-Nova
+          # 停在 2026-11/12（main 12-19、builtin-new 11-15、release v3.0.0），镜像才是最新的
+          # （main 12-27、builtin 12-17、release v3.0.1）。分支、内核层、版本号都从镜像取。
           case "$SU_MANAGER" in
-            "SukiSU Nova"|"SukiSU-Nova"|SukiSU) SREPO="SukiSU-Nova/SukiSU-Nova"; SDK_VER="3.0.0";;
+            "SukiSU Nova"|"SukiSU-Nova"|SukiSU)
+              SREPO="shirkneko/SukiSU"
+              SREPO_URL="https://git.nya.shirkneko.top:20003/shirkneko/SukiSU"
+              RAW_BASE="https://git.nya.shirkneko.top:20003/shirkneko/SukiSU/raw/branch"
+              REL_API="https://git.nya.shirkneko.top:20003/api/v1/repos/shirkneko/SukiSU/releases/latest"
+              SDK_VER="3.0.1";;
             FinaSU)    SREPO="LyraVoid/FinaSU";    SDK_VER="2.1.1";;
             BaKaSU)    SREPO="Baka-SU/BaKaSU";     SDK_VER="1.0.0";;
             KernelSU)  SREPO="tiann/KernelSU";     SDK_VER="1.0.0";;
             KernelSU-Next) SREPO="pershoot/KernelSU-Next"; SDK_VER="1.0.0";;
             *) echo "❌ 未知的 Root 管理器：$SU_MANAGER（只支持 SukiSU Nova / FinaSU / BaKaSU / KernelSU / KernelSU-Next）"; exit 20;;
           esac
+          : "${SREPO_URL:=https://github.com/${SREPO}}"
+          : "${RAW_BASE:=https://raw.githubusercontent.com/${SREPO}}"
+          : "${REL_API:=https://github.com/${SREPO}/releases/latest}"
           echo "SU_REPO=$SREPO" >> $GITHUB_ENV
+          echo "SU_REPO_URL=$SREPO_URL" >> $GITHUB_ENV
           echo "SU_MANAGER_NAME=$SU_MANAGER" >> $GITHUB_ENV
-          echo "管理器内核层：$SU_MANAGER（仓库 $SREPO）"
+          echo "管理器内核层：$SU_MANAGER（仓库 $SREPO，来源 $SREPO_URL）"
 
           # ===== 分支自动识别 =====
           # KSU_META 里的「管理器分支」「内置分支」都可以填 auto / - / 留空，由这里自动认
-          HEADS=$(git ls-remote --heads "https://github.com/${SREPO}" 2>/dev/null | sed 's|.*refs/heads/||')
-          DEF_BR=$(git ls-remote --symref "https://github.com/${SREPO}" HEAD 2>/dev/null | awk '/^ref:/{sub("refs/heads/","",$2); print $2; exit}')
+          HEADS=$(git ls-remote --heads "$SREPO_URL" 2>/dev/null | sed 's|.*refs/heads/||')
+          DEF_BR=$(git ls-remote --symref "$SREPO_URL" HEAD 2>/dev/null | awk '/^ref:/{sub("refs/heads/","",$2); print $2; exit}')
           br_exists() { printf '%s\n' "$HEADS" | grep -qx -- "$1"; }
 
           USER_BR="$KSU_MANAGER_BRANCH"
@@ -1415,7 +1442,7 @@ jobs:
           KSU_COMMITS=""
           rm -rf /tmp/mgrver
           if git clone -q --filter=blob:none --no-checkout --single-branch \
-               -b "$KSU_MANAGER_BRANCH" "https://github.com/$SREPO" /tmp/mgrver 2>/dev/null; then
+               -b "$KSU_MANAGER_BRANCH" "$SREPO_URL" /tmp/mgrver 2>/dev/null; then
             KSU_COMMITS=$(git -C /tmp/mgrver rev-list --count HEAD 2>/dev/null || true)
           fi
           if [ -n "${KSU_COMMITS:-}" ]; then
@@ -1446,18 +1473,16 @@ jobs:
 
           # ===== 优先用官方 kernel/setup.sh =====
           OK=0
-          # SukiSU Nova 的 builtin-new 分支：setup.sh 有已知缺陷，直接走兜底集成
-          #   - builtin-new@setup.sh：git clone 不带目录名，落到 SukiSU-Nova/，却 cd KernelSU/，set -e 直接退出
-          #   - main@setup.sh：从镜像克隆，镜像里没有 builtin-new，checkout 失败后静默留在 main，
-          #     内核层 Kconfig 没有 CONFIG_KSU_SUSFS，olddefconfig 会把 SUSFS 配置全丢
-          # 因此 builtin-new 跳过 setup.sh，确保从 GitHub 正确签出 builtin-new 并把内核层接进 Makefile/Kconfig。
-          if { [ "$SU_MANAGER" = "SukiSU Nova" ] || [ "$SU_MANAGER" = "SukiSU-Nova" ] || [ "$SU_MANAGER" = "SukiSU" ]; } && [ "$KSU_BUILTIN_BRANCH" = "builtin-new" ]; then
-            echo "SukiSU Nova builtin-new：跳过有缺陷的 setup.sh，直接使用兜底集成"
+          # SukiSU Nova（Gitea 镜像）：setup.sh 是整仓 clone，镜像上经常断流（fetch-pack: unexpected disconnect），
+          # 且旧 builtin-new@setup.sh 有 clone 目录名 bug；统一走兜底浅克隆（--depth 1 -b 内置分支），
+          # 兜底里会把内核层接进 Makefile/Kconfig（否则 CONFIG_KSU 会被 olddefconfig 丢掉）。
+          if [ "$SU_MANAGER" = "SukiSU Nova" ] || [ "$SU_MANAGER" = "SukiSU-Nova" ] || [ "$SU_MANAGER" = "SukiSU" ]; then
+            echo "SukiSU Nova：跳过 setup.sh（整仓 clone 不稳定），直接使用兜底浅克隆集成"
           else
             CAND_BRS="$KSU_MANAGER_BRANCH ${DEF_BR:-main} main master dev"
             echo "分支候选：$CAND_BRS"
             for BR in $CAND_BRS; do
-              if curl -fsSL "https://raw.githubusercontent.com/${SREPO}/${BR}/kernel/setup.sh" -o /tmp/ksu_setup.sh; then
+              if curl -fsSL "${RAW_BASE}/${BR}/kernel/setup.sh" -o /tmp/ksu_setup.sh; then
                 [ "$BR" = "$KSU_MANAGER_BRANCH" ] || echo "::warning title=分支回落::$SU_MANAGER 的 $KSU_MANAGER_BRANCH 分支没有 setup.sh，已改用 $BR"
                 echo "拉取到 setup.sh（$SREPO@$BR）"
                 if [ "$SU_MANAGER" = "BaKaSU" ] && [ "$KSU_BUILTIN_BRANCH" = "builtin-new" ]; then
@@ -1478,10 +1503,10 @@ jobs:
             rm -rf KernelSU SukiSU-Nova "$DRV/kernelsu"
             if [ "$SU_MANAGER" = "BaKaSU" ]; then
               # BakaSU 的 Kbuild 强制要求 submodule，直接拷贝会 abort
-              git submodule add -f "https://github.com/${SREPO}" KernelSU || exit 21
+              git submodule add -f "$SREPO_URL" KernelSU || exit 21
               ( cd KernelSU && git checkout -q "$KSU_BUILTIN_BRANCH" 2>/dev/null || true )
             else
-              git clone --depth 1 -b "$KSU_BUILTIN_BRANCH" "https://github.com/${SREPO}" KernelSU || exit 21
+              git clone --depth 1 -b "$KSU_BUILTIN_BRANCH" "$SREPO_URL" KernelSU || exit 21
             fi
             [ -d KernelSU/kernel ] || { echo "❌ $SU_MANAGER 兜底克隆后没有 kernel 目录"; exit 22; }
             ln -sfn "$(realpath --relative-to="$DRV" "$PWD/KernelSU/kernel")" "$DRV/kernelsu"
@@ -1503,7 +1528,12 @@ jobs:
           fi
 
           # 版本号：优先读该管理器 release 的最新 tag，读不到就用内置兜底值
-          KSU_VERSION_TAG=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/${SREPO}/releases/latest" 2>/dev/null             | sed -E 's#.*/tag/v?##' | grep -E '^[0-9]+(\.[0-9]+)*$' || true)
+          if [[ "$REL_API" == *"/api/v1/"* ]]; then
+            # Gitea API：releases/latest 返回 JSON（tag_name）
+            KSU_VERSION_TAG=$(curl -sS "$REL_API" 2>/dev/null | python3 -c 'import sys,json; print((json.load(sys.stdin).get("tag_name") or "").lstrip("v"))' 2>/dev/null || true)
+          else
+            KSU_VERSION_TAG=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$REL_API" 2>/dev/null | sed -E 's#.*/tag/v?##' | grep -E '^[0-9]+(\.[0-9]+)*$' || true)
+          fi
           KSU_VERSION_TAG=$(printf '%s\n' "$KSU_VERSION_TAG" "$SDK_VER" | sort -V | tail -n1)
           echo "KSU_VERSION_TAG=$KSU_VERSION_TAG" >> $GITHUB_ENV
 
@@ -2910,9 +2940,9 @@ jobs:
                 echo "::warning title=管理器APK::镜像仓库 latest release 里没有通用 APK，本次不带管理器 APK"
                 exit 0
               fi
+              APK_NAME=$(basename "$APK_URL")
               echo "Downloading SukiSU Nova manager from mirror: $APK_URL"
-              curl -fL -o /tmp/manager.apk "$APK_URL" || { echo "::warning title=管理器APK::镜像下载失败，本次不带管理器 APK"; exit 0; }
-              cp /tmp/manager.apk ./AnyKernel3/
+              curl -fL -o "./AnyKernel3/$APK_NAME" "$APK_URL" || { echo "::warning title=管理器APK::镜像下载失败，本次不带管理器 APK"; exit 0; }
               ls -lh ./AnyKernel3/*.apk 2>/dev/null || echo "APK 未落盘"
               exit 0
               ;;

@@ -252,10 +252,10 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 
 刷机包根目录里的 apk 是**给你刷完自己装的管理器**，刷入脚本不会自动装它（recovery 里 `pm install` 不可靠）。文件名、版本号完全保持上游原样（如 `SukiSU_Nova_v3.0.1_35204-arm64-v8a-release.apk`），不改名、不改版本串。五个管理器（SukiSU Nova / FinaSU / BaKaSU / KernelSU / KernelSU-Next）走同一套取包逻辑。
 
-- 取包方式：**完全照上游五个分支的写法，没有第二套逻辑**：
+- 取包方式：**SukiSU Nova 已迁到 Gitea 镜像（GitHub 仓库的 Actions 产物停在 2026-11-15），直接从镜像最新 release 取通用 APK；其余四个管理器照上游分支写法取 workflow 产物**：
   ```bash
   # 仓库 / workflow 文件 / 产物名，按管理器一一对应（与上游分支原文相同）
-  SukiSU Nova → SukiSU-Nova/SukiSU-Nova + build-manager.yml    + Manager
+  SukiSU Nova → shirkneko/SukiSU（Gitea 镜像 releases/latest，通用 -release.apk）
   FinaSU      → LyraVoid/FinaSU        + build-manager.yml    + manager
   BaKaSU      → Baka-SU/BaKaSU         + build-manager.yml    + Manager-release
   KernelSU    → tiann/KernelSU         + build-manager.yml    + manager
@@ -269,7 +269,7 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 - 拿不到就照上游原句收工，不改道、不扫别的分支、不猜产物名、不碰 release：
   - `No successful workflow run found on branch <分支>. Skipping download.`
   - `No artifact '<产物名>' found in run <id>. Skipping download.`
-- 内核层同理：`curl -LSs "https://raw.githubusercontent.com/<repo>/${KSU_MANAGER_BRANCH}/kernel/setup.sh" | bash -s "$KSU_BUILTIN_BRANCH"`（KernelSU / KernelSU-Next 的 URL 带上游那个 `refs/heads/`），`KSUVER` = 该仓库 `git rev-list --count` + 固定偏移（Nova 30996 / BaKaSU 30700 / 其余 30000）。
+- 内核层同理：`curl -LSs "https://raw.githubusercontent.com/<repo>/${KSU_MANAGER_BRANCH}/kernel/setup.sh" | bash -s "$KSU_BUILTIN_BRANCH"`（KernelSU / KernelSU-Next 的 URL 带上游那个 `refs/heads/`）；**SukiSU Nova 例外**：Gitea 镜像的 setup.sh 是整仓 clone 会断流，改为直接浅克隆 `builtin` 分支并接入 Makefile/Kconfig。`KSUVER` = 该仓库 `git rev-list --count` + 固定偏移（Nova 30996 / BaKaSU 30700 / 其余 30000）。
 - 关于版本：编进内核的 `KSUVER` 和包里 apk 的名字都由各自上游算出来，不再做额外比对（上游怎么做就怎么做）；如果两边不同步，日志里能看到实际取到的包名和 `KSUVER`，自行判断。
 
 ### 内核版本串（vermagic）：不一致到底会不会挡模块
@@ -357,7 +357,7 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 
 | 管理器 | 仓库 | setup.sh 调用方式 | 版本文件 |
 |---|---|---|---|
-| `SukiSU Nova`（默认） | `SukiSU-Nova/SukiSU-Nova` | `setup.sh <内置分支>` | `kernel/kbuild-config/version.mk` |
+| `SukiSU Nova`（默认） | `shirkneko/SukiSU`（Gitea 镜像） | 跳过 setup.sh，兜底浅克隆 `builtin`（整仓 clone 在镜像上会断流） | `kernel/kbuild-config/version.mk` |
 | `FinaSU` | `LyraVoid/FinaSU` | `setup.sh <内置分支>` | 同 Nova |
 | `BaKaSU` | `Baka-SU/BaKaSU` | 内置分支是 `builtin-new` 时**不带参数**（取最新 tag），否则传分支 | 布局不同，找不到就保留上游原串并提示 |
 | `KernelSU` | `tiann/KernelSU` | `setup.sh <内置分支>`（主分支 `main`） | 同 Nova |

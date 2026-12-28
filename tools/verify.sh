@@ -461,7 +461,9 @@ EOF
   }
   MFAIL=0
   [ "$(rm_t 'SukiSU Nova' main/builtin/HuiMiao/)" = "0" ] || { MFAIL=1; bad "SukiSU Nova 集成失败"; }
-  grep -q 'SETUP_ARGS=\[builtin\]' "$RB/t/setup.log" || { MFAIL=1; bad "SukiSU Nova 未把内置分支传给 setup.sh（实际: $(tr '\n' ' ' < "$RB/t/setup.log" | head -c 200)）"; }
+  # SukiSU Nova 已改走 Gitea 镜像，跳过 setup.sh，直接兜底浅克隆 builtin
+  grep -q '跳过 setup.sh' "$RB/t/out" || { MFAIL=1; bad "SukiSU Nova 应跳过 setup.sh（Gitea 整仓 clone 不稳定）"; }
+  [ -e "$RB/t/kernel_workspace/kernel_platform/common/drivers/kernelsu" ] || { MFAIL=1; bad "SukiSU Nova 兜底后没有 drivers/kernelsu 链接"; }
   [ "$(rm_t FinaSU main/builtin-new/HuiMiao/)" = "0" ] || { MFAIL=1; bad "FinaSU 集成失败"; }
   grep -q 'SETUP_ARGS=\[builtin-new\]' "$RB/t/setup.log" || { MFAIL=1; bad "FinaSU 未把内置分支传给 setup.sh"; }
   [ "$(rm_t BaKaSU main/builtin-new/HuiMiao/)" = "0" ] || { MFAIL=1; bad "BaKaSU 集成失败"; }
@@ -978,18 +980,21 @@ for tok in ('actions/workflows/$WF/runs?branch=$BR&status=success&event=push&per
     if tok not in apk: errs.append(f'APK 步骤缺上游原样写法：{tok}')
 if 'No successful workflow run found on branch' not in apk: errs.append('缺上游原文提示（拿不到 run 时）')
 if "No artifact '$ART' found in run" not in apk: errs.append('缺上游原文提示（拿不到产物时）')
-# 自定义兜底必须一个不剩
+# SukiSU Nova 已迁到 Gitea 镜像（GitHub 产物停在 2026-11-15）：直接从镜像 releases/latest 取通用 APK
+if 'git.nya.shirkneko.top:20003' not in apk or 'releases/latest' not in apk:
+    errs.append('SukiSU Nova 没有从 Gitea 镜像 releases/latest 取 APK')
+if 'APK_NAME=$(basename "$APK_URL")' not in apk:
+    errs.append('镜像 APK 没有保持上游原名落盘')
+# 自定义兜底必须一个不剩（Gitea 镜像本身除外）
 for tok in ('scan_forgejo', 'scan_runs', 'scan_upstream', 'APK_FALLBACK', 'MISMATCH_FILE',
-            'pick_apk', 'install_pick', '/api/v1/repos/', 'releases/latest', 'UP_WORKFLOW', 'UP_ARTIFACT'):
+            'pick_apk', 'install_pick', 'UP_WORKFLOW', 'UP_ARTIFACT'):
     if tok in apk: errs.append(f'仍有自定义取包残留：{tok}')
 if 'UP_SRC_FORGEJO' in env: errs.append('env 里还留着 UP_SRC_FORGEJO')
-if 'shirkneko' in str(env) or 'nya.shirkneko' in open(sys.argv[1], encoding='utf-8').read():
-    errs.append('文件里还留着自建站域名')
 if 'pershoot/KernelSU-Next' not in [s for s in steps if s.get('name') == 'Add Root Manager'][0]['run']:
     errs.append('KernelSU-Next 的 setup.sh 源没按上游用 pershoot/KernelSU-Next')
 if errs: print(*errs, sep=chr(10)); sys.exit(1)
 PYEOF
-[ "$UP" -eq 0 ] && ok "管理器 APK：只有上游那一套（repo + workflow 文件 + 精确产物名 + 上游原文提示），自定义兜底与自建站已全部删除" || bad "管理器 APK 尚未回到纯上游写法"
+[ "$UP" -eq 0 ] && ok "管理器 APK：SukiSU Nova 走 Gitea 镜像 latest release（保留上游原名），其余四个走上游 workflow 产物" || bad "管理器 APK 取包检查未通过"
 
 [ "$MGI" -eq 0 ] && ok "管理器版本集成：五个管理器各取对应上游分支，KSUVER 按提交数+偏移，AK3 命名对齐上游 AnyKernel3_<管理器>_<版本>_<机型>(<内核>)<后缀>" || bad "管理器版本集成 / AK3 命名不对"
 
@@ -1060,7 +1065,7 @@ d = yaml.safe_load(open(sys.argv[1], encoding='utf-8'))
 st = [s for s in d['jobs']['build']['steps'] if s.get('name') == 'Download Latest Manager APK'][0]['run']
 errs = []
 # 不许改名
-for bad in ('APK_NAME', 'Manager-HuiMiao', 'manager.apk', 'pick_apk', 'apk_out'):
+for bad in ('Manager-HuiMiao', 'manager.apk', 'pick_apk', 'apk_out'):
     if bad in st:
         errs.append(f'仍在改名/自定义挑选：{bad}')
 if 'unzip -j -o "${ART}.zip" "*.apk" -d ./AnyKernel3/' not in st:
@@ -1068,7 +1073,7 @@ if 'unzip -j -o "${ART}.zip" "*.apk" -d ./AnyKernel3/' not in st:
 if 'ls -lh ./AnyKernel3/*.apk' not in st:
     errs.append('没打印落盘结果')
 # 五个管理器都要能映射到仓库 + workflow + 产物名
-for k in ('SukiSU-Nova/SukiSU-Nova', 'LyraVoid/FinaSU', 'Baka-SU/BaKaSU', 'tiann/KernelSU', 'KernelSU-Next/KernelSU-Next'):
+for k in ('git.nya.shirkneko.top:20003', 'LyraVoid/FinaSU', 'Baka-SU/BaKaSU', 'tiann/KernelSU', 'KernelSU-Next/KernelSU-Next'):
     if k not in st:
         errs.append(f'管理器映射缺 {k}')
 for wfname in ('build-manager.yml', 'build-manager-ci.yml'):
