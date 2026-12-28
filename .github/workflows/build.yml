@@ -1162,6 +1162,14 @@ jobs:
           # 目标存在时补上，目标不存在（对应特性已移除）则跳过。
           bash "$GITHUB_WORKSPACE/scripts/fix-oneplus-soc-symlinks.sh" kernel_platform/soc-repo
 
+          # OnePlus 16 的 6.18 scripts/Makefile.dtbs 默认带 -Wno-interrupt_map，
+          # 公开的 qcom-dtc 3.0 不认这个 check 名（新版 dtc 才有），dtc 会 FATAL。
+          # 删掉这一行后其余 -Wno-* 都是 3.0 认识的检查名。
+          if [ -f kernel_platform/common/scripts/Makefile.dtbs ] && grep -q 'Wno-interrupt_map' kernel_platform/common/scripts/Makefile.dtbs; then
+            sed -i '/Wno-interrupt_map/d' kernel_platform/common/scripts/Makefile.dtbs
+            echo "✅ 已移除旧 dtc 不认识的 -Wno-interrupt_map"
+          fi
+
           KERNEL_REPOS=""
           KERNEL_REPOS_PATH=$(find . -type f -name "build.config.msm.common" | head -n 1)
           if [[ -n "$KERNEL_REPOS_PATH" ]]; then
