@@ -252,10 +252,10 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 
 刷机包根目录里的 apk 是**给你刷完自己装的管理器**，刷入脚本不会自动装它（recovery 里 `pm install` 不可靠）。文件名、版本号完全保持上游原样（如 `SukiSU_Nova_v3.0.1_35204-arm64-v8a-release.apk`），不改名、不改版本串。五个管理器（SukiSU Nova / FinaSU / BaKaSU / KernelSU / KernelSU-Next）走同一套取包逻辑。
 
-- 取包方式：**SukiSU Nova 已迁到 Gitea 镜像（GitHub 仓库的 Actions 产物停在 2026-11-15），直接从镜像最新 release 取通用 APK；其余四个管理器照上游分支写法取 workflow 产物**：
+- 取包方式：**SukiSU Nova 已迁到 Gitea 镜像（GitHub 仓库的 Actions 产物停在 2026-11-15），优先取镜像 manager-ci 预发布的 arm64-v8a APK（跟 main 最新提交一致），没有就取 releases/latest 的通用 APK；其余四个管理器照上游分支写法取 workflow 产物**：
   ```bash
   # 仓库 / workflow 文件 / 产物名，按管理器一一对应（与上游分支原文相同）
-  SukiSU Nova → shirkneko/SukiSU（Gitea 镜像 releases/latest，通用 -release.apk）
+  SukiSU Nova → shirkneko/SukiSU（Gitea 镜像：优先 manager-ci 预发布的 arm64-v8a APK，没有则 releases/latest 通用 APK）
   FinaSU      → LyraVoid/FinaSU        + build-manager.yml    + manager
   BaKaSU      → Baka-SU/BaKaSU         + build-manager.yml    + Manager-release
   KernelSU    → tiann/KernelSU         + build-manager.yml    + manager

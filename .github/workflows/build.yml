@@ -2934,10 +2934,16 @@ jobs:
           case "${SU_MANAGER_NAME:-SukiSU Nova}" in
             "SukiSU Nova")
               MIRROR="https://git.nya.shirkneko.top:20003"
-              APK_URL=$(curl -sS "$MIRROR/api/v1/repos/shirkneko/SukiSU/releases/latest" \
-                | python3 -c 'import sys,json; d=json.load(sys.stdin); print(next((a["browser_download_url"] for a in d.get("assets",[]) if a.get("name","").endswith("-release.apk") and all(k not in a["name"] for k in ("-v8a","-v7a","-riscv64","-x86_64"))), ""))')
+              # 优先取 manager-ci 预发布的 arm64-v8a APK（跟镜像 main 最新提交一致，35207）；
+              # 没有就回落 releases/latest 的通用 APK（最新稳定 release v3.0.1，35203）。
+              APK_URL=$(curl -sS "$MIRROR/api/v1/repos/shirkneko/SukiSU/releases?limit=20" \
+                | python3 -c 'import sys,json; d=json.load(sys.stdin); print(next((a["browser_download_url"] for r in d if r.get("tag_name")=="manager-ci" for a in r.get("assets",[]) if a.get("name","").endswith("-arm64-v8a-release.apk")), ""))')
               if [ -z "$APK_URL" ]; then
-                echo "::warning title=管理器APK::镜像仓库 latest release 里没有通用 APK，本次不带管理器 APK"
+                APK_URL=$(curl -sS "$MIRROR/api/v1/repos/shirkneko/SukiSU/releases/latest" \
+                  | python3 -c 'import sys,json; d=json.load(sys.stdin); print(next((a["browser_download_url"] for a in d.get("assets",[]) if a.get("name","").endswith("-release.apk") and all(k not in a["name"] for k in ("-v8a","-v7a","-riscv64","-x86_64"))), ""))')
+              fi
+              if [ -z "$APK_URL" ]; then
+                echo "::warning title=管理器APK::镜像仓库没有可用 APK，本次不带管理器 APK"
                 exit 0
               fi
               APK_NAME=$(basename "$APK_URL")
