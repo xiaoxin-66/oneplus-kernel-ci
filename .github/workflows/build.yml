@@ -2291,7 +2291,9 @@ jobs:
           fi
 
           # SUSFS配置
-          if [ "${{ github.event.inputs.SUSFS_META }}" != "-1" ]; then
+          # SUSFS_OK=1 才说明补丁真的打上了（例如 android17 上游还没有分支时是 0）；
+          # 没打补丁却开 CONFIG_KSU_SUSFS=y 会因为缺 linux/susfs.h 直接编不过。
+          if [ "${SUSFS_OK:-0}" = "1" ] && [ "${{ github.event.inputs.SUSFS_META }}" != "-1" ]; then
             kcfg_set "CONFIG_KSU_SUSFS=y"
             kcfg_set "CONFIG_KSU_SUSFS_SUS_PATH=y"
             kcfg_set "CONFIG_KSU_SUSFS_SUS_MAP=y"
