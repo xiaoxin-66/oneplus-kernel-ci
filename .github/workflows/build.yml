@@ -1142,6 +1142,14 @@ jobs:
             echo "✅ 已补上 soc-repo/arch/arm64/boot/dts/vendor -> qcom/opensource/devicetree"
           fi
 
+          # OnePlus 16 的 soc-repo 还缺少 drivers/power/oplus 符号链接（OnePlus 15 有），
+          # Kconfig.msm 会 source drivers/power/oplus/Kconfig，不补上会导致 Kconfig 解析失败。
+          if [ -d vendor/oplus/kernel/charger ] && [ ! -e kernel_platform/soc-repo/drivers/power/oplus ]; then
+            mkdir -p kernel_platform/soc-repo/drivers/power
+            ln -s ../../../../vendor/oplus/kernel/charger kernel_platform/soc-repo/drivers/power/oplus
+            echo "✅ 已补上 soc-repo/drivers/power/oplus -> vendor/oplus/kernel/charger"
+          fi
+
           # 如果 dtc 源树自带 BUILD.bazel（例如以后换回 AOSP dtc），Kleaf 的
           # dtc local_repository 会把 soc-repo/BUILD.dtc 链接成 BUILD.bazel，
           # 保留源树的 BUILD.bazel 会冲突，所以这里清掉它。
