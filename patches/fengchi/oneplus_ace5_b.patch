@@ -82,7 +82,7 @@ index a8fff5a..7e730e7 100755
    __trace_puts
    try_to_free_mem_cgroup_pages
    typec_mux_get_drvdata
-@@ -399,3 +444,20 @@
+@@ -407,4 +407,21 @@
    __tracepoint_android_vh_lock_delay_schedule
    __tracepoint_android_vh_lock_task_fork
    __tracepoint_android_vh_lock_task_exit
@@ -103,6 +103,7 @@ index a8fff5a..7e730e7 100755
 +  scx_irq_work_lastq_ws
 +  ext_module_loaded
 +  hmbird_dir
+   finish_rcuwait
 diff --git a/arch/arm64/configs/defconfig b/arch/arm64/configs/defconfig
 old mode 100644
 new mode 100755
@@ -134,16 +135,20 @@ new mode 100755
 index f50c622..033a82f
 --- a/include/linux/sched.h
 +++ b/include/linux/sched.h
-@@ -1557,6 +1557,9 @@ struct task_struct {
+@@ -1559,9 +1559,13 @@ struct task_struct {
  #ifdef CONFIG_SLIM_SCHED
  	ANDROID_KABI_USE(2, unsigned long sched_prop);
  	ANDROID_KABI_USE(3, struct sched_ext_entity *scx);
+ 	ANDROID_KABI_USE(4, struct task_dma_buf_info *dmabuf_info);
 +#elif defined(CONFIG_HMBIRD_SCHED)
 +	ANDROID_KABI_USE(2, struct sched_ext_entity *scx);
 +	ANDROID_KABI_RESERVE(3);
++	ANDROID_KABI_USE(4, struct task_dma_buf_info *dmabuf_info);
  #else
- 	ANDROID_KABI_RESERVE(2);
+ 	ANDROID_KABI_USE(2, struct task_dma_buf_info *dmabuf_info);
  	ANDROID_KABI_RESERVE(3);
+ 	ANDROID_KABI_RESERVE(4);
+ #endif
 @@ -1648,6 +1651,54 @@ static inline pid_t task_pgrp_vnr(struct task_struct *tsk)
  	return __task_pid_nr_ns(tsk, PIDTYPE_PGID, NULL);
  }
@@ -762,9 +767,10 @@ index 127fece..47cc36f 100755
  
  DECLARE_RESTRICTED_HOOK(android_rvh_set_cpus_allowed_comm,
  	TP_PROTO(struct task_struct *p, const struct cpumask *new_mask),
-@@ -478,6 +498,30 @@ DECLARE_HOOK(android_vh_task_ux_op,
- 	TP_PROTO(struct task_struct *tsk, int op, void *buf),
- 	TP_ARGS(tsk, op, buf));
+@@ -495,7 +495,31 @@ DECLARE_HOOK(android_vh_cpu_cgroup_css_free,
+ DECLARE_HOOK(android_vh_cpu_cgroup_css_free,
+ 	TP_PROTO(struct cgroup_subsys_state *css),
+ 	TP_ARGS(css));
  
 +DECLARE_HOOK(android_vh_scx_select_cpu_dfl,
 +	TP_PROTO(struct task_struct *p, s32 *cpu),
@@ -8966,16 +8972,17 @@ index f74c34a..e6d739b 100755
  EXPORT_TRACEPOINT_SYMBOL_GPL(android_rvh_detach_entity_load_avg);
  EXPORT_TRACEPOINT_SYMBOL_GPL(android_rvh_update_load_sum);
  EXPORT_TRACEPOINT_SYMBOL_GPL(android_rvh_update_load_avg);
-@@ -120,3 +125,9 @@ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_prio_inheritance);
- EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_prio_restore);
- EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_set_task_comm);
- EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_task_ux_op);
+@@ -125,3 +125,9 @@ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_cpu_cgroup_css_alloc);
+ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_cpu_cgroup_css_alloc_early);
+ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_cpu_cgroup_css_alloc);
+ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_cpu_cgroup_css_free);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_scx_select_cpu_dfl);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_scx_update_task_scale_time);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_check_preempt_curr_scx);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_task_fits_cpu_scx);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_scx_cpu_exclusive);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_scx_consume_dsq_allowed);
+
 diff --git a/kernel/time/tick-sched.c b/kernel/time/tick-sched.c
 index 5092882..1b0df76 100644
 --- a/kernel/time/tick-sched.c

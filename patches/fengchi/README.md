@@ -106,3 +106,8 @@
   于是 `kernel/sched/core.c` 里 `#ifdef CONFIG_HMBIRD_SCHED` 内的调用报
   `call to undeclared function 'hmbird_set_sched_prop'`。现已把该块整体搬到 `task_nice()` 函数体之后
   （注释闭合之后），`#ifdef CONFIG_HMBIRD_SCHED` 与 `#endif` 成对，仍 73 文件、零 reject。
+
+## 2026-12-29：对齐 Android 17 的 6.1.157 源码
+
+Ace 5 的 17 系统源码走官方同板分支 `oneplus/sm8650_b_16.0.0_oneplus_13r`（6.1.157）。
+`oneplus_ace5_b.patch` 已按它重锚 4 个文件：`include/linux/sched.h`（6.1.157 新增的 `task_dma_buf_info` KABI 槽 / `CONFIG_HMBIRD_SCHED` 分支）、`include/trace/hooks/sched.h`、`kernel/sched/vendor_hooks.c`、`android/abi_gki_aarch64_oplus`（尾部上下文）。6.1.141 的版本在 git 历史里。
