@@ -1,0 +1,4 @@
+# Android 17 官方(OnePlusOSS)没发 17 源码分支的 SoC：用其他仓库的同款 17 源码替代 common
+# soc	owner	repo	branch	note
+sm8650	Enawba	android_kernel_common_oneplus_sm8650	oneplus/sm8650_c_17.0.0_oneplus12	6.1.157 fork (oneplus12 同 SoC)
+sm8550	Enawba	android_kernel_common_oneplus_sm8550	oneplus/sm8550_c_17.0.0_oneplus_open	5.15.197 fork (oneplus_open 同 SoC)

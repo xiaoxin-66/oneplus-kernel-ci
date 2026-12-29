@@ -1164,6 +1164,27 @@ jobs:
             echo "✅ 已生成 .repo/local_manifests/oneplus_public.xml"
           fi
 
+          # Android 17：OnePlusOSS 没发 17 源码分支的 SoC，用其他仓库的同款 17 源码
+          # （tools/android17-source-overrides.tsv 逐 SoC 登记）替换 common 那条 project。
+          if [ "${ANDROID_SHORT_VERSION:-}" = "17" ] && [ -f "$GITHUB_WORKSPACE/tools/android17-source-overrides.tsv" ]; then
+            A17O=$(awk -F'\t' -v c="${CPU:-}" '!/^#/ && $1==c {print $2"\t"$3"\t"$4; exit}' "$GITHUB_WORKSPACE/tools/android17-source-overrides.tsv")
+            if [ -n "$A17O" ]; then
+              IFS=$'\t' read -r A17_OWNER A17_REPO A17_BR <<< "$A17O"
+              mkdir -p .repo/local_manifests
+              cat > .repo/local_manifests/oneplus_a17src.xml <<XML
+          <?xml version="1.0" encoding="UTF-8"?>
+          <manifest>
+            <remote fetch="https://github.com/${A17_OWNER}" name="a17src"/>
+            <remove-project name="${A17_REPO}"/>
+            <project remote="a17src" name="${A17_REPO}" path="kernel_platform/common" revision="${A17_BR}">
+              <linkfile dest="kernel_platform/.source_date_epoch_dir" src="."/>
+            </project>
+          </manifest>
+          XML
+              echo "✅ Android 17 替代源码：${A17_OWNER}/${A17_REPO}@${A17_BR}（common）"
+            fi
+          fi
+
           repo sync -c -j$(( $(nproc) * 2 )) --no-clone-bundle --no-tags --force-sync
 
           # OnePlus 16 的 soc-repo 缺少 arch/arm64/boot/dts/vendor 符号链接

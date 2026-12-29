@@ -1716,6 +1716,7 @@ grep -q 'sched_assist/osi_healthinfo.h' "$ROOT/scripts/fix-oneplus-soc-symlinks.
 grep -q 'TBL_ANDROID' "$WF" && ok "17 适配：机型表 Android 大版本覆盖源码分支版本（17.0.0）" || bad "机型表 Android 大版本没覆盖源码分支版本"
 [ -f "$ROOT/tools/android17-kernel-versions.tsv" ] && [ "$(grep -vc '^#' "$ROOT/tools/android17-kernel-versions.tsv")" = "33" ] && grep -q 'android17-kernel-versions.tsv' "$WF" && ok "17 内核号：33 机型原厂 17 SUBLEVEL 表 + CI 自动对齐" || bad "17 内核号对齐表没接"
 grep -q 'A17_SUFFIX' "$WF" && ok "17 内核号：SUFFIX 留空时自动用原厂 17 整段后缀（release 串逐字一致）" || bad "17 原厂整段后缀没接"
+[ -f "$ROOT/tools/android17-source-overrides.tsv" ] && grep -q 'android17-source-overrides.tsv' "$WF" && ok "17 替代源码：SoC 级 override 表 + CI 替换 common 仓库" || bad "17 替代源码 override 没接"
 grep -q 'out/\*/dist/Image' "$WF" && grep -q "not -path '\*16k\*'" "$WF" && ok "6.18 产物：Image 候选含 Kleaf dist 且避开 16k 那套（原厂 -4k）" || bad "6.18 Kleaf dist Image 候选没接/没避开 16k"
 grep -q 'out/\*/dist/vmlinux' "$ROOT/tools/patch_crc_targeted.py" && ok "6.18 产物：patch_crc_targeted 的 vmlinux 候选含 Kleaf dist" || bad "patch_crc_targeted 找不到 Kleaf dist 的 vmlinux"
 python3 "$ROOT/scripts/make-public-manifest.py" --help 2>&1 | grep -q -- '--fork-owner' && grep -q 'A17_FORK_OWNER="xiaoxin-66"' "$WF" && ok "17 源码库：make-public-manifest 支持 --fork-owner，CI 对 oneplus_16 换用 xiaoxin-66 的 fork" || bad "17 源码库 fork 没接进 CI"
