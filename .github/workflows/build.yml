@@ -1124,10 +1124,17 @@ jobs:
             fi
             base64 -d /tmp/kernel_manifest.b64 > /tmp/kernel_manifest.xml
             mkdir -p .repo/local_manifests
+            # OnePlus 16 的 17 源码已 fork 到 xiaoxin-66（补好缺失的 symlink / dtbs 修复），
+            # 走自家源码库：把设备清单里的 OnePlusOSS origin 项目换成 fork。
+            A17_FORK_OWNER=""
+            case "$FILE" in
+              oneplus_16|oneplus_16_aosp) A17_FORK_OWNER="xiaoxin-66" ;;
+            esac
             python3 "$GITHUB_WORKSPACE/scripts/make-public-manifest.py" \
               --device-manifest "$GITHUB_WORKSPACE/.repo/manifests_fallback/${MANIFEST_FILE}" \
               --kernel-manifest /tmp/kernel_manifest.xml \
-              --output .repo/local_manifests/oneplus_public.xml
+              --output .repo/local_manifests/oneplus_public.xml \
+              --fork-owner "$A17_FORK_OWNER"
             echo "✅ 已生成 .repo/local_manifests/oneplus_public.xml"
           fi
 

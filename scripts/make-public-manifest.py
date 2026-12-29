@@ -35,6 +35,11 @@ def main():
         default="kernel.build.lnx.3.0.r2-rel",
         help="public Qualcomm dtc branch used when the device manifest's 4.0 SHA is not public",
     )
+    parser.add_argument(
+        "--fork-owner",
+        default="",
+        help="override the OnePlusOSS origin projects with this GitHub account's forks",
+    )
     args = parser.parse_args()
 
     device = ET.parse(args.device_manifest).getroot()
@@ -55,10 +60,33 @@ def main():
         "remote",
         {"fetch": args.aosp_fetch, "name": args.aosp_remote},
     )
+    if args.fork_owner:
+        ET.SubElement(
+            out,
+            "remote",
+            {"fetch": f"https://github.com/{args.fork_owner}", "name": "xiaoxin"},
+        )
 
     replaced = 0
+    forked = 0
     missing = []
     for project in device.findall("project"):
+        if project.get("remote") == "origin" and args.fork_owner:
+            ET.SubElement(out, "remove-project", {"name": project.get("name")})
+            fork_project = ET.SubElement(
+                out,
+                "project",
+                {
+                    "remote": "xiaoxin",
+                    "name": project.get("name"),
+                    "path": project.get("path"),
+                    "revision": project.get("revision") or "",
+                },
+            )
+            for linkfile in project.findall("linkfile"):
+                ET.SubElement(fork_project, "linkfile", dict(linkfile.attrib))
+            forked += 1
+            continue
         if project.get("remote") != "clo-la":
             continue
 
@@ -133,6 +161,8 @@ def main():
         handle.write("\n")
 
     print(f"Replaced {replaced} CLO projects with AOSP projects -> {args.output}")
+    if forked:
+        print(f"Forked {forked} OnePlusOSS projects to {args.fork_owner} -> {args.output}")
     return 0
 
 

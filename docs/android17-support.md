@@ -95,3 +95,15 @@ CI 新增 **Symbol Align Check** 步骤（`continue-on-error: true`）：构建�
 
 - `CONFIG_GENDWARFKSYMS=y`：SukiSU 的 `kernel/kbuild-config/cflags.mk` 在非 DEBUG 构建里给 unity 的 `core/init.o` 加 `-g0`；该对象里有 KPM 的 `EXPORT_SYMBOL`，gendwarfksyms 要读它的 DWARF → 报 `dwarf_get_units failed: no debugging information?`。CI 在 `KERNEL_MM>=618` 时去掉这个 `-g0`。
 - `CONFIG_WERROR=y` → `link-vmlinux.sh` 给 `resolve_btfids` 传 `--fatal_warnings`；KSU 集成后的 BTF 有同名重复类型（`WARN: multiple IDs found for 'module' ...`）→ `vmlinux.unstripped ... Error 255`。6.1/6.12 的老构建本来也有这几条 WARN，只是没有 `--fatal_warnings`。CI 在 6.18 里 `kcfg_set CONFIG_WERROR=n`。
+
+## 自建 OnePlus 16 源码库（fork）
+
+OnePlus 16 的 17 系统源码已 fork 到 `xiaoxin-66`（分支都是 `oneplus/sm8975_c_17.0_oneplus_16`）：
+
+| fork 仓库 | 改动 |
+|---|---|
+| `xiaoxin-66/android_kernel_common_oneplus_sm8975` | 去掉 `scripts/Makefile.dtbs` 里旧 qcom-dtc 不认的 `-Wno-interrupt_map` |
+| `xiaoxin-66/android_kernel_oneplus_sm8975` | 补 25 条缺失的 OPLUS 符号链接（`include/soc/oplus/*`、`include/linux/sa_*`、`include/linux/osi_healthinfo.h` → `sched_assist/` 等） |
+| `xiaoxin-66/android_kernel_modules_and_devicetree_oneplus_sm8975` | 原样 fork（备用） |
+
+CI 的 `make-public-manifest.py` 新增 `--fork-owner`：给 `oneplus_16` / `oneplus_16_aosp` 生成公共清单时，把设备清单里 `OnePlusOSS` 的 origin 项目换成 `xiaoxin-66` 的 fork。其余机型仍走 OnePlusOSS 原厂源。
