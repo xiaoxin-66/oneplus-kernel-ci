@@ -1527,6 +1527,20 @@ jobs:
           echo "KSU_DIR=$KSU_DIR" >> "$GITHUB_ENV"
           cd "$KSU_DIR"
 
+          # Android 17 / 6.12+ 的 GKI 开了 CONFIG_GENDWARFKSYMS：导出符号的 .o 必须带 DWARF，
+          # 否则 gendwarfksyms 直接报 "dwarf_get_units failed: no debugging information?"。
+          # SukiSU 的 cflags.mk 在非 DEBUG 构建里给 unity 的 core/init.o 加了 -g0（该 .o 里有
+          # KPM 的 EXPORT_SYMBOL），把这个 -g0 去掉，让它沿用内核原本的 -g。
+          # （15/15t 走 Kleaf 的 6.12 也一样会触发 gendwarfksyms，不能只限 6.18）
+          if [ "${KERNEL_MM:-0}" -ge 612 ]; then
+            for CF in "$KSU_DIR"/kernel/kbuild-config/cflags.mk "$KSU_DIR"/kbuild-config/cflags.mk; do
+              if [ -f "$CF" ] && grep -q -- '-g0' "$CF"; then
+                sed -i 's/ -g0//g' "$CF"
+                echo "✅ 已去掉 $(basename "$(dirname "$CF")")/cflags.mk 的 -g0（gendwarfksyms 需要 DWARF）"
+              fi
+            done
+          fi
+
           # ===== UAPI7 补丁（builtin-new 内核层 + main 管理器）=====
           UAPI7_PATCH="${GITHUB_WORKSPACE:-.}/patches/fengchi/builtin_new_uapi7.patch"
           if [ -f "$UAPI7_PATCH" ] && { [ "$SU_MANAGER" = "SukiSU Nova" ] || [ "$SU_MANAGER" = "SukiSU-Nova" ] || [ "$SU_MANAGER" = "SukiSU" ]; } && [ "$KSU_BUILTIN_BRANCH" = "builtin-new" ]; then
@@ -1917,6 +1931,10 @@ jobs:
             patch -p1 -F 0 --forward < ./fengchi_port.patch 2>&1 | tee fengchi_port.log || true
             grep -c "with fuzz" fengchi_port.log 2>/dev/null || true
             if find . -name '*.rej' | grep -q .; then
+              echo "补丁有 reject，尝试修复 OnePlus 源码的已知 hunk（fork.c / sched/core.c）..."
+              python3 "${GITHUB_WORKSPACE:-.}/scripts/fix-fengchi-fork.py"
+            fi
+            if find . -name '*.rej' | grep -q .; then
               echo "::warning title=风驰移植未完成::以下文件存在 reject，需要在仓库 patches/fengchi/${CLEAN_FILE}.patch 放一份针对本机型源码手工修改好的补丁"
               find . -name '*.rej'
               echo "❌ 移植未收敛，已停止（避免产出半残内核）"
@@ -1943,8 +1961,13 @@ jobs:
           if [[ -f "fengchi_${CLEAN_FILE}.patch" ]]; then
             echo "正在打风驰补丁"
             dos2unix "fengchi_${CLEAN_FILE}.patch"
-            patch -p1 -F 0 < "fengchi_${CLEAN_FILE}.patch"
-            echo "fengchi_patch完成"
+            PATCH_RC=0
+            patch -p1 -F 0 < "fengchi_${CLEAN_FILE}.patch" || PATCH_RC=$?
+            echo "fengchi_patch完成（patch rc=$PATCH_RC）"
+            if find . -name '*.rej' | grep -q .; then
+              echo "补丁有 reject，尝试修复 OnePlus 源码的已知 hunk（fork.c / sched/core.c）..."
+              python3 "${GITHUB_WORKSPACE:-.}/scripts/fix-fengchi-fork.py"
+            fi
             source $REJ_CHECKER
             check_rejects .
           else
@@ -2627,7 +2650,41 @@ jobs:
               LTO=thin SYSTEM_DLKM_RE_SIGN=0 BUILD_SYSTEM_DLKM=0 KMI_SYMBOL_LIST_STRICT_MODE=0 ./kernel_platform/oplus/build/oplus_build_kernel.sh ${{ env.CPUD }} ${{ env.BUILD_METHOD }}
             fi
           else
-            LTO=thin SYSTEM_DLKM_RE_SIGN=0 BUILD_SYSTEM_DLKM=0 KMI_SYMBOL_LIST_STRICT_MODE=0 ./kernel_platform/oplus/build/oplus_build_kernel.sh ${{ env.CPUD }} ${{ env.BUILD_METHOD }}
+            if [ ! -f ./kernel_platform/oplus/build/oplus_build_kernel.sh ] && [ -f ./kernel/oplus/build/oplus_build_kernel.sh ]; then
+              echo "ℹ️ 检测到天玑 devtree 布局（kernel/ + vendor/），改用 kernel/oplus/build/oplus_build_kernel.sh 构建"
+              # codelinaro 同步的 prebuilts/external 在 kernel_platform/ 下，而 devtree 的 Kleaf 工作区以 kernel/ 为根（kernel/WORKSPACE）
+              [ -e kernel/prebuilts ] || ln -s ../kernel_platform/prebuilts kernel/prebuilts
+              [ -e kernel/external ] || ln -s ../kernel_platform/external kernel/external
+              [ -e prebuilts ] || ln -s kernel_platform/prebuilts prebuilts
+              [ -e external ] || ln -s kernel_platform/external external
+              # 与官方 oplus_build_kernel.sh 相同的顺序；跳过需要 DWS/DrvGen 的 build_dt_cmd（CI 只需要 Image）
+              source kernel/oplus/build/oplus_setup.sh ${{ env.CPUD }} ${{ env.BUILD_METHOD }}
+              init_build_environment
+              source kernel/oplus/build/oplus_build_function.sh
+              build_start_time
+              set +e
+              build_kernel_cmd
+              BUILD_RC=$?
+              set -e
+              build_end_time
+              # 让后续 Verify Kernel Release and Exports / Make AnyKernel3 步骤按既有路径找到 Image
+              IMG_OUT=kernel_platform/out/arch/arm64/boot/Image
+              mkdir -p "$(dirname "$IMG_OUT")"
+              FOUND_IMG=""
+              for c in "${KERNEL_IMG}/Image" kernel/bazel-bin/kernel_device_modules-*/mgk_*_kernel_aarch64.*/Image "${DIST_DIR}/Image" out_krn/target/product/*/obj/KLEAF_OBJ/dist/Image; do
+                if [ -f "$c" ]; then FOUND_IMG="$c"; break; fi
+              done
+              if [ -z "$FOUND_IMG" ]; then
+                echo "::error title=Image 缺失::devtree 构建未产出 Image（build_kernel_cmd rc=${BUILD_RC}），bazel 日志尾部："
+                tail -n 60 LOGDIR/build_*.log 2>/dev/null || true
+                tail -n 60 LOGDIR/run_*.log 2>/dev/null || true
+                exit 1
+              fi
+              cp "$FOUND_IMG" "$IMG_OUT"
+              echo "✅ devtree 构建完成，已复制 Image: $FOUND_IMG → $IMG_OUT"
+            else
+              LTO=thin SYSTEM_DLKM_RE_SIGN=0 BUILD_SYSTEM_DLKM=0 KMI_SYMBOL_LIST_STRICT_MODE=0 ./kernel_platform/oplus/build/oplus_build_kernel.sh ${{ env.CPUD }} ${{ env.BUILD_METHOD }}
+            fi
           fi
 
       - name: Verify Kernel Release and Exports
