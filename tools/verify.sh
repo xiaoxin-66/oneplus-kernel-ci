@@ -132,7 +132,9 @@ else:
     if 'client_payload.devices' not in str(penv.get('IN_DEVICES', '')): errs.append('prep 的 IN_DEVICES 没读 client_payload.devices')
 if 'DYNAMIC_REPO' in inp: errs.append('DYNAMIC_REPO 输入应已移除（auto 固定）')
 devs = json.load(open(os.path.join(root, 'devices.json')))
-opts = inp['FILE']['options']
+opts_raw = inp['FILE']['options']
+opts = [o.split(' · ')[0] for o in opts_raw]
+if any(' · Android ' not in o for o in opts_raw): errs.append('FILE 下拉有选项没带 Android/内核版本标注')
 if len(devs) != len(opts): errs.append(f'devices.json {len(devs)} 台 != 下拉 {len(opts)} 台')
 if len(set(devs)) != len(devs): errs.append('devices.json 有重复机型')
 if set(devs) != set(opts): errs.append('devices.json 与 FILE 下拉不一致：' + str(set(devs) ^ set(opts)))
@@ -158,6 +160,10 @@ elif json.loads(got.get('devices', 'null')) != ['oneplus_13_b']: errs.append('�
 elif got.get('nocache') != 'false': errs.append('单台未勾停用缓存时 nocache 应为 false，实得 ' + str(got.get('nocache')))
 r, got = run_plan('', 'oneplus_13_b', req='true')
 if got.get('nocache') != 'true': errs.append('单台勾了停用缓存时 nocache 应为 true，实得 ' + str(got.get('nocache')))
+# ①b FILE 下拉带「 · Android 17 · 6.1.157」版本标注 → plan 要剥掉后缀只留机型 id
+r, got = run_plan('', 'oneplus_13_b · Android 17 · 6.1.157')
+if r.returncode != 0 or json.loads(got.get('devices', 'null') or 'null') != ['oneplus_13_b']:
+    errs.append('带版本标注的 FILE 没剥掉后缀：%s' % got.get('devices'))
 
 # ② 多选 + 简写 + 去重 + 中文逗号/空格
 r, got = run_plan('13b, ace5_b，pad_4  ace5_b')

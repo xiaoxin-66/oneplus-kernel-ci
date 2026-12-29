@@ -6,67 +6,67 @@ on:
         type: choice
         description: "配置文件//Configuration file"
         required: true
-        default: oneplus_15
+        default: "oneplus_15 · Android 17 · 6.12.69"
         options:
-          - oneplus_nord_n30_se_5g_v
-          - oneplus_10r_v
-          - oneplus_nord_3_b
-          - oneplus_ace_v
-          - oneplus_ace_race_v
-          - oneplus_10_pro_b
-          - oneplus_10t_v
-          - oneplus_11r_b
-          - oneplus_ace2_b
-          - oneplus_pad_lite_b
-          - oneplus_pad_mt6983_b
-          - oneplus_ace_2v_b
-          - oneplus_ace_pro_v
-          - oneplus_11_b
-          - oneplus_12r_b
-          - oneplus_ace2_pro_b
-          - oneplus_ace3_b
-          - oneplus_open_b
-          - oneplus_nord_ce4_b
-          - oneplus_n6_b
-          - oneplus_n6x_b
-          - oneplus_12_b
-          - oneplus_pad_go_2_b
-          - oneplus_turbo_6x_b
-          - oneplus_nord_ce4_lite_5g_b
-          - oneplus_nord_ce6
-          - oneplus_nord_ce6_lite_b
-          - oneplus_turbo_6v
-          - oneplus_nord_4_b
-          - oneplus_ace_3v_b
-          - oneplus_pad_mt6897_b
-          - oneplus_13r_b
-          - oneplus_ace3_pro_b
-          - oneplus_ace5_b
-          - oneplus_pad_pro_b
-          - oneplus_pad2_b
-          - oneplus_nord_ce5_b
-          - oneplus_nord_5_b
-          - oneplus_ace5_pro_b
-          - oneplus_13_b
-          - oneplus_13t_b
-          - oneplus_13s_b
-          - oneplus_pad_2_pro_b
-          - oneplus_pad_3_b
-          - oneplus_ace5_race_b
-          - oneplus_ace5_ultra_b
-          - oneplus_pad2_mt6991_b
-          - oneplus_ace_6
-          - oneplus_turbo_6
-          - oneplus_nord_6
-          - oneplus_ace_6t
-          - oneplus_15r
-          - oneplus_15
-          - oneplus_15t
-          - oneplus_pad_3_pro
-          - oneplus_pad_4
-          - oneplus_ace6_ultra
-          - oneplus_16
-          - oneplus_16_aosp
+          - "oneplus_nord_n30_se_5g_v · Android 15 · 6.6.30"
+          - "oneplus_10r_v · Android 15 · 5.10.209"
+          - "oneplus_nord_3_b · Android 16 · 5.10.236"
+          - "oneplus_ace_v · Android 17 · 5.10.236"
+          - "oneplus_ace_race_v · Android 17 · 5.10.226"
+          - "oneplus_10_pro_b · Android 17 · 5.10.236"
+          - "oneplus_10t_v · Android 15 · 5.10.236"
+          - "oneplus_11r_b · Android 16 · 5.10.236"
+          - "oneplus_ace2_b · Android 17 · 5.10.246"
+          - "oneplus_pad_lite_b · Android 16 · 6.12.23"
+          - "oneplus_pad_mt6983_b · Android 17 · 6.1.172"
+          - "oneplus_ace_2v_b · Android 17 · 5.10.246"
+          - "oneplus_ace_pro_v · Android 17 · 5.10.236"
+          - "oneplus_11_b · Android 17 · 5.15.197"
+          - "oneplus_12r_b · Android 16 · 5.15.197"
+          - "oneplus_ace2_pro_b · Android 17 · 5.15.197"
+          - "oneplus_ace3_b · Android 17 · 5.15.197"
+          - "oneplus_open_b · Android 16 · 5.15.180"
+          - "oneplus_nord_ce4_b · Android 16 · 5.15.180"
+          - "oneplus_n6_b · Android 16 · 5.15.197"
+          - "oneplus_n6x_b · Android 16 · 5.15.197"
+          - "oneplus_12_b · Android 17 · 6.1.157"
+          - "oneplus_pad_go_2_b · Android 16 · 6.1.134"
+          - "oneplus_turbo_6x_b · Android 17 · 6.1.157"
+          - "oneplus_nord_ce4_lite_5g_b · Android 16 · 6.1.141"
+          - "oneplus_nord_ce6 · Android 16 · 6.1.141"
+          - "oneplus_nord_ce6_lite_b · Android 16 · 6.1.134"
+          - "oneplus_turbo_6v · Android 17 · 6.1.157"
+          - "oneplus_nord_4_b · Android 16 · 6.1.157"
+          - "oneplus_ace_3v_b · Android 17 · 6.1.157"
+          - "oneplus_pad_mt6897_b · Android 16 · 6.1.134"
+          - "oneplus_13r_b · Android 16 · 6.1.157"
+          - "oneplus_ace3_pro_b · Android 17 · 6.1.157"
+          - "oneplus_ace5_b · Android 17 · 6.1.157"
+          - "oneplus_pad_pro_b · Android 17 · 6.1.157"
+          - "oneplus_pad2_b · Android 17 · 6.6.118"
+          - "oneplus_nord_ce5_b · Android 16 · 6.1.157"
+          - "oneplus_nord_5_b · Android 16 · 6.1.157"
+          - "oneplus_ace5_pro_b · Android 17 · 6.6.118"
+          - "oneplus_13_b · Android 17 · 6.6.118"
+          - "oneplus_13t_b · Android 17 · 6.6.118"
+          - "oneplus_13s_b · Android 16 · 6.6.118"
+          - "oneplus_pad_2_pro_b · Android 17 · 6.6.89"
+          - "oneplus_pad_3_b · Android 16 · 6.6.118"
+          - "oneplus_ace5_race_b · Android 17 · 6.1.172"
+          - "oneplus_ace5_ultra_b · Android 17 · 6.6.118"
+          - "oneplus_pad2_mt6991_b · Android 16 · 6.6.89"
+          - "oneplus_ace_6 · Android 17 · 6.6.118"
+          - "oneplus_turbo_6 · Android 17 · 6.6.118"
+          - "oneplus_nord_6 · Android 16 · 6.6.89"
+          - "oneplus_ace_6t · Android 17 · 6.12.69"
+          - "oneplus_15r · Android 16 · 6.12.38"
+          - "oneplus_15 · Android 17 · 6.12.69"
+          - "oneplus_15t · Android 17 · 6.12.69"
+          - "oneplus_pad_3_pro · Android 17 · 6.12.69"
+          - "oneplus_pad_4 · Android 16 · 6.12.58"
+          - "oneplus_ace6_ultra · Android 17 · 6.12.69"
+          - "oneplus_16 · Android 17 · 6.18.21"
+          - "oneplus_16_aosp · Android 17 · 6.18.21"
       SUSFS_CI:
         type: choice
         description: "SUSFS模块下载调用方向//SUSFS module branch"
@@ -204,6 +204,9 @@ jobs:
           SEL: ${{ github.event.inputs.FILE }}
         run: |
           set -euo pipefail
+          # FILE 下拉的选项文字带「 · Android 17 · 6.1.157」后缀（给表单里的人看），
+          # 真正传给下游的机型 id 是「 · 」之前那一段。
+          SEL="${SEL%% · *}"
           echo "devices=[\"${SEL}\"]" >> "$GITHUB_OUTPUT"
           echo "count=1" >> "$GITHUB_OUTPUT"
           echo "单机型模式：${SEL}"

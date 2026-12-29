@@ -22,14 +22,14 @@
 
 ## 二、参数说明
 
-`Run workflow` 表单共 24 个输入（手填机型的 `DEVICES` 已删除，机型只从 issue 勾选来），全部有默认值，熟悉后按需改。
+`Run workflow` 表单共 23 个输入（手填机型的 `DEVICES` 已删除，机型只从 issue 勾选来），全部有默认值，熟悉后按需改。
 
 ### 机型与版本标识
 
 | 参数 | 类型 | 默认 | 说明 |
 |---|---|---|---|
 | ~~`DEVICES`~~ | — | — | **已删除**。机型不再在表单里手打，只能从 issue 模板勾选（`repository_dispatch` 投递）；表单里想单台编就用 `FILE` |
-| `FILE` | 下拉 | `oneplus_15` | 单机型配置，59 个选项覆盖一加手机与平板常用机型（含 `_b` / `_v` / `_u` / `_t` / `_s` 变体）（Nord / Ace / 数字旗舰 / Pad）。勾选式入口（issue）送来的机型优先；只选 `FILE` 就只编这一台 |
+| `FILE` | 下拉 | `oneplus_15 · Android 17 · 6.12.69` | 单机型配置，59 个选项覆盖一加手机与平板常用机型（含 `_b` / `_v` / `_u` / `_t` / `_s` 变体）（Nord / Ace / 数字旗舰 / Pad）。选项文字带 `· Android 17 · 6.1.157` 的 Android 大版本 / 内核版本标注，`plan` 会自动剥掉后缀只留机型 id。勾选式入口（issue）送来的机型优先；只选 `FILE` 就只编这一台 |
 | `SUFFIX` | 文本 | 空 | 自定义内核后缀。留空自动生成随机伪官方后缀，填 `-1` 关闭后缀 |
 | `RESUBLEVEL` | 文本 | 空 | 自定义内核 SUBLEVEL 等级欺骗 |
 | `BUILD_TIME` | 文本 | `Wed Jul 15 11:18:49 UTC 2026` | 自定义构建时间。填 `F` 使用当前 UTC 时间，填 `-1` 关闭 |
@@ -678,7 +678,7 @@ cat /proc/kallsyms | grep -c hmbird                    # 内核里有没有 hmbi
 
 ## 八、向下兼容低版本内核（5.10 / 5.15）
 
-低版本内核刷入后不开机，绝大多数不是编译器问题，而是这几类改动把老内核弄坏了。工作流现在会自动识别并规避，不需要新参数（表单已用到 24 个，接近硬上限）。
+低版本内核刷入后不开机，绝大多数不是编译器问题，而是这几类改动把老内核弄坏了。工作流现在会自动识别并规避，不需要新参数（表单已用到 23 个，接近硬上限）。
 
 ### 自动兼容（`LEGACY_COMPAT`，内核主版本 < 6.1 时自动开启）
 
@@ -786,7 +786,7 @@ GitHub 的 `workflow_dispatch` 本身**不支持多选控件**（`type: choice` 
 
 | 文件 | 作用 |
 |---|---|
-| `.github/ISSUE_TEMPLATE/build.yml` | issue 模板「一键编译（多选机型）」：59 台按系列分成 5 组复选框（每项形如 `Ace 5（oneplus_ace5_b）`）+ 4 组编译选项复选框（全部是勾选，**没有任何需要手打的输入框**） |
+| `.github/ISSUE_TEMPLATE/build.yml` | issue 模板「一键编译（多选机型）」：59 台按系列分成 5 组复选框（每项形如 `Ace 5（oneplus_ace5_b）· Android 17 · 6.1.157`，带 Android 大版本 / 内核版本）+ 4 组编译选项复选框（全部是勾选，**没有任何需要手打的输入框**） |
 | `.github/workflows/build-from-issue.yml` | 认标题前缀 `[build]` 的 issue → 解析正文里勾上的 `- [x]` → `gh api /dispatches`（`repository_dispatch`，机型与选项全在 `client_payload` 里）→ 抓到这次运行后回评论和链接 |
 | `scripts/issues-devices.py` | 抠 `- [x]` 行里的 `oneplus_*`，对照 `devices.json` 校验、去重、保持表单顺序；一个都没勾就输出空 |
 | `scripts/issues-options.py` | 抠选项行末尾的 `（KEY）` / `（KEY=值）`，转成 `client_payload` 的键值（没勾＝`false` / `N/A`） |
