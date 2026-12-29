@@ -1892,11 +1892,12 @@ jobs:
           echo "KSU_DIR=$KSU_DIR" >> "$GITHUB_ENV"
           cd "$KSU_DIR"
 
-          # Android 17 / 6.18 的 GKI 开了 CONFIG_GENDWARFKSYMS：导出符号的 .o 必须带 DWARF，
+          # Android 17 / 6.12+ 的 GKI 开了 CONFIG_GENDWARFKSYMS：导出符号的 .o 必须带 DWARF，
           # 否则 gendwarfksyms 直接报 "dwarf_get_units failed: no debugging information?"。
           # SukiSU 的 cflags.mk 在非 DEBUG 构建里给 unity 的 core/init.o 加了 -g0（该 .o 里有
-          # KPM 的 EXPORT_SYMBOL），6.18 上把这个 -g0 去掉，让它沿用内核原本的 -g。
-          if [ "${KERNEL_MM:-0}" -ge 618 ]; then
+          # KPM 的 EXPORT_SYMBOL），把这个 -g0 去掉，让它沿用内核原本的 -g。
+          # （6.15/15t 走 Kleaf 的 6.12 也一样会触发 gendwarfksyms，不能只限 6.18）
+          if [ "${KERNEL_MM:-0}" -ge 612 ]; then
             for CF in "$KSU_DIR"/kernel/kbuild-config/cflags.mk "$KSU_DIR"/kbuild-config/cflags.mk; do
               if [ -f "$CF" ] && grep -q -- '-g0' "$CF"; then
                 sed -i 's/ -g0//g' "$CF"
