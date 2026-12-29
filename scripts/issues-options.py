@@ -6,6 +6,7 @@
 约定（写死在 issue 模板每个选项 label 末尾的括号里）：
   - [x] 风驰驱动 HMBIRD 1.0（SCHED_HMBIRD）        → 布尔键：勾上 true，没勾 false
   - [x] KPM 修补（kptools -p -s 123，推荐）（KPM=KPM）  → 三选一：勾上取等号右边
+  - [x] SukiSU Nova（SU_MANAGER=SukiSU Nova）      → 五选一：值里可以带空格
 同一组勾了多个只认模板里排在最上面的那个（保持确定性，不猜）。
 
 固定映射：
@@ -35,13 +36,14 @@ BOOL_KEYS = [
 CHOICE_KEYS = {
     "KPM": "N/A",
     "SUSFS_CI": "N/A",
+    "SU_MANAGER": "SukiSU Nova",
 }
 
 ZRAM_ON = "1/lz4kd/8589934592"
 ZRAM_OFF = "0/lz4kd/8589934592"
 
 LINE = re.compile(r"^\s*[-*]\s*\[([ xX])\]\s*(.+?)\s*$")
-TOKEN = re.compile(r"[（(]\s*([A-Z][A-Z0-9_]*)\s*(?:=\s*([A-Za-z0-9_\-/]+)\s*)?[）)]")
+TOKEN = re.compile(r"[（(]\s*([A-Z][A-Z0-9_]*)\s*(?:=\s*([^）)]+?)\s*)?[）)]")
 
 
 def parse(body: str):
@@ -59,6 +61,8 @@ def parse(body: str):
             continue
         key = tok.group(1)
         val = tok.group(2)
+        if val is not None:
+            val = val.strip()
         if val is None:
             if on:
                 ticked.add(key)

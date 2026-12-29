@@ -4,9 +4,8 @@ name: Build from issue (多选机型)
 # 1) 正常用法：Issues → New issue → 选「一键编译（多选机型）」模板 → 勾机型（可再勾编译选项）→ 提交
 # 2) 补跑：Actions → 本工作流 → Run workflow → 填 issue 编号（模板没出来、或想按老 issue 重编时用）
 #
-# 投递方式：gh api /dispatches（repository_dispatch）。
-# 不用 gh workflow run，是因为 build.yml 表单里已经删掉了「手填机型」那一栏——
-# 机型只能从勾选来，payload 直接带过去，不再需要任何文本框。
+# 投递方式：gh workflow run build.yml（workflow_dispatch），
+# 机型走 DEVICES，编译选项逐项 -f 传参（避开 repository_dispatch 最多 10 个属性的限制）。
 on:
   issues:
     types: [opened, reopened]
@@ -17,8 +16,8 @@ on:
         required: true
 
 permissions:
-  contents: write   # 创建 repository_dispatch 事件需要
-  actions: read
+  contents: read
+  actions: write    # gh workflow run 触发 build.yml 需要
   issues: write
 
 concurrency:
@@ -78,32 +77,31 @@ jobs:
             --body "❌ 没有读到勾选的机型。请在 issue 正文的机型清单里把想编的那些勾成 - [x] 后提交（或把本 issue 关闭再重新打开，我会重新解析）。"
           exit 1
 
-      - name: 触发 build.yml（repository_dispatch）
+      - name: 触发 build.yml（workflow_dispatch）
         id: fire
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           REPO="$GITHUB_REPOSITORY"
-          # 先记下当前最新一次 dispatch 运行，稍后只认比它新的
-          BEFORE=$(gh run list --repo "$REPO" --workflow build.yml --event repository_dispatch --limit 1 --json databaseId -q '.[0].databaseId // 0' 2>/dev/null || echo 0)
+          # 先记下当前最新一次 build.yml 手动触发运行，稍后只认比它新的
+          BEFORE=$(gh run list --repo "$REPO" --workflow build.yml --event workflow_dispatch --limit 1 --json databaseId -q '.[0].databaseId // 0' 2>/dev/null || echo 0)
           echo "触发前最近一次 run：${BEFORE:-0}"
-          # 勾选的选项原样塞进 payload（键名转小写，与 build.yml 的 client_payload 对齐）
-          ARGS=()
+          # 机型走 DEVICES；编译选项逐项 -f 传给 workflow_dispatch
+          ARGS=(-f "DEVICES=${{ steps.pick.outputs.devices }}")
           while IFS='=' read -r k v; do
             [ -n "${k:-}" ] || continue
-            lk=$(printf '%s' "$k" | tr '[:upper:]' '[:lower:]')
-            ARGS+=(-f "client_payload[${lk}]=${v}")
+            ARGS+=(-f "${k}=${v}")
           done < /tmp/opts.txt
-          gh api --method POST "repos/${REPO}/dispatches" \
-            -f event_type=build \
-            -f "client_payload[devices]=${{ steps.pick.outputs.devices }}" \
+          gh workflow run build.yml \
+            --repo "$REPO" \
+            --ref "${{ github.event.repository.default_branch }}" \
             "${ARGS[@]}"
-          echo "已派发 repository_dispatch（event_type=build）"
+          echo "已触发 build.yml（workflow_dispatch）"
           ID=0
           for i in $(seq 1 20); do
             sleep 6
-            ID=$(gh run list --repo "$REPO" --workflow build.yml --event repository_dispatch --limit 1 --json databaseId -q '.[0].databaseId // 0' 2>/dev/null || echo 0)
+            ID=$(gh run list --repo "$REPO" --workflow build.yml --event workflow_dispatch --limit 1 --json databaseId -q '.[0].databaseId // 0' 2>/dev/null || echo 0)
             if [ "${ID:-0}" != "0" ] && [ "${ID:-0}" != "${BEFORE:-0}" ]; then break; fi
             ID=0
           done
@@ -112,7 +110,7 @@ jobs:
             echo "本次运行：$URL"
           else
             URL="https://github.com/${REPO}/actions/workflows/build.yml"
-            echo "::warning title=没抓到本次运行::已派发，但两分钟内没在运行列表里出现，点链接自己看一眼"
+            echo "::warning title=没抓到本次运行::已触发，但两分钟内没在运行列表里出现，点链接自己看一眼"
           fi
           echo "url=${URL}" >> "$GITHUB_OUTPUT"
 

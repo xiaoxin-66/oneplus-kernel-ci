@@ -121,6 +121,11 @@ on:
         description: "ZRAM(0关闭1开启)/算法名/大小//ZRAM (0: disable, 1: enable) / Algorithm name / Size"
         required: true
         default: "0/lz4kd/8589934592"
+      DEVICES:
+        type: string
+        description: "多选机型（逗号/空格分隔；issue 勾选会自动填这里；留空=只编下面 FILE 那一台）//Multi-select devices, comma/space separated; empty = FILE only"
+        required: false
+        default: ""
       SUFFIX:
         type: string
         description: "自定义内核后缀(不输入使用RAND_STR或-1关闭)//Custom kernel suffix (Leave blank to use RAND_STR, or -1 to disable)"
@@ -197,19 +202,93 @@ jobs:
     outputs:
       devices: ${{ steps.m.outputs.devices }}
       count: ${{ steps.m.outputs.count }}
+      nocache: ${{ steps.m.outputs.nocache }}
     steps:
       - uses: actions/checkout@v7
       - id: m
         env:
           SEL: ${{ github.event.inputs.FILE }}
+          MULTI: ${{ github.event.inputs.DEVICES }}
+          REQ_NOCACHE: ${{ github.event.inputs.BUILD_NOCACHE }}
         run: |
           set -euo pipefail
-          # FILE 下拉的选项文字带「 · Android 17 · 6.1.157」后缀（给表单里的人看），
-          # 真正传给下游的机型 id 是「 · 」之前那一段。
-          SEL="${SEL%% · *}"
-          echo "devices=[\"${SEL}\"]" >> "$GITHUB_OUTPUT"
-          echo "count=1" >> "$GITHUB_OUTPUT"
-          echo "单机型模式：${SEL}"
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, re, sys
+
+          known = json.load(open("devices.json"))
+          raw = (os.environ.get("MULTI") or "")
+          for ch in ("，", "；", ";", "\n", "\t"):
+              raw = raw.replace(ch, " ")
+          raw = raw.replace(",", " ")
+          items = [t for t in re.split(r"\s+", raw.strip()) if t]
+
+          if not items:
+              sel = (os.environ.get("SEL") or "").strip()
+              # FILE 下拉的选项文字带「 · Android 17 · 6.1.157」后缀（给表单里的人看），
+              # 真正传给下游的机型 id 是「 · 」之前那一段。
+              sel = sel.split(" · ")[0].strip()
+              items = [sel] if sel else []
+
+          picked, bad, ambiguous = [], [], {}
+          for it in items:
+              k = it.strip().lower()
+              if k.startswith("@"):
+                  g = k[1:]
+                  if g == "all":
+                      hits = list(known)
+                  else:
+                      hits = [x for x in known if g in x.split("oneplus_", 1)[-1]]
+                  if not hits:
+                      bad.append(it)
+                      continue
+                  for h in hits:
+                      if h not in picked:
+                          picked.append(h)
+                  continue
+              base = k if k.startswith("oneplus_") else "oneplus_" + k
+              # 先精确匹配，再按前缀补齐 _b/_v/_u/_t/_s 变体；一个前缀命中多台时要求写全名
+              if k in known:
+                  hits = [k]
+              elif base in known:
+                  hits = [base]
+              else:
+                  hits = [x for x in known if x.startswith(base + "_")]
+                  if not hits:
+                      # 再放宽一层：按去掉 oneplus_ 后的尾部匹配（如 6t → oneplus_ace_6t）
+                      def _tail(x):
+                          return x.split("oneplus_", 1)[-1]
+                      kk = k.replace("_", "")
+                      hits = [x for x in known
+                              if _tail(x) == k
+                              or _tail(x).endswith("_" + k)
+                              or _tail(x).replace("_", "") == kk
+                              or _tail(x).replace("_", "").endswith(kk)]
+                  if len(hits) > 1:
+                      ambiguous[it] = hits
+                      continue
+              if not hits:
+                  bad.append(it)
+              elif hits[0] not in picked:
+                  picked.append(hits[0])
+
+          if ambiguous:
+              for it, cands in ambiguous.items():
+                  print("::error title=机型名有歧义::「%s」可能是 %s，请写全名" % (it, " / ".join(cands)))
+          if bad:
+              print("::error title=机型名不认识::%s｜可选机型共 %d 台：%s" % ("、".join(bad), len(known), "、".join(known)))
+          if bad or ambiguous:
+              sys.exit(1)
+          if not picked:
+              print("::error title=没有可用机型::请填 DEVICES（可填多台）或在 FILE 里选一台")
+              sys.exit(1)
+
+          print("devices=" + json.dumps(picked, separators=(",", ":")))
+          print("count=%d" % len(picked))
+          # 多选（≥2 台）一律停用缓存，避免多机型共用一个缓存互相污染
+          nocache = "true" if len(picked) >= 2 else (os.environ.get("REQ_NOCACHE") or "false")
+          print("nocache=" + nocache)
+          print("::notice title=本次编译 %d 台::%s" % (len(picked), "、".join(picked)))
+          PY
 
   build:
     name: ${{ github.event.inputs.FAST_BUILD == 'true' && ' [FAST]' || '' }}${{ contains(matrix.device, '_aosp') && ' [AOSP]' || '' }}${{ github.event.inputs.KPM == 'KPM' && ' [KPM]' || github.event.inputs.KPM == 'KPN' && ' [KPN]' || '' }}${{ github.event.inputs.LSM_BBG == 'true' && ' [BBG]' || '' }}${{ github.event.inputs.SCHED_HMBIRD == 'true' && ' [HMBIRD]' || '' }}${{ github.event.inputs.DROID_SPACES == 'true' && ' [DS]' || '' }}${{ startsWith(github.event.inputs.ZRAM, '1/') && ' [ZRAM]' || '' }}${{ github.event.inputs.RE_KERNEL == 'true' && ' [REKER]' || '' }}${{ github.event.inputs.LZ4_UPDATE == 'true' && ' [LZ4UPD]' || '' }}For ${{ matrix.device }} ${{ github.event.inputs.SUFFIX }}
@@ -1042,7 +1121,7 @@ jobs:
           free -h
 
       - name: Set Cache Environment
-        if: ${{ github.event.inputs.BUILD_NOCACHE == 'false' }}
+        if: ${{ needs.plan.outputs.nocache == 'false' }}
         run: |
           echo "CCACHE_DIR=$HOME/.ccache_${{ matrix.device }}" >> $GITHUB_ENV
           mkdir -p "$HOME/.ccache_${{ matrix.device }}"
@@ -1087,7 +1166,7 @@ jobs:
           sudo cp -f "$LIB_DIR/ccache" /usr/bin/ccache && sudo chmod +x /usr/bin/ccache
 
       - name: Restore Ccache
-        if: ${{ github.event.inputs.BUILD_NOCACHE == 'false' }}
+        if: ${{ needs.plan.outputs.nocache == 'false' }}
         id: restore-ccache
         uses: actions/cache/restore@v5
         with:
@@ -1095,7 +1174,7 @@ jobs:
           key: ccache-${{ runner.os }}-${{ github.ref_name }}-${{ matrix.device }}-${{ env.BUILD_METHOD }}-${{ github.event.inputs.FAST_BUILD == 'true' && 'alpha' || 'beta' }}-17.0
 
       - name: Restore ThinLTO Cache
-        if: ${{ github.event.inputs.BUILD_NOCACHE == 'false' && github.event.inputs.FAST_BUILD == 'true' }}
+        if: ${{ needs.plan.outputs.nocache == 'false' && github.event.inputs.FAST_BUILD == 'true' }}
         id: restore-thinlto
         uses: actions/cache/restore@v5
         with:
@@ -1103,7 +1182,7 @@ jobs:
           key: thinlto-${{ runner.os }}-${{ github.ref_name }}-${{ matrix.device }}-17.0
 
       - name: Initialize Ccache
-        if: ${{ github.event.inputs.BUILD_NOCACHE == 'false' }}
+        if: ${{ needs.plan.outputs.nocache == 'false' }}
         run: |
           INIT_FLAG="${{ env.CCACHE_DIR }}/.ccache_initialized"
           if command -v ccache >/dev/null 2>&1; then
@@ -2785,7 +2864,7 @@ jobs:
           fi
 
           LD_WRAPPER=""
-          if [ "${{ github.event.inputs.BUILD_NOCACHE }}" = "false" ] && [[ "$KERNEL_VERSION" == 5.* ]]; then
+          if [ "${{ needs.plan.outputs.nocache }}" = "false" ] && [[ "$KERNEL_VERSION" == 5.* ]]; then
             LDCACHE_DIR="${GITHUB_WORKSPACE}/kernel_workspace/.thinlto-cache"
             mkdir -p "$LDCACHE_DIR"
             LD_WRAPPER="${GITHUB_WORKSPACE}/kernel_workspace/ld-wrapper"
@@ -3425,7 +3504,7 @@ jobs:
           path: ./AnyKernel3/*
 
       - name: Check Cache Size Before Save
-        if: ${{ github.event.inputs.BUILD_NOCACHE == 'false' }}
+        if: ${{ needs.plan.outputs.nocache == 'false' }}
         id: cache_size_check
         run: |
           check_size() {
@@ -3448,14 +3527,14 @@ jobs:
           check_size "${{ github.workspace }}/kernel_workspace/.thinlto-cache" "thinlto"
 
       - name: Save Ccache
-        if: ${{ github.event.inputs.BUILD_NOCACHE == 'false' && steps.cache_size_check.outputs.ccache_save == 'true' && steps.restore-ccache.outputs.cache-hit != 'true' }}
+        if: ${{ needs.plan.outputs.nocache == 'false' && steps.cache_size_check.outputs.ccache_save == 'true' && steps.restore-ccache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v5
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ccache-${{ runner.os }}-${{ github.ref_name }}-${{ matrix.device }}-${{ env.BUILD_METHOD }}-${{ github.event.inputs.FAST_BUILD == 'true' && 'alpha' || 'beta' }}-17.0
 
       - name: Save ThinLTO Cache
-        if: ${{ github.event.inputs.BUILD_NOCACHE == 'false' && github.event.inputs.FAST_BUILD == 'true' && steps.cache_size_check.outputs.thinlto_save == 'true' && steps.restore-thinlto.outputs.cache-hit != 'true' }}
+        if: ${{ needs.plan.outputs.nocache == 'false' && github.event.inputs.FAST_BUILD == 'true' && steps.cache_size_check.outputs.thinlto_save == 'true' && steps.restore-thinlto.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v5
         with:
           path: ${{ github.workspace }}/kernel_workspace/.thinlto-cache

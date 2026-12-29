@@ -22,13 +22,13 @@
 
 ## 二、参数说明
 
-`Run workflow` 表单共 23 个输入（手填机型的 `DEVICES` 已删除，机型只从 issue 勾选来），全部有默认值，熟悉后按需改。
+`Run workflow` 表单共 24 个输入（`DEVICES` 由 issue 勾选自动填入；手动运行留空就用 `FILE` 单台），全部有默认值，熟悉后按需改。
 
 ### 机型与版本标识
 
 | 参数 | 类型 | 默认 | 说明 |
 |---|---|---|---|
-| ~~`DEVICES`~~ | — | — | **已删除**。机型不再在表单里手打，只能从 issue 模板勾选（`repository_dispatch` 投递）；表单里想单台编就用 `FILE` |
+| `DEVICES` | 文本 | 空 | 多选机型（逗号/空格分隔）。issue 模板勾选后自动填这里；手动运行留空就只编 `FILE` 那一台 |
 | `FILE` | 下拉 | `oneplus_15 · Android 17 · 6.12.69` | 单机型配置，59 个选项覆盖一加手机与平板常用机型（含 `_b` / `_v` / `_u` / `_t` / `_s` 变体）（Nord / Ace / 数字旗舰 / Pad）。选项文字带 `· Android 17 · 6.1.157` 的 Android 大版本 / 内核版本标注，`plan` 会自动剥掉后缀只留机型 id。勾选式入口（issue）送来的机型优先；只选 `FILE` 就只编这一台 |
 | `SUFFIX` | 文本 | 空 | 自定义内核后缀。留空自动生成随机伪官方后缀，填 `-1` 关闭后缀 |
 | `RESUBLEVEL` | 文本 | 空 | 自定义内核 SUBLEVEL 等级欺骗 |
@@ -768,8 +768,7 @@ bash tools/verify.sh
 
 | job | 作用 |
 |---|---|
-| `prep`（Resolve inputs） | 把三个来源统一成一份：`repository_dispatch` 的 `client_payload` > `workflow_dispatch` 表单 > 内置默认值。issue 勾选触发时表单是空的，靠这一层兜住全套默认值（否则功能会全被关掉），顺带拼运行标题 |
-| `plan`（Plan device matrix） | 校验机型名（对照 `devices.json` 的 59 台，支持简写、`@分组`、去重）→ 输出矩阵与缓存策略；没有多选就只用 `FILE` 单台 |
+| `plan`（Plan device matrix） | 读取 `DEVICES`（issue 勾选自动填入）或 `FILE` 单台；校验机型名（对照 `devices.json` 的 59 台，支持简写、`@分组`、去重）→ 输出矩阵与缓存策略；多选（≥2 台）自动停用缓存 |
 | `build`（build） | `strategy.matrix` 每台一个独立 runner，`max-parallel: 8`，互不影响；一台失败不拖累其他（`fail-fast: false`） |
 
 - 不再有「一键编译全部机型」开关：要全量就在 issue 模板里把 5 组机型全勾上；`@all` / `@ace5` 这类分组简写仍被 `plan` 支持（走 payload 时可用），只是表单里已无处可填。
@@ -787,9 +786,9 @@ GitHub 的 `workflow_dispatch` 本身**不支持多选控件**（`type: choice` 
 | 文件 | 作用 |
 |---|---|
 | `.github/ISSUE_TEMPLATE/build.yml` | issue 模板「一键编译（多选机型）」：59 台按系列分成 5 组复选框（每项形如 `Ace 5（oneplus_ace5_b）· Android 17 · 6.1.157`，带 Android 大版本 / 内核版本）+ 4 组编译选项复选框（全部是勾选，**没有任何需要手打的输入框**） |
-| `.github/workflows/build-from-issue.yml` | 认标题前缀 `[build]` 的 issue → 解析正文里勾上的 `- [x]` → `gh api /dispatches`（`repository_dispatch`，机型与选项全在 `client_payload` 里）→ 抓到这次运行后回评论和链接 |
+| `.github/workflows/build-from-issue.yml` | 认标题前缀 `[build]` 的 issue → 解析正文里勾上的 `- [x]` → `gh workflow run build.yml`（`workflow_dispatch`，机型进 `DEVICES`，选项逐项 `-f` 传参）→ 抓到这次运行后回评论和链接 |
 | `scripts/issues-devices.py` | 抠 `- [x]` 行里的 `oneplus_*`，对照 `devices.json` 校验、去重、保持表单顺序；一个都没勾就输出空 |
-| `scripts/issues-options.py` | 抠选项行末尾的 `（KEY）` / `（KEY=值）`，转成 `client_payload` 的键值（没勾＝`false` / `N/A`） |
+| `scripts/issues-options.py` | 抠选项行末尾的 `（KEY）` / `（KEY=值）`，转成 `build.yml` 的输入键值（没勾＝`false` / `N/A`，管理器默认 `SukiSU Nova`） |
 
 用法：**Issues → New issue → 一键编译（多选机型） → 勾机型 → 勾功能 → Submit new issue**，几秒后 issue 里就有「✅ 已触发 … 共 N 台」、本次选项清单和运行链接。手机上同样能点。
 
@@ -797,12 +796,13 @@ GitHub 的 `workflow_dispatch` 本身**不支持多选控件**（`type: choice` 
 
 | 分组 | 选项 |
 |---|---|
+| Root 管理器（五选一） | `SukiSU Nova` / `FinaSU` / `BaKaSU` / `KernelSU` / `KernelSU-Next` |
 | 内核修补方式（三选一） | `KPM` / `KPN` / 不打 |
 | SUSFS 来源（三选一） | `CI` / `Release` / 不用 |
 | 附加功能（可多选） | 风驰 `SCHED_HMBIRD`、ZRAM `lz4kd 8G`、LZ4 升级、BBG、NETFILTER、BBRv3、NoMount、Unicode 修复、DroidSpaces、Re-Kernel、SUSFS-DEV、极速编译 |
 | 缓存 | 「启用缓存」勾了才复用 ccache；**多选（≥2 台）无论如何都停用缓存**，单台默认也不启用（避免读到旧对象编出脏包） |
 
-选项写进 label 的括号里（`（FAST_BUILD）`、`（KPM=KPN）`），解析脚本按括号取键，所以以后加选项只要在模板里加一行 + 在 `issues-options.py` 里登记键名，不用改工作流。
+选项写进 label 的括号里（`（FAST_BUILD）`、`（KPM=KPN）`、`（SU_MANAGER=SukiSU Nova）`），解析脚本按括号取键，值里可以带空格；以后加选项只要在模板里加一行 + 在 `issues-options.py` 里登记键名，不用改工作流。
 
 **机型能力门控**：勾了但机型不支持的功能，构建里自动跳过并记进 Summary，不报错、不中断。极速编译现在只看「有没有勾 + 内核主版本」——天玑（`mt*`）不再按平台自动跳过，和骁龙走同一条 make 快路径；6.12 及以上仍然只有 Kleaf/bazel，`FAST_BUILD` 会置 0 并直接走官方脚本。判定不看机型清单，新增机型自动跟着走。
 
@@ -823,7 +823,7 @@ GitHub 的 `workflow_dispatch` 本身**不支持多选控件**（`type: choice` 
 - 想重编：把 issue 关掉再重新打开（`reopened` 会再解析一次），或新建一个。
 - 一台都没勾：工作流会回你一句「没有读到勾选的机型」并失败退出，不会触发空编译。
 - 想改其它编译参数（`SUFFIX` / `KSU_META` / 内核版本串等自由填写的项目）仍走 Actions 页面的 Run workflow；issue 模板只放勾选项，不放需要手打的文本框。
-- 触发工作流的权限必须是 `contents: write`（建 `repository_dispatch` 用），再配 `issues: write`（回评论）。少了 `contents: write` 会在「触发 build.yml」那步被 403 拒掉。
+- 触发工作流的权限必须是 `actions: write`（`gh workflow run` 用），再配 `contents: read`（checkout）和 `issues: write`（回评论）。少了 `actions: write` 会在「触发 build.yml」那步被 403 拒掉。
 - 需要仓库里有一个 `build` 标签才会自动打标（模板里写了 `labels: ["build"]`）；标签不存在也不影响触发，触发只看标题前缀。
 - 想少并发、省额度：把 `build.strategy.max-parallel` 从 `8` 改小（1–20，免费账户并发上限 20）。
 

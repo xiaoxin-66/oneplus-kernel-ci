@@ -118,18 +118,16 @@ wf_path, root = sys.argv[1], sys.argv[2]
 wf = yaml.safe_load(open(wf_path, encoding='utf-8'))
 on = wf[True]; jobs = wf['jobs']; errs = []
 inp = on['workflow_dispatch']['inputs']
-if len(inp) != 23: errs.append(f'输入数 {len(inp)} != 23')
-if 'DEVICES' in inp: errs.append('DEVICES 手填框应已删除（机型只能从勾选来）')
-if 'repository_dispatch' not in (on or {}): errs.append('缺少 repository_dispatch（勾选式投递靠它）')
-if 'prep' not in jobs: errs.append('缺少 prep job（payload/表单/默认值统一解析）')
-else:
-    po = jobs['prep'].get('outputs') or {}
-    for k in ('devices', 'file', 'suffix', 'kpm', 'fast_build', 'sched_hmbird', 'zram', 'su_manager', 'build_nocache', 'tag'):
-        if k not in po: errs.append(f'prep 缺少输出 {k}')
-    penv = jobs['prep'].get('env') or {}
-    for k in ('IN_DEVICES', 'IN_KPM', 'IN_FAST_BUILD', 'IN_SCHED_HMBIRD', 'IN_BUILD_NOCACHE'):
-        if k not in penv: errs.append(f'prep 缺少 {k}（payload 回退链）')
-    if 'client_payload.devices' not in str(penv.get('IN_DEVICES', '')): errs.append('prep 的 IN_DEVICES 没读 client_payload.devices')
+if len(inp) != 24: errs.append(f'输入数 {len(inp)} != 24')
+if 'DEVICES' not in inp: errs.append('缺少 DEVICES（issue 勾选投递靠它）')
+if 'prep' in jobs: errs.append('prep job 应已合并进 plan')
+po = jobs.get('plan', {}).get('outputs') or {}
+for k in ('devices', 'count', 'nocache'):
+    if k not in po: errs.append(f'plan 缺少输出 {k}')
+penv = {}
+for st in jobs.get('plan', {}).get('steps') or []:
+    penv.update(st.get('env') or {})
+if 'MULTI' not in penv: errs.append('plan 没读 DEVICES（MULTI）')
 if 'DYNAMIC_REPO' in inp: errs.append('DYNAMIC_REPO 输入应已移除（auto 固定）')
 devs = json.load(open(os.path.join(root, 'devices.json')))
 opts_raw = inp['FILE']['options']
@@ -205,7 +203,7 @@ if r.returncode == 0: errs.append('不认识的机型应该报错，却通过了
 # matrix 绑定 & build job 不再读 inputs.FILE
 if jobs['build']['strategy']['matrix']['device'].strip() != '${{ fromJSON(needs.plan.outputs.devices) }}':
     errs.append('build 矩阵没绑 plan.outputs.devices')
-if 'prep' not in (jobs['build'].get('needs') or []): errs.append('build 没有 needs: prep')
+if 'plan' not in (jobs['build'].get('needs') or []): errs.append('build 没有 needs: plan')
 raw = open(wf_path, encoding='utf-8').read()
 build_txt = yaml.dump(jobs['build'], allow_unicode=True)
 if 'github.event.inputs.FILE' in build_txt: errs.append('build job 仍引用 inputs.FILE（应全部 matrix.device 或 prep 输出）')
@@ -414,7 +412,7 @@ PY3
   grep -q '源码里已有风驰本体，跳过符号壳' "$WF" && ok "接线：兼容层自带重复定义双保险（源码里有风驰就跳过）" || bad "兼容层缺重复定义双保险"
   grep -q "SCHED_MODE=stock" "$WF" && ok "接线：Ace 5 写 SCHED_MODE=stock（产物说明能区分补丁/原厂模块）" || bad "Ace 5 没写 SCHED_MODE=stock"
 
-  grep -q 'AEC5_FENGCHI' "$WF" && bad "工作流里还残留 AEC5_FENGCHI 选项" || ok "AEC5_FENGCHI 选项已彻底移除（输入数 23，含新增 SU_MANAGER）"
+  grep -q 'AEC5_FENGCHI' "$WF" && bad "工作流里还残留 AEC5_FENGCHI 选项" || ok "AEC5_FENGCHI 选项已彻底移除（输入数 24，含 DEVICES 与 SU_MANAGER）"
 fi
 
 # ---------- 5b. 三个 Root 管理器集成 ----------
@@ -745,7 +743,7 @@ for b in boxes:
                 errs.append('机型勾选项里没有机型 id：' + lab); continue
             ids.append(m.group(0))
         else:
-            m = re.search(r'[（(]\s*([A-Z][A-Z0-9_]*)\s*(?:=\s*([A-Za-z0-9_\-/]+)\s*)?[）)]\s*$', lab)
+            m = re.search(r'[（(]\s*([A-Z][A-Z0-9_]*)\s*(?:=\s*([^）)]+?)\s*)?[）)]\s*$', lab)
             if not m:
                 errs.append('编译选项缺少 (KEY) 标记，解析脚本抓不到：' + lab); continue
             optkeys.append(m.group(1))
@@ -765,7 +763,7 @@ osrc = open(os.path.join(root, 'scripts/issues-options.py'), encoding='utf-8').r
 for k in sorted(set(optkeys)):
     if k not in osrc:
         errs.append(f'scripts/issues-options.py 不认识选项键 {k}')
-for k in ('SCHED_HMBIRD', 'FAST_BUILD', 'ZRAM_ON', 'CACHE', 'KPM', 'SUSFS_CI'):
+for k in ('SCHED_HMBIRD', 'FAST_BUILD', 'ZRAM_ON', 'CACHE', 'KPM', 'SUSFS_CI', 'SU_MANAGER'):
     if k not in optkeys:
         errs.append(f'模板缺少编译选项 {k}')
 if errs:
@@ -839,10 +837,11 @@ errs = []
 trig = wf.get('on') or wf.get(True) or {}
 if 'issues' not in trig: errs.append('触发事件不是 issues（多选表单提交后不会启动）')
 perm = wf.get('permissions') or {}
-if perm.get('contents') != 'write': errs.append('缺少 permissions.contents: write（repository_dispatch 会被拒）')
-if 'repository_dispatch' not in raw and 'repos/${REPO}/dispatches' not in raw: errs.append('没有用 repository_dispatch 投递')
+if perm.get('actions') != 'write': errs.append('缺少 permissions.actions: write（gh workflow run 需要）')
+if perm.get('contents') != 'read': errs.append('缺少 permissions.contents: read（checkout 需要）')
+if 'gh workflow run build.yml' not in raw: errs.append('没有用 gh workflow run 投递')
 if perm.get('issues') != 'write': errs.append('缺少 permissions.issues: write（回不了评论）')
-for k in ('scripts/issues-devices.py', 'repos/${REPO}/dispatches', 'client_payload[devices]', 'event_type=build',
+for k in ('scripts/issues-devices.py', 'DEVICES=', '--event workflow_dispatch',
           "startsWith(github.event.issue.title, '[build]')",
           'workflow_dispatch', 'gh issue view', "github.event_name == 'workflow_dispatch'",
           'scripts/issues-options.py', 'ARGS+=(-f', 'cat /tmp/opts.txt'):

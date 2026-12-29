@@ -99,6 +99,17 @@ body:
         - label: "Turbo 6X（oneplus_turbo_6x_b）· Android 17 · 6.1.157"
 
   - type: checkboxes
+    id: manager_mode
+    attributes:
+      label: "Root 管理器（五选一，不勾＝SukiSU Nova）"
+      options:
+        - label: "SukiSU Nova（SU_MANAGER=SukiSU Nova）"
+        - label: "FinaSU（SU_MANAGER=FinaSU）"
+        - label: "BaKaSU（SU_MANAGER=BaKaSU）"
+        - label: "KernelSU（SU_MANAGER=KernelSU）"
+        - label: "KernelSU-Next（SU_MANAGER=KernelSU-Next）"
+
+  - type: checkboxes
     id: patch_mode
     attributes:
       label: "内核修补方式（三选一，不勾＝不打修补）"
