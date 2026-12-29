@@ -934,6 +934,15 @@ jobs:
             echo "| 清单解析 | 机型表 Android ${TBL_ANDROID} 覆盖源码分支版本 ${REVISION} → ${ANDROID_VERSION} |" >> "$GITHUB_STEP_SUMMARY"
           fi
 
+          # 17 原厂整段后缀（SUFFIX 留空时用，让 release 串与原厂 17 逐字一致）
+          if [ "${ANDROID_VERSION%%.*}" = "17" ]; then
+            A17_FULL=$(awk -F'\t' -v d="${FILE:-}" '!/^#/ && $1==d {print $3; exit}' "$GITHUB_WORKSPACE/tools/android17-kernel-versions.tsv" 2>/dev/null || true)
+            if [ -n "$A17_FULL" ]; then
+              echo "A17_SUFFIX=${A17_FULL#*-}" >> $GITHUB_ENV
+              echo "17 机型原厂整段后缀：${A17_FULL#*-}（SUFFIX 留空时自动使用）"
+            fi
+          fi
+
           echo "解析 README.md 获取 CPUD 和 BUILD_METHOD..."
           if [[ -s "$README_PATH" ]]; then
             BUILD_LINE=$(grep -m1 'oplus_build_kernel.sh' "$README_PATH" || true)
@@ -1550,9 +1559,17 @@ jobs:
           FAST_BUILD="${{ github.event.inputs.FAST_BUILD }}"
 
           # 生成随机数字和随机hash
-          RANDOM_DIGIT=$(od -An -N1 -tu1 < /dev/urandom | tr -d '[:space:]' | awk '{print $1 % 11}')
-          RANDOM_HASH=$(od -An -N7 -tx1 /dev/urandom | tr -d ' \n')
-          RANDOM_SUFFIX="${RANDOM_DIGIT}-o-g${RANDOM_HASH}"
+          # 17 机型：SUFFIX 留空时用原厂 17 的整段后缀（让 release 串与原厂逐字一致）。
+          # 后缀形如 android14-11-o-g...；下面拼接是 "-${KANDROID_VERSION}-${RANDOM_SUFFIX}"，
+          # 所以这里去掉 android14- 那段头，只留 11-o-g...。
+          if [ "${ANDROID_SHORT_VERSION:-}" = "17" ] && [ -n "${A17_SUFFIX:-}" ]; then
+            RANDOM_SUFFIX="${A17_SUFFIX#*-}"
+            echo "17 机型：SUFFIX 留空 → 用原厂 17 整段后缀 ${A17_SUFFIX}"
+          else
+            RANDOM_DIGIT=$(od -An -N1 -tu1 < /dev/urandom | tr -d '[:space:]' | awk '{print $1 % 11}')
+            RANDOM_HASH=$(od -An -N7 -tx1 /dev/urandom | tr -d ' \n')
+            RANDOM_SUFFIX="${RANDOM_DIGIT}-o-g${RANDOM_HASH}"
+          fi
 
           for f in ./common/scripts/setlocalversion ./"$KERNEL_REPOS"/scripts/setlocalversion ./external/dtc/scripts/setlocalversion; do
             [ -f "$f" ] || continue
