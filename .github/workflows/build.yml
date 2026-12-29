@@ -1115,6 +1115,14 @@ jobs:
           KV="${KERNEL_VERSION:-unknown}"
           VL="${VERSIONLEVEL:-0}"
           CPU_V="${CPU:-unknown}"
+          # 天玑 6.12（mt6993 等，同 main b820cf0e）：官方清单没有 kernel_platform/build_with_bazel.py，
+          # oplus_build_kernel.sh 也不在 kernel_platform/oplus/build 下（在 kernel/oplus/build），
+          # 改走 kernel_platform/common 的 make 构建，不受「6.12 只有 Kleaf」限制
+          MTK_MAKE=0
+          case "$CPU_V" in
+            mt*) [ "${KERNEL_MM:-0}" -ge 612 ] && MTK_MAKE=1 ;;
+          esac
+          echo "MTK_MAKE=$MTK_MAKE" >> "$GITHUB_ENV"
           FILE_V="${FILE:-unknown}"
 
           # 各功能实际可用的内核版本/平台（来自 patches 与上游分支的真实支持范围）
@@ -2402,13 +2410,13 @@ jobs:
           fi
 
       - name: Build Kernel FAST
-        if: ${{ github.event.inputs.FAST_BUILD == 'true' }}
+        if: ${{ github.event.inputs.FAST_BUILD == 'true' || env.MTK_MAKE == '1' }}
         id: fast_build
         run: |
           cd kernel_workspace/kernel_platform
 
           # 6.12 起 ACK 只提供 Kleaf(bazel) 构建，make 路径跑不通，直接交给官方脚本
-          if [ "${KERNEL_MM:-0}" -ge 612 ]; then
+          if [ "${KERNEL_MM:-0}" -ge 612 ] && [ "${MTK_MAKE:-0}" != "1" ]; then
             echo "::notice title=FAST_BUILD::检测到 6.12 及以上（Kleaf/Bazel 构建），跳过 make 快编译路径，改用官方 bazel 脚本"
             echo "fallback=true" >> "$GITHUB_OUTPUT"
             exit 0
@@ -2632,7 +2640,7 @@ jobs:
           ccache -s
 
       - name: Fallback to Build Kernel
-        if: ${{ github.event.inputs.FAST_BUILD == 'false' || steps.fast_build.outputs.fallback == 'true' }}
+        if: ${{ (github.event.inputs.FAST_BUILD == 'false' || steps.fast_build.outputs.fallback == 'true') && env.MTK_MAKE != '1' }}
         run: |
           cd kernel_workspace
           VARIANT_SH="./kernel_platform/oplus/bazel/oplus_modules_variant.sh"
