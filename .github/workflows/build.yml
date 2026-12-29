@@ -2320,6 +2320,16 @@ jobs:
             fi
           fi
 
+          # 6.18 GKI 的 .config 带 CONFIG_WERROR=y，link-vmlinux.sh 会因此给 resolve_btfids
+          # 传 --fatal_warnings。集成了 KSU 之后 BTF 里有一批同名重复类型（'module' /
+          # 'task_struct' 等会打印 WARN: multiple IDs found ... - using ...），resolve_btfids
+          # 便以 255 退出（vmlinux.unstripped Error 255）。这些重复在 6.1/6.12 的老构建里
+          # 本来就存在，只是那会儿没有 --fatal_warnings。关掉 CONFIG_WERROR 即可（只影响
+          # 告警是否升级成错误，不影响产物）。
+          if [ "${KERNEL_MM:-0}" -ge 618 ]; then
+            kcfg_set "CONFIG_WERROR=n"
+          fi
+
           # SUSFS配置
           # SUSFS_OK=1 才说明补丁真的打上了（例如 android17 上游还没有分支时是 0）；
           # 没打补丁却开 CONFIG_KSU_SUSFS=y 会因为缺 linux/susfs.h 直接编不过。

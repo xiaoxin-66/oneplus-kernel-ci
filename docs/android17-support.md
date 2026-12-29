@@ -90,3 +90,8 @@ CI 新增 **Symbol Align Check** 步骤（`continue-on-error: true`）：构建�
 - 其余 6 个机型 4 项都没有
 
 结论：17 系统的内核配置基本沿用 16 系统，没有结构性变化。CI 的 Add Configuration Settings 现在按 `tools/android17-config-delta.tsv` 给对应机型补上这 4 个开关（与原厂 17 config 一致），其余机型不动。
+
+## 6.18 构建踩坑（OnePlus 16 实测）
+
+- `CONFIG_GENDWARFKSYMS=y`：SukiSU 的 `kernel/kbuild-config/cflags.mk` 在非 DEBUG 构建里给 unity 的 `core/init.o` 加 `-g0`；该对象里有 KPM 的 `EXPORT_SYMBOL`，gendwarfksyms 要读它的 DWARF → 报 `dwarf_get_units failed: no debugging information?`。CI 在 `KERNEL_MM>=618` 时去掉这个 `-g0`。
+- `CONFIG_WERROR=y` → `link-vmlinux.sh` 给 `resolve_btfids` 传 `--fatal_warnings`；KSU 集成后的 BTF 有同名重复类型（`WARN: multiple IDs found for 'module' ...`）→ `vmlinux.unstripped ... Error 255`。6.1/6.12 的老构建本来也有这几条 WARN，只是没有 `--fatal_warnings`。CI 在 6.18 里 `kcfg_set CONFIG_WERROR=n`。
