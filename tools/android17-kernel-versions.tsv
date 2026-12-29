@@ -1,0 +1,35 @@
+# Android 17 原厂内核版本（来自 17 系统 boot.img 的 Linux version 串）
+# dev	version	full_release
+oneplus_ace_v	5.10.236	5.10.236-android12-9-o-g72f67a3adb5a
+oneplus_ace_race_v	5.10.226	5.10.226-android12-9-o-g18972ebc96a3
+oneplus_10_pro_b	5.10.236	5.10.236-android12-9-o-g3317261f9fa1
+oneplus_ace2_b	5.10.246	5.10.246-android12-9-o-g374dd24caf16
+oneplus_pad_mt6983_b	6.1.172	6.1.172-android14-11-o-gf87ad508a2ff
+oneplus_ace_2v_b	5.10.246	5.10.246-android12-9-o-g288c2c3287ed
+oneplus_ace_pro_v	5.10.236	5.10.236-android12-9-o-g273ff3162568
+oneplus_11_b	5.15.197	5.15.197-android13-8-o-01222-g5db9a745ae6b
+oneplus_ace2_pro_b	5.15.197	5.15.197-android13-8-o-01215-gebb3f44fc108
+oneplus_ace3_b	5.15.197	5.15.197-android13-8-o-01222-g5db9a745ae6b
+oneplus_12_b	6.1.157	6.1.157-android14-11-o-g9cea0a157758
+oneplus_turbo_6x_b	6.1.157	6.1.157-android14-11-o-g9f3e0d04f8d6
+oneplus_turbo_6v	6.1.157	6.1.157-android14-11-o-g5f64f501685f
+oneplus_ace_3v_b	6.1.157	6.1.157-android14-11-o-gfa18a61ca1b1
+oneplus_ace3_pro_b	6.1.157	6.1.157-android14-11-o-gfa18a61ca1b1
+oneplus_ace5_b	6.1.157	6.1.157-android14-11-o-gdc612721d560
+oneplus_pad_pro_b	6.1.157	6.1.157-android14-11-o-g0b12acfd4d40
+oneplus_pad2_b	6.6.118	6.6.118-android15-8-gb1422e39c313-abogki552867473-4k
+oneplus_ace5_pro_b	6.6.118	6.6.118-android15-8-g9bc34d5b0c79-abogki537459655-4k
+oneplus_13_b	6.6.118	6.6.118-android15-8-ge10635625ae9-abogki577807702-4k
+oneplus_13t_b	6.6.118	6.6.118-android15-8-ge10635625ae9-abogki577807702-4k
+oneplus_pad_2_pro_b	6.6.89	6.6.89-android15-8-g5a0ffb447c1d-ab13771415-4k
+oneplus_ace5_race_b	6.1.172	6.1.172-android14-11-o-gf87ad508a2ff
+oneplus_ace5_ultra_b	6.6.118	6.6.118-android15-8-gb1422e39c313-abogki552867473-4k
+oneplus_ace_6	6.6.118	6.6.118-android15-8-ge10635625ae9-abogki577807702-4k
+oneplus_turbo_6	6.6.118	6.6.118-android15-8-g9bc34d5b0c79-abogki537459655-4k
+oneplus_ace_6t	6.12.69	6.12.69-android16-6-gb1d12d482d76-ab16966461-4k
+oneplus_15	6.12.69	6.12.69-android16-6-g5fd39602326e-ab16372235-4k
+oneplus_15t	6.12.69	6.12.69-android16-6-gb1d12d482d76-ab16966461-4k
+oneplus_pad_3_pro	6.12.69	6.12.69-android16-6-gb1d12d482d76-ab16966461-4k
+oneplus_ace6_ultra	6.12.69	6.12.69-android16-6-gb1d12d482d76-ab16966461-4k
+oneplus_16	6.18.21	6.18.21-android17-5-g5489049a8442-ab16881216-4k
+oneplus_16_aosp	6.18.21	6.18.21-android17-5-g5489049a8442-ab16881216-4k

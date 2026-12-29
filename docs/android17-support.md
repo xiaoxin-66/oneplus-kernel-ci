@@ -115,3 +115,4 @@ CI 的 `make-public-manifest.py` 新增 `--fork-owner`：给 `oneplus_16` / `one
 现改为：机型表 Android 大版本与源码分支不一致时以机型表为准 → 17 机型 `ANDROID_VERSION=17.0.0`、`ANDROID_SHORT_VERSION=17`（`android17-config-delta.tsv` 的 4 个开关块随之生效）。
 内核号：原厂 17 的 `6.1.157` 是 17 源码编出来的；OnePlusOSS 只有 16 分支（6.1.141），所以当前编出的内核串仍是 `6.1.141-*`（刷入时 AK3 Kver Align 会按原机改写）。
 - 6.18 Kleaf 的产物在 `out/<variant>/dist/`：`Image` 有 4k（`msm-kernel-art-perf`）和 16k（`...perf16k`）两套，原厂内核串带 `-4k` → 只取非 16k 的那套；`vmlinux`/`vmlinux.symvers` 也在同一个 dist 里。Image 候选和 `patch_crc_targeted.py` 的 vmlinux 候选都已补 `out/*/dist/`。
+- 17 系统原厂内核号（如 Ace 5 的 6.1.157，16 源码分支是 6.1.141）：新增 `tools/android17-kernel-versions.tsv`（33 机型），`Kernel Version Handling` 在没手填 `RESUBLEVEL` 时自动把 SUBLEVEL 对齐到原厂 17 的号 → 产物名 `Android17.0.0(6.1.157)`。

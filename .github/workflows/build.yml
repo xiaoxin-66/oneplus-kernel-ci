@@ -1223,6 +1223,8 @@ jobs:
           fi
 
       - name: Kernel Version Handling
+        env:
+          FILE: ${{ matrix.device }}
         run: |
           cd kernel_workspace/kernel_platform
           # 获取内核 Android 版本号(KANDROID_VERSION)以及内核版本号(KERNEL_VERSION 2位)
@@ -1269,6 +1271,15 @@ jobs:
 
           # 强制修改 SUBLEVEL (内核等级)
           RESUBLEVEL="${{ github.event.inputs.RESUBLEVEL }}"
+          # Android 17 系统原厂内核号比 16 源码分支新（Ace 5: 6.1.141 → 6.1.157）。
+          # 没手填 RESUBLEVEL 时，按 tools/android17-kernel-versions.tsv 对齐到原厂 17 的 SUBLEVEL。
+          if [ -z "$RESUBLEVEL" ] && [ "${ANDROID_SHORT_VERSION:-}" = "17" ]; then
+            A17_KV=$(awk -F'\t' -v d="${FILE:-}" '!/^#/ && $1==d {print $2; exit}' "$GITHUB_WORKSPACE/tools/android17-kernel-versions.tsv" 2>/dev/null || true)
+            if [ -n "$A17_KV" ]; then
+              RESUBLEVEL="${A17_KV##*.}"
+              echo "17 机型：按原厂 17 内核号 $A17_KV 对齐 SUBLEVEL=$RESUBLEVEL"
+            fi
+          fi
           if [ -n "$RESUBLEVEL" ]; then
             echo "修改 SUBLEVEL 为 $RESUBLEVEL"
             sed -i "s/^SUBLEVEL[[:space:]]*=[[:space:]]*.*/SUBLEVEL = $RESUBLEVEL/" ./common/Makefile
