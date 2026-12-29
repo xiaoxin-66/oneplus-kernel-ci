@@ -874,11 +874,23 @@ jobs:
 
       - name: Create and Enable 3G Swap
         run: |
-          sudo swapoff -a
-          sudo fallocate -l 3G /swapfile
-          sudo chmod 600 /swapfile
-          sudo mkswap /swapfile
-          sudo swapon /swapfile
+          # maximize-build-space.sh 已在 LVM 卷组里建好 4G swap 并启用；
+          # 这里不能再 swapoff 后在只剩 ~2G 的根分区上 fallocate 3G（会 No space left on device）。
+          if swapon --show --noheadings | grep -q .; then
+            echo "已有启用的 swap，跳过创建："
+            swapon --show
+          else
+            sudo swapoff -a || true
+            sudo rm -f /swapfile
+            if sudo fallocate -l 3G /swapfile; then
+              sudo chmod 600 /swapfile
+              sudo mkswap /swapfile
+              sudo swapon /swapfile
+            else
+              echo "::warning title=Swap::根分区空间不足，3G swapfile 创建失败，继续无新增 swap 构建"
+              sudo rm -f /swapfile
+            fi
+          fi
           free -h
 
       - name: Set Cache Environment
