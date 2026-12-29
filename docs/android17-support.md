@@ -1,6 +1,7 @@
 # Android 17 系统支持（33 机型）
 
 > 2026-12-29 生成。数据来自用户提供的 19 个 17 系统分区包（各机型 `boot.img` / `dtbo.img` / `init_boot.img`）。
+> 配套数据仓库（33 机型全量基线）：https://github.com/xiaoxin-66/oneplus-android17-baseline
 
 ## 结论
 
