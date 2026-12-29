@@ -26,6 +26,7 @@ LINKS=(
   "include/linux/debug_symbol.h|../../drivers/soc/qcom/debug_symbol.h"
   "include/linux/geas_ctrl.h|../../../../vendor/oplus/kernel/cpu/game_opt/geas_ctrl.h"
   "include/linux/osi_healthinfo.h|../../../../vendor/oplus/kernel/cpu/sched/sched_info/osi_healthinfo.h"
+  "include/linux/osi_healthinfo.h|../../../../vendor/oplus/kernel/cpu/sched/sched_assist/osi_healthinfo.h"
   "include/linux/pogo_common.h|../../../../vendor/oplus/kernel/device_info/pogo_keyboard/pogo_common.h"
   "include/linux/sa_common.h|../../../../vendor/oplus/kernel/cpu/sched/sched_assist/sa_common.h"
   "include/linux/sa_common_struct.h|../../../../vendor/oplus/kernel/cpu/sched/sched_assist/sa_common_struct.h"
@@ -60,7 +61,9 @@ for entry in "${LINKS[@]}"; do
     continue
   fi
   dir=$(dirname "$dest")
-  if [ -e "$dir/$target" ]; then
+  # 用 realpath -m 解析：soc-repo 里 include/soc/oplus 这种目录 16 可能整个没有，
+  # 直接用 $dir/$target 判断会因为中间目录不存在而误判「目标不存在」。
+  if [ -e "$(realpath -m "$dir/$target")" ]; then
     mkdir -p "$dir"
     ln -s "$target" "$dest"
     echo "✅ 补上 soc-repo/$path -> $target"

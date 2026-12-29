@@ -1706,6 +1706,7 @@ else
 fi
 grep -q 'tools/android17-config-delta.tsv' "$WF" && grep -q 'CONFIG_UDMABUF=y' "$WF" && grep -q 'CONFIG_POSIX_MQUEUE_SYSCTL=y' "$WF" && ok "17 配置增量：CI 按机型读表并 kcfg_set 4 个开关" || bad "CI 没有接 17 配置增量"
 grep -q 'kcfg_set "CONFIG_WERROR=n"' "$WF" && ok "17 构建：6.18 关 CONFIG_WERROR（resolve_btfids --fatal_warnings 被重复 BTF ID 警告卡死）" || bad "6.18 没有关 CONFIG_WERROR"
+grep -q 'sched_assist/osi_healthinfo.h' "$ROOT/scripts/fix-oneplus-soc-symlinks.sh" && grep -q 'realpath -m' "$ROOT/scripts/fix-oneplus-soc-symlinks.sh" && ok "17 符号链接：OnePlus 16 的 osi_healthinfo.h 走 sched_assist 新路径（realpath -m 补父目录）" || bad "soc 符号链接脚本没修 osi_healthinfo 新路径"
 
 # ===== 风驰热路径加固（Ace 5 进游戏关机重启）=====
 G="$ROOT/tools/hmbird-guard.py"
