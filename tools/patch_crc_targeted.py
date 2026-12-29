@@ -177,11 +177,20 @@ def main():
     base = syms["_text"]
     current = {name: crc for name, crc in read_symvers(symvers_path).items() if name in EXPECTED}
     offsets = {}
+    missing = []
     for name in EXPECTED:
         k = "__crc_" + name
         if k not in syms:
-            raise SystemExit(f"{vmlinux}: {k} not found (was {name} exported?)")
-        offsets[name] = syms[k] - base
+            missing.append(k)
+        else:
+            offsets[name] = syms[k] - base
+    if len(missing) == len(EXPECTED):
+        # 4 个槽位一个都没有 → 这台机型不是 Ace 5 的 vendor sched_ext ABI（如 OnePlus 16 / 6.18），
+        # 这步本来就不适用，直接跳过（exit 0）。
+        print(f"{vmlinux}: none of the 4 sched_ext CRC slots are exported — not applicable, skip")
+        return 0
+    if missing:
+        raise SystemExit(f"{vmlinux}: missing {len(missing)} CRC slots: {', '.join(missing)} (was the symbol exported?)")
 
     print(f"vmlinux: {vmlinux}")
     print(f"base _text: {base:#x}")
