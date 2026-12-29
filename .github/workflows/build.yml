@@ -1343,6 +1343,7 @@ jobs:
         env:
           FILE: ${{ matrix.device }}
           SCHED_ON: ${{ github.event.inputs.SCHED_HMBIRD }}
+          FAST_ON: ${{ github.event.inputs.FAST_BUILD }}
         run: |
           set -u
           KMI_V="${KMI:-unknown}"
@@ -1440,6 +1441,20 @@ jobs:
             sup HMBIRD "$H"; mark "风驰驱动 (SCHED_HMBIRD)" "$H" "上游 SCHED_PATCH 只有这些机型有补丁：Ace 5 Pro / 13 / 13T / 13S / Pad 2 Pro / Pad 3 / Ace 6 / Ace 5 至尊 / Pad2 天玑 / Turbo 6 / Nord 6（Ace 5 走移植）"
           fi
           sup LZ4 "$L";     mark "LZ4 升级 (LZ4_UPDATE)" "$L" "上游 lz4 只验证到 6.12（当前 ${VL}.${PATCHLEVEL:-0}，6.13 及以上未验证不启用）"
+          # 极速编译：只看「有没有勾 + 内核主版本」，不按平台（天玑也一样，不自动跳过）。
+          F=1
+          FB_REASON=""
+          if [ "$F" = "1" ] && [ "$MM" -ge 612 ]; then
+            F=0; FB_REASON="6.12 起只有 Kleaf/bazel 构建，make 快编译不可用"
+          fi
+          if [ "$F" = "1" ] && [ "${FAST_ON:-false}" != "true" ]; then
+            F=0; FB_REASON="本次未勾选极速编译"
+          fi
+          sup FAST "$F";    mark "极速编译 (FAST_BUILD)" "$F" "$FB_REASON"
+          echo "FAST_BUILD_OK=$F" >> $GITHUB_ENV
+          if [ "$F" = "0" ] && [ "${FAST_ON:-false}" = "true" ]; then
+            echo "::notice title=极速编译::${FB_REASON}（本次请求了极速编译，已自动跳过，构建不会失败）"
+          fi
           sup BBG "$G";     mark "基带保护 (LSM_BBG)" "$G" "setup.sh 需 5.x 及以上"
           sup NOMOUNT "$N"; mark "NoMount (NOMOUNT)" "$N" "setup.sh 需 5.x 及以上"
           sup KPM 1;        mark "KPM / KPN 修补 (KPM)" "1" "patch_linux / kptools 对 arm64 全版本可用"
@@ -2650,7 +2665,7 @@ jobs:
           fi
 
       - name: Build Kernel FAST
-        if: ${{ github.event.inputs.FAST_BUILD == 'true' }}
+        if: ${{ github.event.inputs.FAST_BUILD == 'true' && env.FAST_BUILD_OK != '0' }}
         id: fast_build
         run: |
           cd kernel_workspace/kernel_platform
@@ -2845,7 +2860,7 @@ jobs:
           ccache -s
 
       - name: Fallback to Build Kernel
-        if: ${{ github.event.inputs.FAST_BUILD == 'false' || steps.fast_build.outputs.fallback == 'true' }}
+        if: ${{ github.event.inputs.FAST_BUILD == 'false' || env.FAST_BUILD_OK == '0' || steps.fast_build.outputs.fallback == 'true' }}
         run: |
           cd kernel_workspace
           VARIANT_SH="./kernel_platform/oplus/bazel/oplus_modules_variant.sh"

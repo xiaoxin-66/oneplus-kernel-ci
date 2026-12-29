@@ -10,7 +10,7 @@ body:
 
         - 可以多选：勾多少台编多少台（并行 8 台一路，注意账号分钟数与磁盘）
         - **多选（≥2 台）会自动停用缓存**，单台才走 ccache，避免多机型共用一个缓存互相污染
-        - 机型不支持的功能会自动跳过（天玑不用极速编译、没补丁的机型不打风驰、内核版本没补丁的功能不启用），不报错、不中断
+        - 不支持的机型自动跳过（没补丁的机型不打风驰、内核版本没补丁的功能不启用），不报错、不中断
         - 想改勾选：改完把本 issue **关闭再重新打开**，会按新勾选重跑
 
   - type: checkboxes
@@ -131,7 +131,7 @@ body:
         - label: "DroidSpaces 轻量容器支持（DROID_SPACES）"
         - label: "Re-Kernel（RE_KERNEL）"
         - label: "SUSFS 拉 DEV 分支（SUSFS_DEV）"
-        - label: "极速编译（天玑机型自动跳过）（FAST_BUILD）"
+        - label: "极速编译（FAST_BUILD）"
 
   - type: checkboxes
     id: cache_mode
