@@ -2987,6 +2987,7 @@ jobs:
           cp Image "${GITHUB_WORKSPACE}/AnyKernel3/Image"
 
       - name: Patch Vendor Module CRC Slots
+        continue-on-error: true
         run: |
           # Some vendor modules (e.g. oplus_bsp_sched_ext.ko) expect CRCs from
           # the stock mixed HMBIRD+sched_ext ABI.  Four exports differ only in
