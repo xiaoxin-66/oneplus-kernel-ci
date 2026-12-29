@@ -2304,10 +2304,8 @@ jobs:
           if [[ -f "fengchi_${CLEAN_FILE}.patch" ]]; then
             echo "正在打风驰补丁"
             dos2unix "fengchi_${CLEAN_FILE}.patch"
-            set +e
-            patch -p1 -F 0 < "fengchi_${CLEAN_FILE}.patch"
-            PATCH_RC=$?
-            set -e
+            PATCH_RC=0
+            patch -p1 -F 0 < "fengchi_${CLEAN_FILE}.patch" || PATCH_RC=$?
             echo "fengchi_patch完成（patch rc=$PATCH_RC）"
             if find . -name '*.rej' | grep -q .; then
               echo "补丁有 reject，尝试修复 OnePlus 6.6 源码 fork.c 的两个已知 hunk..."
