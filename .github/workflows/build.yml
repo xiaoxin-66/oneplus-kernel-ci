@@ -920,6 +920,20 @@ jobs:
             fi
           fi
 
+          # 机型表里的 Android 大版本是「这台机要跑的系统版本」。OnePlusOSS 的 17 系统
+          # 机型只有 16 的源码分支（revision 还写 16.0.0），不能拿源码分支的版本号当
+          # 系统版本：以 tools/device-platforms.tsv 为准（33 台 17 机型 → 17.0.0）。
+          TBL_CPU=$(bash "${GITHUB_WORKSPACE:-.}/scripts/manifest_fallback.sh" "$FILE" cpu 2>/dev/null || true)
+          TBL_ANDROID=$(echo "$TBL_CPU" | sed -n 's/^ANDROID_VERSION=//p')
+          if [[ -n "$TBL_ANDROID" && "${TBL_ANDROID%%.*}" != "${ANDROID_VERSION%%.*}" ]]; then
+            echo "🔁 机型表 Android 大版本 ${TBL_ANDROID} ≠ 源码分支 ${ANDROID_VERSION}，以机型表为准"
+            ANDROID_VERSION="${TBL_ANDROID%%.*}.0.0"
+            ANDROID_SHORT_VERSION="${ANDROID_VERSION%%.*}"
+            echo "ANDROID_VERSION=$ANDROID_VERSION" >> $GITHUB_ENV
+            echo "ANDROID_SHORT_VERSION=$ANDROID_SHORT_VERSION" >> $GITHUB_ENV
+            echo "| 清单解析 | 机型表 Android ${TBL_ANDROID} 覆盖源码分支版本 ${REVISION} → ${ANDROID_VERSION} |" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
           echo "解析 README.md 获取 CPUD 和 BUILD_METHOD..."
           if [[ -s "$README_PATH" ]]; then
             BUILD_LINE=$(grep -m1 'oplus_build_kernel.sh' "$README_PATH" || true)

@@ -108,3 +108,9 @@ OnePlus 16 的 17 系统源码已 fork 到 `xiaoxin-66`（分支都是 `oneplus/
 | `xiaoxin-66/android_kernel_modules_and_devicetree_oneplus_sm8975` | 原样 fork（备用） |
 
 CI 的 `make-public-manifest.py` 新增 `--fork-owner`：给 `oneplus_16` / `oneplus_16_aosp` 生成公共清单时，把设备清单里 `OnePlusOSS` 的 origin 项目换成 `xiaoxin-66` 的 fork。其余机型仍走 OnePlusOSS 原厂源。
+
+## 17 大版本在构建里怎么生效（2026-12-29 修）
+
+`ANDROID_VERSION` 原先只看清单 revision（OnePlusOSS 只有 16 源码分支 → `16.0.0`），`device-platforms.tsv` 里改的 17 只是解析失败时的兜底 —— 所以 Ace 5 用 17 选项编出来还是 `Android16.0.0(6.1.141)`，17 的原厂 config 增量也没生效。
+现改为：机型表 Android 大版本与源码分支不一致时以机型表为准 → 17 机型 `ANDROID_VERSION=17.0.0`、`ANDROID_SHORT_VERSION=17`（`android17-config-delta.tsv` 的 4 个开关块随之生效）。
+内核号：原厂 17 的 `6.1.157` 是 17 源码编出来的；OnePlusOSS 只有 16 分支（6.1.141），所以当前编出的内核串仍是 `6.1.141-*`（刷入时 AK3 Kver Align 会按原机改写）。

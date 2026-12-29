@@ -1713,6 +1713,7 @@ fi
 grep -q 'tools/android17-config-delta.tsv' "$WF" && grep -q 'CONFIG_UDMABUF=y' "$WF" && grep -q 'CONFIG_POSIX_MQUEUE_SYSCTL=y' "$WF" && ok "17 配置增量：CI 按机型读表并 kcfg_set 4 个开关" || bad "CI 没有接 17 配置增量"
 grep -q 'kcfg_set "CONFIG_WERROR=n"' "$WF" && ok "17 构建：6.18 关 CONFIG_WERROR（resolve_btfids --fatal_warnings 被重复 BTF ID 警告卡死）" || bad "6.18 没有关 CONFIG_WERROR"
 grep -q 'sched_assist/osi_healthinfo.h' "$ROOT/scripts/fix-oneplus-soc-symlinks.sh" && grep -q 'realpath -m' "$ROOT/scripts/fix-oneplus-soc-symlinks.sh" && ok "17 符号链接：OnePlus 16 的 osi_healthinfo.h 走 sched_assist 新路径（realpath -m 补父目录）" || bad "soc 符号链接脚本没修 osi_healthinfo 新路径"
+grep -q 'TBL_ANDROID' "$WF" && ok "17 适配：机型表 Android 大版本覆盖源码分支版本（17.0.0）" || bad "机型表 Android 大版本没覆盖源码分支版本"
 python3 "$ROOT/scripts/make-public-manifest.py" --help 2>&1 | grep -q -- '--fork-owner' && grep -q 'A17_FORK_OWNER="xiaoxin-66"' "$WF" && ok "17 源码库：make-public-manifest 支持 --fork-owner，CI 对 oneplus_16 换用 xiaoxin-66 的 fork" || bad "17 源码库 fork 没接进 CI"
 
 # ===== 风驰热路径加固（Ace 5 进游戏关机重启）=====
