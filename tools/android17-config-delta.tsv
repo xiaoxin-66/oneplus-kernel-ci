@@ -1,0 +1,38 @@
+# Android 17 原厂 IKCONFIG 相对 16 系统多出的开关（逐机型，来源：17 系统 boot.img 内嵌 IKCONFIG）
+# dev	ipc_mqueue	udmabuf
+# ipc_mqueue=1 → CONFIG_IPC_NS / CONFIG_POSIX_MQUEUE / CONFIG_POSIX_MQUEUE_SYSCTL
+# udmabuf=1 → CONFIG_UDMABUF
+# 0 = 原厂 17 config 没有该项，不额外打开。
+oneplus_ace_v	0	0
+oneplus_ace_race_v	0	0
+oneplus_10_pro_b	0	0
+oneplus_ace2_b	0	0
+oneplus_pad_mt6983_b	1	1
+oneplus_ace_2v_b	0	0
+oneplus_ace_pro_v	0	0
+oneplus_11_b	0	0
+oneplus_ace2_pro_b	0	0
+oneplus_ace3_b	0	0
+oneplus_12_b	1	1
+oneplus_turbo_6x_b	1	1
+oneplus_turbo_6v	1	1
+oneplus_ace_3v_b	1	1
+oneplus_ace3_pro_b	1	1
+oneplus_ace5_b	1	1
+oneplus_pad_pro_b	1	1
+oneplus_pad2_b	0	1
+oneplus_ace5_pro_b	0	1
+oneplus_13_b	0	1
+oneplus_13t_b	0	1
+oneplus_pad_2_pro_b	0	1
+oneplus_ace5_race_b	1	1
+oneplus_ace5_ultra_b	0	1
+oneplus_ace_6	0	1
+oneplus_turbo_6	0	1
+oneplus_ace_6t	0	1
+oneplus_15	0	1
+oneplus_15t	0	1
+oneplus_pad_3_pro	0	1
+oneplus_ace6_ultra	0	1
+oneplus_16	0	1
+oneplus_16_aosp	0	1

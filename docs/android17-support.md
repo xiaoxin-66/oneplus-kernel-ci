@@ -86,7 +86,7 @@ CI 新增 **Symbol Align Check** 步骤（`continue-on-error: true`）：构建�
 对比 `Ace5系统16.0.7.200` 与 17 系统 Ace 5 的 IKCONFIG：**只有 4 个新开关**（其余 2177 项逐项一致，只差 `CONFIG_UNUSED_KSYMS_WHITELIST` 里的编译机路径）：
 
 - `CONFIG_IPC_NS` / `CONFIG_POSIX_MQUEUE` / `CONFIG_POSIX_MQUEUE_SYSCTL` —— 只有 9 个 17 机型有（12 / ace3pro / ace5 / ace5竞速版 / ace3v / pad mt6983 / padpro / turbo6v / turbo6x）
-- `CONFIG_UDMABUF` —— 19 个机型有
+- `CONFIG_UDMABUF` —— 23 个机型有
 - 其余 6 个机型 4 项都没有
 
-结论：17 系统的内核配置基本沿用 16 系统，没有结构性变化；不需要为 17 系统改 defconfig。
+结论：17 系统的内核配置基本沿用 16 系统，没有结构性变化。CI 的 Add Configuration Settings 现在按 `tools/android17-config-delta.tsv` 给对应机型补上这 4 个开关（与原厂 17 config 一致），其余机型不动。

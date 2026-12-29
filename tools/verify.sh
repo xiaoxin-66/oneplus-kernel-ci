@@ -1692,6 +1692,20 @@ if [ -f "$BASE1" ]; then
   rm -rf "$T"
 fi
 
+# ===== Android 17 原厂 config 增量（逐机型 4 个开关）=====
+A17D="$ROOT/tools/android17-config-delta.tsv"
+if [ -f "$A17D" ]; then
+  A17N=$(grep -vc '^#' "$A17D" || true)
+  [ "$A17N" = "33" ] && ok "17 配置增量：android17-config-delta.tsv 覆盖 33 个 17 机型" || bad "17 配置增量表条数不是 33（$A17N）"
+  A17IPC=$(awk -F'\t' '!/^#/ && $2==1' "$A17D" | wc -l | tr -d ' ')
+  A17UDM=$(awk -F'\t' '!/^#/ && $3==1 && $1!="oneplus_16_aosp"' "$A17D" | wc -l | tr -d ' ')
+  [ "$A17IPC" = "9" ] && ok "17 配置增量：IPC_NS/POSIX_MQUEUE 族 9 台（与原厂 IKCONFIG 一致）" || bad "17 配置增量 IPC 组不是 9 台（$A17IPC）"
+  [ "$A17UDM" = "23" ] && ok "17 配置增量：UDMABUF 23 台（与原厂 IKCONFIG 一致）" || bad "17 配置增量 UDMABUF 组不是 23 台（$A17UDM）"
+else
+  bad "缺少 tools/android17-config-delta.tsv"
+fi
+grep -q 'tools/android17-config-delta.tsv' "$WF" && grep -q 'CONFIG_UDMABUF=y' "$WF" && grep -q 'CONFIG_POSIX_MQUEUE_SYSCTL=y' "$WF" && ok "17 配置增量：CI 按机型读表并 kcfg_set 4 个开关" || bad "CI 没有接 17 配置增量"
+
 # ===== 风驰热路径加固（Ace 5 进游戏关机重启）=====
 G="$ROOT/tools/hmbird-guard.py"
 [ -f "$G" ] && ok "风驰加固：tools/hmbird-guard.py 存在" || bad "缺 tools/hmbird-guard.py"

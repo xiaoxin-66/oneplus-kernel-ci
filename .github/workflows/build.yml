@@ -2303,6 +2303,23 @@ jobs:
             kcfg_set "CONFIG_KPM=n"
           fi
 
+          # Android 17 原厂 config 增量：17 系统 IKCONFIG 比 16 系统多出的 4 个开关
+          # （逐机型对照 tools/android17-config-delta.tsv，原厂 17 有的机型才开）
+          if [ "${ANDROID_SHORT_VERSION:-}" = "17" ]; then
+            A17_DELTA="$GITHUB_WORKSPACE/tools/android17-config-delta.tsv"
+            if [ -f "$A17_DELTA" ]; then
+              A17_ROW=$(awk -F'\t' -v d="${FILE_CONF:-}" '$1==d{print $2" "$3; exit}' "$A17_DELTA")
+              if [ "${A17_ROW%% *}" = "1" ]; then
+                kcfg_set "CONFIG_IPC_NS=y"
+                kcfg_set "CONFIG_POSIX_MQUEUE=y"
+                kcfg_set "CONFIG_POSIX_MQUEUE_SYSCTL=y"
+              fi
+              if [ "${A17_ROW##* }" = "1" ]; then
+                kcfg_set "CONFIG_UDMABUF=y"
+              fi
+            fi
+          fi
+
           # SUSFS配置
           # SUSFS_OK=1 才说明补丁真的打上了（例如 android17 上游还没有分支时是 0）；
           # 没打补丁却开 CONFIG_KSU_SUSFS=y 会因为缺 linux/susfs.h 直接编不过。
