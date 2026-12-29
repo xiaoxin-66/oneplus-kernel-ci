@@ -2318,6 +2318,9 @@ jobs:
             echo "正在打风驰补丁"
             dos2unix "fengchi_${CLEAN_FILE}.patch"
             PATCH_RC=0
+            # OnePlus 6.6.118 的 sched_move_task 少了 resched_curr 后的一行空行，
+            # 上游补丁把它当上下文，hunk 会 FAILED；打补丁前先对齐上下文（缺了才补）。
+            python3 "${GITHUB_WORKSPACE:-.}/scripts/fix-fengchi-context.py" pre || true
             patch -p1 -F 0 < "fengchi_${CLEAN_FILE}.patch" || PATCH_RC=$?
             echo "fengchi_patch完成（patch rc=$PATCH_RC）"
             if find . -name '*.rej' | grep -q .; then
