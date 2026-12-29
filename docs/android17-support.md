@@ -114,3 +114,4 @@ CI 的 `make-public-manifest.py` 新增 `--fork-owner`：给 `oneplus_16` / `one
 `ANDROID_VERSION` 原先只看清单 revision（OnePlusOSS 只有 16 源码分支 → `16.0.0`），`device-platforms.tsv` 里改的 17 只是解析失败时的兜底 —— 所以 Ace 5 用 17 选项编出来还是 `Android16.0.0(6.1.141)`，17 的原厂 config 增量也没生效。
 现改为：机型表 Android 大版本与源码分支不一致时以机型表为准 → 17 机型 `ANDROID_VERSION=17.0.0`、`ANDROID_SHORT_VERSION=17`（`android17-config-delta.tsv` 的 4 个开关块随之生效）。
 内核号：原厂 17 的 `6.1.157` 是 17 源码编出来的；OnePlusOSS 只有 16 分支（6.1.141），所以当前编出的内核串仍是 `6.1.141-*`（刷入时 AK3 Kver Align 会按原机改写）。
+- 6.18 Kleaf 的产物在 `out/<variant>/dist/`：`Image` 有 4k（`msm-kernel-art-perf`）和 16k（`...perf16k`）两套，原厂内核串带 `-4k` → 只取非 16k 的那套；`vmlinux`/`vmlinux.symvers` 也在同一个 dist 里。Image 候选和 `patch_crc_targeted.py` 的 vmlinux 候选都已补 `out/*/dist/`。
