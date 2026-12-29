@@ -2842,7 +2842,8 @@ jobs:
         run: |
           cd kernel_workspace/kernel_platform
           IMG=""
-          for c in "$KERNEL_REPOS/arch/arm64/boot/Image" common/out/arch/arm64/boot/Image out/arch/arm64/boot/Image common/arch/arm64/boot/Image arch/arm64/boot/Image; do
+          for c in "$KERNEL_REPOS/arch/arm64/boot/Image" common/out/arch/arm64/boot/Image out/arch/arm64/boot/Image common/arch/arm64/boot/Image arch/arm64/boot/Image out/*/dist/Image; do
+            case "$c" in *16k*) continue;; esac
             [ -f "$c" ] && { IMG="$c"; break; }
           done
           if [ -z "$IMG" ]; then
@@ -2937,7 +2938,8 @@ jobs:
           fi
           cd kernel_workspace/kernel_platform
           IMG=""
-          for c in "$KERNEL_REPOS/arch/arm64/boot/Image" common/out/arch/arm64/boot/Image out/arch/arm64/boot/Image common/arch/arm64/boot/Image arch/arm64/boot/Image; do
+          for c in "$KERNEL_REPOS/arch/arm64/boot/Image" common/out/arch/arm64/boot/Image out/arch/arm64/boot/Image common/arch/arm64/boot/Image arch/arm64/boot/Image out/*/dist/Image; do
+            case "$c" in *16k*) continue;; esac
             [ -f "$c" ] && { IMG="$c"; break; }
           done
           if [ -z "$IMG" ]; then
@@ -2959,7 +2961,9 @@ jobs:
             fi
           fi
           if [ -z "$image_path" ] && [ -d "./kernel_workspace/kernel_platform/out/" ]; then
-            image_path=$(find "./kernel_workspace/kernel_platform/out/" -name "Image" | head -n 1)
+            # Kleaf 6.18 会在 out/*/dist 下同时产出 4k / 16k 两套 Image；原厂内核串带 -4k，
+            # 必须避开 16k 那套（否则刷上去页大小不对）。
+            image_path=$(find "./kernel_workspace/kernel_platform/out/" -name "Image" -not -path '*16k*' | sort | head -n 1)
             if [ -n "$image_path" ]; then
               echo "✅ 使用官方脚本编译，成功找到 Image 文件"
             fi

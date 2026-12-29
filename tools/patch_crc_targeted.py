@@ -11,6 +11,7 @@ Image using their addresses from the freshly built vmlinux.
 This script is deliberately stdlib-only (no pyelftools on GitHub runners).
 """
 import argparse
+import glob
 import os
 import re
 import struct
@@ -118,6 +119,12 @@ def find_vmlinux(values):
     ):
         if os.path.isfile(p):
             return p
+    # Kleaf 6.18：vmlinux 在 out/<target>/dist/vmlinux（4k 那套，避开 16k）
+    for q in sorted(glob.glob("kernel_workspace/kernel_platform/out/*/dist/vmlinux")):
+        if "16k" in q:
+            continue
+        if os.path.isfile(q):
+            return q
     raise SystemExit("vmlinux not found; pass --vmlinux PATH")
 
 
