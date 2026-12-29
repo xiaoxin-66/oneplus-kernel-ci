@@ -1931,6 +1931,10 @@ jobs:
             patch -p1 -F 0 --forward < ./fengchi_port.patch 2>&1 | tee fengchi_port.log || true
             grep -c "with fuzz" fengchi_port.log 2>/dev/null || true
             if find . -name '*.rej' | grep -q .; then
+              echo "补丁有 reject，尝试修复 OnePlus 源码的已知 hunk（fork.c / sched/core.c）..."
+              python3 "${GITHUB_WORKSPACE:-.}/scripts/fix-fengchi-fork.py"
+            fi
+            if find . -name '*.rej' | grep -q .; then
               echo "::warning title=风驰移植未完成::以下文件存在 reject，需要在仓库 patches/fengchi/${CLEAN_FILE}.patch 放一份针对本机型源码手工修改好的补丁"
               find . -name '*.rej'
               echo "❌ 移植未收敛，已停止（避免产出半残内核）"
