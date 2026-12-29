@@ -1559,6 +1559,14 @@ jobs:
                 echo "✅ 已去掉 $(basename "$(dirname "$CF")")/cflags.mk 的 -g0（gendwarfksyms 需要 DWARF）"
               fi
             done
+            # SukiSU-Nova/SukiSU-Nova 的 builtin-new 分支没有 cflags.mk，-g0 直接写在
+            # kernel/Makefile 的 CFLAGS_ksu.o 里（非 CONFIG_KSU_DEBUG 时），一并去掉。
+            for MF in "$KSU_DIR"/kernel/Makefile "$KSU_DIR"/Makefile; do
+              if [ -f "$MF" ] && grep -q -- '-g0' "$MF"; then
+                sed -i 's/ -g0 / /g; s/ -g0$//g' "$MF"
+                echo "✅ 已去掉 KSU Makefile 的 -g0（gendwarfksyms 需要 DWARF）：$MF"
+              fi
+            done
           fi
 
           # ===== UAPI7 补丁（builtin-new 内核层 + main 管理器）=====
