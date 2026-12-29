@@ -2,7 +2,7 @@
 
 ## 机型对比
 
-`oneplus-kernel-ci` 当前支持 59 个机型；共有 **29 个机型文件（对应 30 个仓库机型选项）** 带专属开机画面：14 个来自 `oplus-realme-splash-kits` v1.0.0 套件，15 个用 OnePlus 原厂 splash 镜像改作（一加数字系列 / 一加 Ace 2–6 系列 / 一加平板系列 / Turbo 6 系列）。
+`oneplus-kernel-ci` 当前支持 59 个机型；共有 **31 个机型文件（对应 32 个仓库机型选项）** 带专属开机画面：14 个来自 `oplus-realme-splash-kits` v1.0.0 套件，17 个用 OnePlus 原厂 splash 镜像改作（一加数字系列 / 一加 Ace 2–6 系列 / 一加平板系列 / Turbo 6 系列）。
 
 | 仓库机型 | 显示名 | 开机画面素材 | boot | fastboot |
 | --- | --- | --- | --- | --- |
@@ -33,13 +33,15 @@
 | `oneplus_pad2_b` | OnePlus Pad 2 | `onepluspad2_huimiao.splash.img` | 3000×2120 | — |
 | `oneplus_pad_2_pro_b` | OnePlus Pad 2 Pro | `onepluspad2pro_huimiao.splash.img` | 3392×2400 | 1080×288 |
 | `oneplus_pad_3_pro` | OnePlus Pad 3 Pro | `onepluspad3pro_huimiao.splash.img` | 3392×2400 | 1080×288 |
+| `oneplus_pad_3_b` | OnePlus Pad 3 | `onepluspad3_huimiao.splash.img` | 3392×2400 | 1080×288 |
+| `oneplus_pad_4` | OnePlus Pad 4 | `onepluspad4_huimiao.splash.img` | 3392×2400 | 1080×288 |
 | `oneplus_pad_pro_b` | OnePlus Pad Pro | `onepluspadpro_huimiao.splash.img` | 3000×2120 | 1080×288 |
 | `oneplus_turbo_6v` | OnePlus Turbo 6V | `oneplusturbo6v_huimiao.splash.img` | 1272×2772 | 1272×2772 |
 | `oneplus_turbo_6x_b` | OnePlus Turbo 6X | `oneplusturbo6x_huimiao.splash.img` | 1080×2400 | — |
 
 原套件中有、但仓库没有对应机型的 6 个（OPPO Find X7 Ultra / Find X8 Ultra、Realme GT7 Pro / GT8 Pro / GT8 / Neo8）未收录。
 
-其余 29 个仓库机型没有对应开机画面，AK3 包不会带 `splash.img`。
+其余 27 个仓库机型没有对应开机画面，AK3 包不会带 `splash.img`。
 
 ## 构建流程
 

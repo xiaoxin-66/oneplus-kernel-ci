@@ -33,6 +33,8 @@ ak3_splash_info() {
     oneplus_pad2_b) echo "onepluspad2_huimiao.splash.img a46adc883dfc80e43bb2f13a5246312fe3f4370a011bce4396f2b58d41d4adbf" ;;
     oneplus_pad_2_pro_b) echo "onepluspad2pro_huimiao.splash.img 2152484e898f4b5dad530ae3a52c75e7bf137197556c13b2593a0aadfe988943" ;;
     oneplus_pad_3_pro) echo "onepluspad3pro_huimiao.splash.img 94ed263a286f2c3a6d4f337749b71f165a66319e10b0e0eaf363a3121b73681a" ;;
+    oneplus_pad_3_b) echo "onepluspad3_huimiao.splash.img 7cff95fc701f755d173cb1bfaecba7a3eb07fd3eae26f001fdb909a82f58b319" ;;
+    oneplus_pad_4) echo "onepluspad4_huimiao.splash.img 6cab6d033877579ece4c2e9100427dc867f63afb2955cfa74c473c038671384d" ;;
     oneplus_pad_pro_b) echo "onepluspadpro_huimiao.splash.img ec3c598d7e2014783e45cd8861cfdc8c318cd8752c4a5c41f1a67544e5710dec" ;;
     oneplus_turbo_6v) echo "oneplusturbo6v_huimiao.splash.img 63886d5cfa02bd1dcb7af48fb226f23c0d89194032432a251b2531cd76ece9d7" ;;
     oneplus_turbo_6x_b) echo "oneplusturbo6x_huimiao.splash.img ad2fe4b768276d26cb1ae1d3b79b5bce2f6fb980b26dd2e8b6e77ee94a9abe0d" ;;
