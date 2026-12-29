@@ -1,4 +1,11 @@
-# Android 17 官方(OnePlusOSS)没发 17 源码分支的 SoC：用其他仓库的同款 17 源码替代 common
-# soc	owner	repo	branch	note
-sm8650	Enawba	android_kernel_common_oneplus_sm8650	oneplus/sm8650_c_17.0.0_oneplus12	6.1.157 fork (oneplus12 同 SoC)
-sm8550	Enawba	android_kernel_common_oneplus_sm8550	oneplus/sm8550_c_17.0.0_oneplus_open	5.15.197 fork (oneplus_open 同 SoC)
+# Android 17 替代源码：官方 OnePlusOSS 该机型分支的 SUBLEVEL 比 17 原厂低时，
+# 用同 SoC 的官方另一条分支（SUBLEVEL 已到 17 原厂那条）替代 common 仓库。
+# dev	owner	repo	branch	note
+oneplus_ace_pro_v	OnePlusOSS	android_kernel_common_oneplus_sm8475	oneplus/sm8475_b_16.0.0_oneplus_11r	236=17原厂
+oneplus_ace2_pro_b	OnePlusOSS	android_kernel_common_oneplus_sm8550	oneplus/sm8550_b_16.0.0_oneplus_11	197=17原厂
+oneplus_ace3_b	OnePlusOSS	android_kernel_common_oneplus_sm8550	oneplus/sm8550_b_16.0.0_oneplus_11	197=17原厂
+oneplus_12_b	OnePlusOSS	android_kernel_common_oneplus_sm8650	oneplus/sm8650_b_16.0.0_oneplus_13r	157=17原厂
+oneplus_ace3_pro_b	OnePlusOSS	android_kernel_common_oneplus_sm8650	oneplus/sm8650_b_16.0.0_oneplus_13r	157=17原厂
+oneplus_ace5_b	OnePlusOSS	android_kernel_common_oneplus_sm8650	oneplus/sm8650_b_16.0.0_oneplus_13r	157=17原厂
+oneplus_pad_pro_b	OnePlusOSS	android_kernel_common_oneplus_sm8650	oneplus/sm8650_b_16.0.0_oneplus_13r	157=17原厂
+oneplus_ace_3v_b	OnePlusOSS	android_kernel_common_oneplus_sm7675	oneplus/sm7675_b_16.0.0_nord_4	157=17原厂

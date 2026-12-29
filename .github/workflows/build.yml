@@ -1164,10 +1164,10 @@ jobs:
             echo "✅ 已生成 .repo/local_manifests/oneplus_public.xml"
           fi
 
-          # Android 17：OnePlusOSS 没发 17 源码分支的 SoC，用其他仓库的同款 17 源码
-          # （tools/android17-source-overrides.tsv 逐 SoC 登记）替换 common 那条 project。
+          # Android 17：官方该机型分支 SUBLEVEL 低于 17 原厂时，用同 SoC 的另一条官方分支（见 override 表）
+          # （tools/android17-source-overrides.tsv 逐机型登记）把 common 那条 project 换成同 SoC 的官方 17 分支。
           if [ "${ANDROID_SHORT_VERSION:-}" = "17" ] && [ -f "$GITHUB_WORKSPACE/tools/android17-source-overrides.tsv" ]; then
-            A17O=$(awk -F'\t' -v c="${CPU:-}" '!/^#/ && $1==c {print $2"\t"$3"\t"$4; exit}' "$GITHUB_WORKSPACE/tools/android17-source-overrides.tsv")
+            A17O=$(awk -F'\t' -v d="${FILE:-}" '!/^#/ && $1==d {print $2"\t"$3"\t"$4; exit}' "$GITHUB_WORKSPACE/tools/android17-source-overrides.tsv")
             if [ -n "$A17O" ]; then
               IFS=$'\t' read -r A17_OWNER A17_REPO A17_BR <<< "$A17O"
               mkdir -p .repo/local_manifests
