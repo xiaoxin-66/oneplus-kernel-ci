@@ -34,6 +34,8 @@ oneplus_ace_6t
 oneplus_15
 oneplus_15t
 oneplus_pad_3_pro
+oneplus_pad_3_b
+oneplus_pad_4
 oneplus_ace6_ultra
 oneplus_ace_v
 oneplus_ace_race_v
@@ -58,11 +60,9 @@ oneplus_13r_b
 oneplus_nord_ce5_b
 oneplus_nord_5_b
 oneplus_13s_b
-oneplus_pad_3_b
 oneplus_pad2_mt6991_b
 oneplus_nord_6
 oneplus_15r
-oneplus_pad_4
 realme_neo_8
 realme_neo6_se_b
 realme_gt_neo6_b

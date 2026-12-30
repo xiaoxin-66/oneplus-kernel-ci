@@ -350,6 +350,8 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 
 **2026-12-29 更新**：又收到 32 个机型的 Android 17 系统分区（boot / init_boot / dtbo），加上 `oneplus_16_aosp` 共 33 个仓库机型选项，已全部登记为 Android 17：`tools/device-platforms.tsv` 的 Android 大版本改为 17、`FILE.md` 移到 `# Android17`。这些机型的 17 系统内核仍沿用原来的 KMI（android12-5.10 ~ android17-6.18），boot 仍是 header v4 / ramdisk 0 / 内嵌 AVB0 + AVBf，现有构建与 AnyKernel3 刷入流程不用改代码；逐机型基准见 [docs/android17-support.md](docs/android17-support.md)。
 
+**2026-12-30 更新**：补入一加 Pad 3（`oneplus_pad_3_b`，6.6.118）与 Pad 4（`oneplus_pad_4`，6.12.69）的 C17 分区后，Android 17 机型由 33 增至 35 个；`tools/device-platforms.tsv`、`tools/android17-kernel-versions.tsv`、`tools/android17-config-delta.tsv`、17 系统 boot 模板、`stock-exports` 与 `FILE.md` 已同步。两机原厂 17 config 均为 `CONFIG_UDMABUF=y`，均无 `CONFIG_IPC_NS` / `CONFIG_POSIX_MQUEUE` 族开关。
+
 OnePlus 16 的 OnePlusOSS 清单目前还引用了尚未公开的 CLO 6.0 分支（`ks-kernel.lnx.6.0.r2-rel` 等），直接同步会在 `Initialize Repo and Sync` 失败。工作流会先探测清单里的 CLO 分支；不可用时保留 OnePlusOSS 主清单，从 AOSP kernel manifest（`common-android17-6.18-2026-06`）取出同名公共项目，生成 `.repo/local_manifests/oneplus_public.xml` 替换这些 CLO 项目，并在构建日志和摘要里标出「清单回退」（产物名带 `(AOSP-Fallback)`）。`external/qcom-dtc` 例外：它改用公开的 CLO `kernel.build.lnx.3.0.r2-rel` 分支（4.0 分支尚未公开），因为 AOSP dtc 缺少 `soc-repo/BUILD.dtc` 需要的 `version_non_gen.h` 和 `fdtoverlaymerge.c`。等 OnePlus 公开这些分支后会自动恢复使用 OnePlusOSS 清单。
 
 另外，OnePlus 16 的 `soc-repo` 目前缺少 `arch/arm64/boot/dts/vendor` 和 `drivers/power/oplus` 两个符号链接（OnePlus 15 的 `soc-repo` 有）：前者会让 Kleaf 报 `//soc-repo/arch/arm64/boot/dts/vendor:qcom/platform_map.bzl` 无效，后者会让 `Kconfig.msm` 找不到 `drivers/power/oplus/Kconfig`。工作流在同步后检测到目标存在且链接缺失时会自动补上。

@@ -42,7 +42,7 @@ oneplus_13_b	sm8750	17	oneplusoss	oneplus/sm8750
 oneplus_13t_b	sm8750	17	oneplusoss	oneplus/sm8750
 oneplus_13s_b	sm8750	16	oneplusoss	oneplus/sm8750
 oneplus_pad_2_pro_b	sm8750	17	oneplusoss	oneplus/sm8750
-oneplus_pad_3_b	sm8750	16	oneplusoss	oneplus/sm8750
+oneplus_pad_3_b	sm8750	17	oneplusoss	oneplus/sm8750
 oneplus_ace5_race_b	mt6989	17	dynamic	oneplus/mt6989
 oneplus_ace5_ultra_b	mt6991	17	dynamic	oneplus/mt6991
 oneplus_pad2_mt6991_b	mt6991	16	dynamic	oneplus/mt6991
@@ -54,7 +54,7 @@ oneplus_15r	sm8845	16	oneplusoss	oneplus/sm8845
 oneplus_15	sm8850	17	oneplusoss	oneplus/sm8850
 oneplus_15t	sm8850	17	oneplusoss	oneplus/sm8850
 oneplus_pad_3_pro	sm8850	17	oneplusoss	oneplus/sm8850
-oneplus_pad_4	sm8850	16	oneplusoss	oneplus/sm8850
+oneplus_pad_4	sm8850	17	oneplusoss	oneplus/sm8850
 oneplus_ace6_ultra	mt6993	17	dynamic	oneplus/mt6993
 oneplus_16	sm8975	17	oneplusoss	oneplus/sm8975
 oneplus_16_aosp	sm8975	17	dynamic	oneplus/sm8975

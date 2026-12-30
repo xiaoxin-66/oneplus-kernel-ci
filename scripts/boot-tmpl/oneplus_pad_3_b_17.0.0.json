@@ -1,0 +1,9 @@
+{
+ "device": "oneplus_pad_3_b",
+ "os_version": "17.0.0",
+ "partition_size": 100663296,
+ "kernel_off": 4096,
+ "stub_header_len": 4096,
+ "vbmeta_size": 2368,
+ "source_boot_md5": "194ae1197b7d291f6a4ed159a0e29ae1"
+}

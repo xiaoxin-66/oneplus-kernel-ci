@@ -1,9 +1,9 @@
 # 全机型 / 全功能验证报告
 
-生成时间：2026-12-28 21:35:06
+生成时间：2026-12-30 23:25:47
 
-- 通过：148 项
-- 失败：132 项
+- 通过：165 项
+- 失败：120 项
 
 ## 覆盖范围
 
@@ -21,7 +21,6 @@
 
 ## 失败项
 
-- 多选机型矩阵检查未通过
 - SUSFS 分支解析有 KMI 命中错误
 - 风驰不应支持却显示：oneplus_ace5_b @ android12-5.10
 - 风驰不应支持却显示：oneplus_ace5_pro_b @ android12-5.10
@@ -106,14 +105,6 @@
 - build.yml 缺少风驰模式开关片段：patch) HF=1; PORT_FILE=1;;
 - build.yml 缺少风驰模式开关片段：STOCK_SCHED=1;;
 - build.yml 缺少风驰模式开关片段：HMBIRD_MODE=patch 要求内核内置风驰
-- build.yml 缺少极速编译门控片段：sup FAST "$F"
-- build.yml 缺少极速编译门控片段：FAST_BUILD_OK=$F
-- build.yml 缺少极速编译门控片段：env.FAST_BUILD_OK != '0'
-- build.yml 缺少极速编译门控片段：env.FAST_BUILD_OK == '0'
-- build.yml 缺少极速编译门控片段：FAST_ON:
-- build.yml 缺少极速编译门控片段：FB_REASON="6.12 起只有 Kleaf/bazel 构建，make 快编译不可用"
-- issue 模板还写着「天玑机型自动跳过」
-- 提示文案还写着天玑不用极速编译
 - 轻编译被跳过时官方构建脚本没接上（条件没加 env.FAST_BUILD_OK == '0'）
 - 这些文件仍带上游名且未署名： ./docs/fengchi-truth.md ./patches/fengchi/DEPRECATED.md
 - 面向 Android 17 的通用化不完整（见上方 ERROR）
@@ -128,7 +119,6 @@
 - 模块移除条件没挂到步骤上
 - 缺少 VENDOR_EXT_ABI 开关
 - 构建里仍留着已失效的对照分支
-- CRC 定向步骤失败会中断构建
 - CRC 步骤没有全量→定向的回落链
 - 没强制 modversions 三项，原厂模块会拒载
 - 没关 MODULE_SIG_FORCE / TRIM_UNUSED_KSYMS
@@ -144,8 +134,6 @@
 - KPM 失败路径会中断构建
 - Image.gz 没跟着重压（会刷到旧图）
 - 兼容层门控不是按取证结果（重复定义或漏补壳）
-- CI 缺符号对齐步骤
-- 符号对齐步骤没有按机型取基准
 - 构建流程没接风驰加固
 - Harden HMBIRD 没调用加固脚本
 - 加固开关没暴露成仓库变量
@@ -161,60 +149,60 @@
 | oneplus_nord_n30_se_5g_v | mt6833 | 15 | — |
 | oneplus_10r_v | mt6895 | 15 | — |
 | oneplus_nord_3_b | mt6983 | 16 | — |
-| oneplus_ace_v | mt6895 | 15 | — |
-| oneplus_ace_race_v | mt6895 | 15 | — |
-| oneplus_10_pro_b | sm8450 | 16 | — |
+| oneplus_ace_v | mt6895 | 17 | — |
+| oneplus_ace_race_v | mt6895 | 17 | — |
+| oneplus_10_pro_b | sm8450 | 17 | — |
 | oneplus_10t_v | sm8475 | 15 | — |
 | oneplus_11r_b | sm8475 | 16 | — |
-| oneplus_ace2_b | sm8475 | 16 | — |
+| oneplus_ace2_b | sm8475 | 17 | — |
 | oneplus_pad_lite_b | mt6789 | 16 | — |
-| oneplus_pad_mt6983_b | mt6983 | 16 | — |
-| oneplus_ace_2v_b | mt6983 | 16 | — |
-| oneplus_ace_pro_v | sm8475 | 15 | — |
-| oneplus_11_b | sm8550 | 16 | — |
+| oneplus_pad_mt6983_b | mt6983 | 17 | — |
+| oneplus_ace_2v_b | mt6983 | 17 | — |
+| oneplus_ace_pro_v | sm8475 | 17 | — |
+| oneplus_11_b | sm8550 | 17 | — |
 | oneplus_12r_b | sm8550 | 16 | — |
-| oneplus_ace2_pro_b | sm8550 | 16 | — |
-| oneplus_ace3_b | sm8550 | 16 | — |
+| oneplus_ace2_pro_b | sm8550 | 17 | — |
+| oneplus_ace3_b | sm8550 | 17 | — |
 | oneplus_open_b | sm8550 | 16 | — |
 | oneplus_nord_ce4_b | sm7550 | 16 | — |
 | oneplus_n6_b | mt6835 | 16 | — |
 | oneplus_n6x_b | mt6835 | 16 | — |
-| oneplus_12_b | sm8650 | 16 | — |
+| oneplus_12_b | sm8650 | 17 | — |
 | oneplus_pad_go_2_b | mt6878 | 16 | — |
-| oneplus_turbo_6x_b | mt6878 | 16 | — |
+| oneplus_turbo_6x_b | mt6878 | 17 | — |
 | oneplus_nord_ce4_lite_5g_b | sm6375 | 16 | — |
 | oneplus_nord_ce6 | sm7635 | 16 | — |
 | oneplus_nord_ce6_lite_b | mt6878 | 16 | — |
-| oneplus_turbo_6v | sm7635 | 16 | — |
+| oneplus_turbo_6v | sm7635 | 17 | — |
 | oneplus_nord_4_b | sm7675 | 16 | — |
-| oneplus_ace_3v_b | sm7675 | 16 | — |
+| oneplus_ace_3v_b | sm7675 | 17 | — |
 | oneplus_pad_mt6897_b | mt6897 | 16 | — |
 | oneplus_13r_b | sm8650 | 16 | — |
-| oneplus_ace3_pro_b | sm8650 | 16 | — |
-| oneplus_ace5_b | sm8650 | 16 | ✅ |
-| oneplus_pad_pro_b | sm8650 | 16 | — |
-| oneplus_pad2_b | sm8650 | 16 | — |
+| oneplus_ace3_pro_b | sm8650 | 17 | — |
+| oneplus_ace5_b | sm8650 | 17 | ✅ |
+| oneplus_pad_pro_b | sm8650 | 17 | — |
+| oneplus_pad2_b | sm8650 | 17 | — |
 | oneplus_nord_ce5_b | mt6897 | 16 | — |
 | oneplus_nord_5_b | sm8635 | 16 | — |
-| oneplus_ace5_pro_b | sm8750 | 16 | ✅ |
-| oneplus_13_b | sm8750 | 16 | ✅ |
-| oneplus_13t_b | sm8750 | 16 | ✅ |
+| oneplus_ace5_pro_b | sm8750 | 17 | ✅ |
+| oneplus_13_b | sm8750 | 17 | ✅ |
+| oneplus_13t_b | sm8750 | 17 | ✅ |
 | oneplus_13s_b | sm8750 | 16 | ✅ |
-| oneplus_pad_2_pro_b | sm8750 | 16 | ✅ |
-| oneplus_pad_3_b | sm8750 | 16 | ✅ |
-| oneplus_ace5_race_b | mt6989 | 16 | — |
-| oneplus_ace5_ultra_b | mt6991 | 16 | ✅ |
+| oneplus_pad_2_pro_b | sm8750 | 17 | ✅ |
+| oneplus_pad_3_b | sm8750 | 17 | ✅ |
+| oneplus_ace5_race_b | mt6989 | 17 | — |
+| oneplus_ace5_ultra_b | mt6991 | 17 | ✅ |
 | oneplus_pad2_mt6991_b | mt6991 | 16 | ✅ |
-| oneplus_ace_6 | sm8750 | 16 | ✅ |
-| oneplus_turbo_6 | sm8735 | 16 | ✅ |
+| oneplus_ace_6 | sm8750 | 17 | ✅ |
+| oneplus_turbo_6 | sm8735 | 17 | ✅ |
 | oneplus_nord_6 | sm8735 | 16 | ✅ |
-| oneplus_ace_6t | sm8845 | 16 | — |
+| oneplus_ace_6t | sm8845 | 17 | — |
 | oneplus_15r | sm8845 | 16 | — |
-| oneplus_15 | sm8850 | 16 | — |
-| oneplus_15t | sm8850 | 16 | — |
-| oneplus_pad_3_pro | sm8850 | 16 | — |
-| oneplus_pad_4 | sm8850 | 16 | — |
-| oneplus_ace6_ultra | mt6993 | 16 | — |
+| oneplus_15 | sm8850 | 17 | — |
+| oneplus_15t | sm8850 | 17 | — |
+| oneplus_pad_3_pro | sm8850 | 17 | — |
+| oneplus_pad_4 | sm8850 | 17 | — |
+| oneplus_ace6_ultra | mt6993 | 17 | — |
 | oneplus_16 | sm8975 | 17 | — |
 | oneplus_16_aosp | sm8975 | 17 | — |
 

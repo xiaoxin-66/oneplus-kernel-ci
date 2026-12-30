@@ -51,7 +51,7 @@ on:
           - "oneplus_13t_b · Android 17 · 6.6.118"
           - "oneplus_13s_b · Android 16 · 6.6.118"
           - "oneplus_pad_2_pro_b · Android 17 · 6.6.89"
-          - "oneplus_pad_3_b · Android 16 · 6.6.118"
+          - "oneplus_pad_3_b · Android 17 · 6.6.118"
           - "oneplus_ace5_race_b · Android 17 · 6.1.172"
           - "oneplus_ace5_ultra_b · Android 17 · 6.6.118"
           - "oneplus_pad2_mt6991_b · Android 16 · 6.6.89"
@@ -63,7 +63,7 @@ on:
           - "oneplus_15 · Android 17 · 6.12.69"
           - "oneplus_15t · Android 17 · 6.12.69"
           - "oneplus_pad_3_pro · Android 17 · 6.12.69"
-          - "oneplus_pad_4 · Android 16 · 6.12.58"
+          - "oneplus_pad_4 · Android 17 · 6.12.69"
           - "oneplus_ace6_ultra · Android 17 · 6.12.69"
           - "oneplus_16 · Android 17 · 6.18.21"
           - "oneplus_16_aosp · Android 17 · 6.18.21"
@@ -1001,7 +1001,7 @@ jobs:
 
           # 机型表里的 Android 大版本是「这台机要跑的系统版本」。OnePlusOSS 的 17 系统
           # 机型只有 16 的源码分支（revision 还写 16.0.0），不能拿源码分支的版本号当
-          # 系统版本：以 tools/device-platforms.tsv 为准（33 台 17 机型 → 17.0.0）。
+          # 系统版本：以 tools/device-platforms.tsv 为准（35 台 17 机型 → 17.0.0）。
           TBL_CPU=$(bash "${GITHUB_WORKSPACE:-.}/scripts/manifest_fallback.sh" "$FILE" cpu 2>/dev/null || true)
           TBL_ANDROID=$(echo "$TBL_CPU" | sed -n 's/^ANDROID_VERSION=//p')
           if [[ -n "$TBL_ANDROID" && "${TBL_ANDROID%%.*}" != "${ANDROID_VERSION%%.*}" ]]; then

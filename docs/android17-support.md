@@ -1,13 +1,13 @@
-# Android 17 系统支持（33 机型）
+# Android 17 系统支持（35 机型）
 
-> 2026-12-29 生成。数据来自用户提供的 19 个 17 系统分区包（各机型 `boot.img` / `dtbo.img` / `init_boot.img`）。
-> 配套数据仓库（33 机型全量基线）：https://github.com/xiaoxin-66/oneplus-android17-baseline
+> 2026-12-29 生成，2026-12-30 补入 Pad 3 / Pad 4。数据来自用户提供的 20 个 17 系统分区包（各机型 `boot.img` / `dtbo.img` / `init_boot.img`）。
+> 配套数据仓库（35 机型全量基线）：https://github.com/xiaoxin-66/oneplus-android17-baseline
 
 ## 结论
 
-- Android 17 系统（`ro.bootimage.build.version.release=17`，SDK 37）的这 33 个仓库机型，内核都还是原来的 KMI 代（android12-5.10 ~ android17-6.18），没有新的 KMI；原来的 `KERNEL_MM` 数值判断直接适用。
+- Android 17 系统（`ro.bootimage.build.version.release=17`，SDK 37）的这 35 个仓库机型，内核都还是原来的 KMI 代（android12-5.10 ~ android17-6.18），没有新的 KMI；原来的 `KERNEL_MM` 数值判断直接适用。
 - 17 系统的 `boot.img` 始终是 **header v4 / page 4096 / ramdisk 0**（generic ramdisk 在 `init_boot`），并且**内嵌 AVB0 + AVBf footer**——和 16 系统一致；现有 `ak3-inplace-boot.py`（hdr v4 且 ramdisk 0 时保持 ramdisk 为空）和 `gen-boot.py` 模板方式可以直接用。
-- `device-platforms.tsv` 的「Android 大版本」已从 16 → 17；`FILE.md` 的这 33 个机型移到 `# Android17`。
+- `device-platforms.tsv` 的「Android 大版本」已从 16 → 17；`FILE.md` 的这 35 个机型移到 `# Android17`。
 - 没有发现需要改构建/刷入代码的地方；17 系统的内核串、KMI 与 `androidXX-<KERNEL_VERSION>` 推导规则一致。
 
 | 仓库机型 | 17 系统内核串 | KMI | boot 内核 | init_boot os_version |
@@ -39,7 +39,9 @@
 | `oneplus_pad_mt6983_b` | `6.1.172-android14-11-o-gf87ad508a2ff` | android14-6.1 | 16 MB | 14.0.0 |
 | `oneplus_pad2_b` | `6.6.118-android15-8-gb1422e39c313-abogki552867473-4k` | android15-6.6 | 16 MB | 15.0.0 |
 | `oneplus_pad_2_pro_b` | `6.6.89-android15-8-g5a0ffb447c1d-ab13771415-4k` | android15-6.6 | 34 MB | 15.0.0 |
+| `oneplus_pad_3_b` | `6.6.118-android15-8-gc4127a25dcf3-ab15863337-4k` | android15-6.6 | 35 MB | 17.0.0 |
 | `oneplus_pad_3_pro` | `6.12.69-android16-6-gb1d12d482d76-ab16966461-4k` | android16-6.12 | 40 MB | 17.0.0 |
+| `oneplus_pad_4` | `6.12.69-android16-6-g5fd39602326e-ab16372235-4k` | android16-6.12 | 40 MB | 17.0.0 |
 | `oneplus_pad_pro_b` | `6.1.157-android14-11-o-g0b12acfd4d40` | android14-6.1 | 34 MB | 17.0.0 |
 | `oneplus_turbo_6` | `6.6.118-android15-8-g9bc34d5b0c79-abogki537459655-4k` | android15-6.6 | 35 MB | 17.0.0 |
 | `oneplus_turbo_6v` | `6.1.157-android14-11-o-g5f64f501685f` | android14-6.1 | 34 MB | 17.0.0 |
@@ -53,7 +55,7 @@
 
 ## 17 系统 boot 模板
 
-已从这 32 张 17 系统 `boot.img` 生成 `scripts/boot-tmpl/<机型>_17.0.0.stub/.json`（header 4096B + 内嵌 vbmeta，`kernel_off=4096`、`vbmeta_size` 按原图）。用法：
+已从这 35 张 17 系统 `boot.img` 生成 `scripts/boot-tmpl/<机型>_17.0.0.stub/.json`（header 4096B + 内嵌 vbmeta，`kernel_off=4096`、`vbmeta_size` 按原图）。用法：
 
 ```sh
 python3 scripts/gen-boot.py Image out.img --dev oneplus_12_b --os 17.0.0
@@ -70,15 +72,15 @@ python3 scripts/boot-check.py out.img
 
 ## 原厂 17 系统内核配置基线（IKCONFIG）
 
-从 17 系统 `boot.img` 的内核里解 `IKCFG_ST ... IKCFG_ED`（gzip）：32 个机型里有 29 个带嵌入配置（3 个 lz4 内核没带：`oneplus_ace_v` / `oneplus_ace_2v_b` / `oneplus_ace_race_v`）。
+从 17 系统 `boot.img` 的内核里解 `IKCFG_ST ... IKCFG_ED`（gzip）：35 个机型里有 31 个带嵌入配置（3 个 lz4 内核没带：`oneplus_ace_v` / `oneplus_ace_2v_b` / `oneplus_ace_race_v`；`oneplus_16_aosp` 未单独提取）。
 
 - 原厂 config **没有** `CONFIG_KSU` / `CONFIG_KSU_SUSFS` / `CONFIG_KPM` / `CONFIG_TCP_CONG_BBR3` —— 这些是我们的增量；android17 上游也暂时没有 `gki-android17-6.18` 的 SUSFS 分支。
-- 29 个都有 `CONFIG_MODVERSIONS=y`、`CONFIG_IKCONFIG=y`、`CONFIG_SECURITY_SELINUX=y`；`CONFIG_DEBUG_INFO_BTF=y` 26 个；`CONFIG_LTO_NONE=y` 23 个、`CONFIG_LTO_CLANG` 6 个。
+- 31 个都有 `CONFIG_MODVERSIONS=y`、`CONFIG_IKCONFIG=y`、`CONFIG_SECURITY_SELINUX=y`；`CONFIG_DEBUG_INFO_BTF=y` 28 个；`CONFIG_LTO_NONE=y` 25 个、`CONFIG_LTO_CLANG` 6 个。
 - 结论：17 系统原厂并不带 SUSFS/KSU，所以跳过 SUSFS 补丁时必须同时把 `CONFIG_KSU_SUSFS` 关掉（否则会报 `linux/susfs.h: file not found`）。
 
 ## 原厂导出符号基准（stock-exports）
 
-已用 vmlinux-to-elf 从 32 个机型的 17 系统 boot 内核里恢复出 `__ksymtab_*` 导出符号，写入 `stock-exports/<机型>.txt`（共 32 份，7,246~15,713 条/机型，`oneplus_ace5_b.txt` 从 16 系统 8,209 条更新为 17 系统 8,377 条）。
+已用 vmlinux-to-elf 从 35 个机型的 17 系统 boot 内核里恢复出 `__ksymtab_*` 导出符号，写入 `stock-exports/<机型>.txt`（共 35 份，7,246~15,713 条/机型，`oneplus_ace5_b.txt` 从 16 系统 8,209 条更新为 17 系统 8,377 条）。
 
 CI 新增 **Symbol Align Check** 步骤（`continue-on-error: true`）：构建后拿 `stock-exports/${DEV}.txt` 与产物 Image 做 `tools/symalign.py` 比对，写 `$RUNNER_TEMP/symalign-${DEV}.json`，缺失只告警不炸构建。`tools/verify.sh` 由 PASS=148/FAIL=132 变为 **PASS=150/FAIL=130**。
 
@@ -87,7 +89,7 @@ CI 新增 **Symbol Align Check** 步骤（`continue-on-error: true`）：构建�
 对比 `Ace5系统16.0.7.200` 与 17 系统 Ace 5 的 IKCONFIG：**只有 4 个新开关**（其余 2177 项逐项一致，只差 `CONFIG_UNUSED_KSYMS_WHITELIST` 里的编译机路径）：
 
 - `CONFIG_IPC_NS` / `CONFIG_POSIX_MQUEUE` / `CONFIG_POSIX_MQUEUE_SYSCTL` —— 只有 9 个 17 机型有（12 / ace3pro / ace5 / ace5竞速版 / ace3v / pad mt6983 / padpro / turbo6v / turbo6x）
-- `CONFIG_UDMABUF` —— 23 个机型有
+- `CONFIG_UDMABUF` —— 25 个机型有
 - 其余 6 个机型 4 项都没有
 
 结论：17 系统的内核配置基本沿用 16 系统，没有结构性变化。CI 的 Add Configuration Settings 现在按 `tools/android17-config-delta.tsv` 给对应机型补上这 4 个开关（与原厂 17 config 一致），其余机型不动。
@@ -115,5 +117,5 @@ CI 的 `make-public-manifest.py` 新增 `--fork-owner`：给 `oneplus_16` / `one
 现改为：机型表 Android 大版本与源码分支不一致时以机型表为准 → 17 机型 `ANDROID_VERSION=17.0.0`、`ANDROID_SHORT_VERSION=17`（`android17-config-delta.tsv` 的 4 个开关块随之生效）。
 内核号：原厂 17 的 `6.1.157` 是 17 源码编出来的；OnePlusOSS 只有 16 分支（6.1.141），所以当前编出的内核串仍是 `6.1.141-*`（刷入时 AK3 Kver Align 会按原机改写）。
 - 6.18 Kleaf 的产物在 `out/<variant>/dist/`：`Image` 有 4k（`msm-kernel-art-perf`）和 16k（`...perf16k`）两套，原厂内核串带 `-4k` → 只取非 16k 的那套；`vmlinux`/`vmlinux.symvers` 也在同一个 dist 里。Image 候选和 `patch_crc_targeted.py` 的 vmlinux 候选都已补 `out/*/dist/`。
-- 17 系统原厂内核号（如 Ace 5 的 6.1.157，16 源码分支是 6.1.141）：新增 `tools/android17-kernel-versions.tsv`（33 机型），`Kernel Version Handling` 在没手填 `RESUBLEVEL` 时自动把 SUBLEVEL 对齐到原厂 17 的号 → 产物名 `Android17.0.0(6.1.157)`。
+- 17 系统原厂内核号（如 Ace 5 的 6.1.157，16 源码分支是 6.1.141）：新增 `tools/android17-kernel-versions.tsv`（35 机型），`Kernel Version Handling` 在没手填 `RESUBLEVEL` 时自动把 SUBLEVEL 对齐到原厂 17 的号 → 产物名 `Android17.0.0(6.1.157)`。
 - 只改 SUBLEVEL 后 release 串后半段还是随机伪官方后缀（`6.1.157-android14-1-o-g…`），刷入后「关于手机 → 内核版本」跟原厂 17 的 `6.1.157-android14-11-o-gdc612721d560` 对不上：`SUFFIX` 留空时现在自动用 `tools/android17-kernel-versions.tsv` 第 3 列的整段后缀，release 串与原厂 17 逐字一致。
