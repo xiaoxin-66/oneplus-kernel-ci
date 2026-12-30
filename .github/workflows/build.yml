@@ -3348,6 +3348,7 @@ jobs:
           cp Image "${GITHUB_WORKSPACE}/AnyKernel3/Image"
 
       - name: Patch Vendor Module CRC Slots
+        if: ${{ (matrix.device == 'oneplus_ace5_b' || matrix.device == 'oneplus_ace5') && env.KERNEL_VERSION == '6.1' }}
         continue-on-error: true
         run: |
           # Some vendor modules (e.g. oplus_bsp_sched_ext.ko) expect CRCs from
@@ -3355,7 +3356,24 @@ jobs:
           # genksyms type layout; rewrite just those __kcrctab slots using the
           # freshly built vmlinux symbol addresses, without disabling module
           # version checking globally.
-          python3 tools/patch_crc_targeted.py
+          #
+          # 1) 优先按原厂模块自己的 __versions 全量对齐（patch_crc_all.py，Ace 5 127 条）。
+          # 2) 只对 Ace 5（oneplus_ace5_b / 6.1）执行：模块清单来自 Ace 5 原厂 ko，别的机型
+          #    没有对应分档；硬跑要么「只找到部分 4 槽」抛错（continue-on-error 不影响产物，
+          #    但成功记录下面会多一条红色 failure 报错），要么拿错分档 CRC 写进别的内核。
+          # 3) 任何失败只打 warning、以 0 退出，不影响开机（最多该机型原厂 sched_ext 模块拒载）。
+          RC=0
+          if [ -f tools/patch_crc_all.py ]; then
+            python3 tools/patch_crc_all.py || RC=$?
+          else
+            RC=1
+          fi
+          if [ "$RC" != "0" ]; then
+            echo "::warning title=CRC 全量对齐::patch_crc_all.py 失败或不存在（rc=$RC），回落到 4 槽定向修补"
+            python3 tools/patch_crc_targeted.py || {
+              echo "::warning title=CRC 槽位::4 槽定向修补也失败（不影响开机；仅该机型原厂 sched_ext 模块可能拒载）"
+            }
+          fi
 
       - name: Download Latest SUSFS Module from CI
         if: ${{ github.event.inputs.SUSFS_CI == 'CI' && github.event.inputs.SUSFS_META != '-1' }}
@@ -3442,7 +3460,29 @@ jobs:
       - name: Set zip Suffix
         id: suffix
         run: |
-          SUF="${{ env.ZRAM_ALGO_U && format('_{0}', env.ZRAM_ALGO_U) || '' }}${{ github.event.inputs.KPM == 'KPM' && '_KPM' || github.event.inputs.KPM == 'KPN' && '_KPN' || '' }}${{ github.event.inputs.LSM_BBG == 'true' && '_BBG' || '' }}_ILH${{ github.event.inputs.DROID_SPACES== 'true' && '_DS' || '' }}${{ github.event.inputs.RE_KERNEL == 'true' && '_REKER' || '' }}${{ github.event.inputs.LZ4_UPDATE == 'true' && '_LZ4UPD' || '' }}"; echo "value=$SUF" >> $GITHUB_OUTPUT
+          # 后缀只写「这台机型真的会应用」的功能：看 Feature Compatibility Guard 算出的
+          # SUP_* 支持位，而不是只看表单勾选。例：5.x / 6.18 没有 LZ4 补丁，勾了也会被跳过，
+          # 此时文件名就不该出现 _LZ4UPD。
+          SUF=""
+          if [ -n "${ZRAM_ALGO_U:-}" ]; then SUF="${SUF}_${ZRAM_ALGO_U}"; fi
+          KPM_MODE="${{ github.event.inputs.KPM }}"
+          if { [ "$KPM_MODE" = "KPM" ] || [ "$KPM_MODE" = "KPN" ]; } && [ "${SUP_KPM:-1}" != "0" ]; then
+            SUF="${SUF}_${KPM_MODE}"
+          fi
+          if [ "${{ github.event.inputs.LSM_BBG }}" = "true" ] && [ "${SUP_BBG:-0}" != "0" ]; then
+            SUF="${SUF}_BBG"
+          fi
+          SUF="${SUF}_ILH"
+          if [ "${{ github.event.inputs.DROID_SPACES }}" = "true" ] && [ "${SUP_DROID_SPACES:-0}" != "0" ]; then
+            SUF="${SUF}_DS"
+          fi
+          if [ "${{ github.event.inputs.RE_KERNEL }}" = "true" ] && [ "${SUP_REKERNEL:-0}" != "0" ]; then
+            SUF="${SUF}_REKER"
+          fi
+          if [ "${{ github.event.inputs.LZ4_UPDATE }}" = "true" ] && [ "${SUP_LZ4:-0}" != "0" ] && [ "${LEGACY_COMPAT:-0}" != "1" ]; then
+            SUF="${SUF}_LZ4UPD"
+          fi
+          echo "value=$SUF" >> $GITHUB_OUTPUT
           echo "full=${SUF:-}${PRESET_TAG:-}" >> $GITHUB_OUTPUT
 
       - name: Extract and Process ZRAM Module
