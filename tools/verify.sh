@@ -1701,11 +1701,11 @@ fi
 A17D="$ROOT/tools/android17-config-delta.tsv"
 if [ -f "$A17D" ]; then
   A17N=$(grep -vc '^#' "$A17D" || true)
-  [ "$A17N" = "36" ] && ok "17 配置增量：android17-config-delta.tsv 覆盖 36 个 17 机型" || bad "17 配置增量表条数不是 36（$A17N）"
+  [ "$A17N" = "35" ] && ok "17 配置增量：android17-config-delta.tsv 覆盖 35 个 17 机型" || bad "17 配置增量表条数不是 35（$A17N）"
   A17IPC=$(awk -F'\t' '!/^#/ && $2==1' "$A17D" | wc -l | tr -d ' ')
   A17UDM=$(awk -F'\t' '!/^#/ && $3==1 && $1!="oneplus_16_aosp"' "$A17D" | wc -l | tr -d ' ')
   [ "$A17IPC" = "9" ] && ok "17 配置增量：IPC_NS/POSIX_MQUEUE 族 9 台（与原厂 IKCONFIG 一致）" || bad "17 配置增量 IPC 组不是 9 台（$A17IPC）"
-  [ "$A17UDM" = "26" ] && ok "17 配置增量：UDMABUF 26 台（与原厂 IKCONFIG 一致）" || bad "17 配置增量 UDMABUF 组不是 26 台（$A17UDM）"
+  [ "$A17UDM" = "25" ] && ok "17 配置增量：UDMABUF 25 台（与原厂 IKCONFIG 一致）" || bad "17 配置增量 UDMABUF 组不是 25 台（$A17UDM）"
 else
   bad "缺少 tools/android17-config-delta.tsv"
 fi
@@ -1713,7 +1713,7 @@ grep -q 'tools/android17-config-delta.tsv' "$WF" && grep -q 'CONFIG_UDMABUF=y' "
 grep -q 'kcfg_set "CONFIG_WERROR=n"' "$WF" && ok "17 构建：6.18 关 CONFIG_WERROR（resolve_btfids --fatal_warnings 被重复 BTF ID 警告卡死）" || bad "6.18 没有关 CONFIG_WERROR"
 grep -q 'sched_assist/osi_healthinfo.h' "$ROOT/scripts/fix-oneplus-soc-symlinks.sh" && grep -q 'realpath -m' "$ROOT/scripts/fix-oneplus-soc-symlinks.sh" && ok "17 符号链接：OnePlus 16 的 osi_healthinfo.h 走 sched_assist 新路径（realpath -m 补父目录）" || bad "soc 符号链接脚本没修 osi_healthinfo 新路径"
 grep -q 'TBL_ANDROID' "$WF" && ok "17 适配：机型表 Android 大版本覆盖源码分支版本（17.0.0）" || bad "机型表 Android 大版本没覆盖源码分支版本"
-[ -f "$ROOT/tools/android17-kernel-versions.tsv" ] && [ "$(grep -vc '^#' "$ROOT/tools/android17-kernel-versions.tsv")" = "36" ] && grep -q 'android17-kernel-versions.tsv' "$WF" && ok "17 内核号：36 机型原厂 17 SUBLEVEL 表 + CI 自动对齐" || bad "17 内核号对齐表没接"
+[ -f "$ROOT/tools/android17-kernel-versions.tsv" ] && [ "$(grep -vc '^#' "$ROOT/tools/android17-kernel-versions.tsv")" = "35" ] && grep -q 'android17-kernel-versions.tsv' "$WF" && ok "17 内核号：35 机型原厂 17 SUBLEVEL 表 + CI 自动对齐" || bad "17 内核号对齐表没接"
 grep -q 'A17_SUFFIX' "$WF" && ok "17 内核号：SUFFIX 留空时自动用原厂 17 整段后缀（release 串逐字一致）" || bad "17 原厂整段后缀没接"
 [ -f "$ROOT/tools/android17-source-overrides.tsv" ] && grep -q 'android17-source-overrides.tsv' "$WF" && ok "17 替代源码：SoC 级 override 表 + CI 替换 common 仓库" || bad "17 替代源码 override 没接"
 grep -q 'out/\*/dist/Image' "$WF" && grep -q "not -path '\*16k\*'" "$WF" && ok "6.18 产物：Image 候选含 Kleaf dist 且避开 16k 那套（原厂 -4k）" || bad "6.18 Kleaf dist Image 候选没接/没避开 16k"
