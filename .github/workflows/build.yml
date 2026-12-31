@@ -1348,7 +1348,7 @@ jobs:
             echo "ℹ️ 源码 $SRC 与目标 $TGT 不是同一主线或源码已更新，跳过（沿用版本号对齐）"; exit 0
           fi
           cd "$C"
-          REJ_TOTAL=0
+          SKIP_N=0
           N=$SZ
           while [ "$N" -lt "$TS" ]; do
             M=$((N+1))
@@ -1362,24 +1362,26 @@ jobs:
             else
               python3 -c "import lzma; open('/tmp/a17incr.patch','wb').write(lzma.open('/tmp/a17incr.xz').read())" || break
             fi
-            # OnePlus/ACK 树里有 Android 专属改动，少数 hunk 对不上是正常的：
-            # 打不上的记成 reject（后面汇总跳过），其余 hunk 继续打，不因为个别冲突整轮放弃。
+            # OnePlus/ACK 树里有 Android 专属改动，个别 hunk 可能对不上：
+            # 冲突的文件整文件回退到原版（避免同一文件里旧代码+新代码混出重复定义），其余文件照常打。
+            # （实测只跳过 hunk 不整文件回退会让 kernel/sched/rt.c 重复定义 pick_next_pushable_task 编不过）
             if ! patch -p1 --forward --batch --no-backup-if-mismatch < /tmp/a17incr.patch > /tmp/a17incr.log 2>&1; then
-              echo "::warning title=17 源码子级对齐::${MA}.${MI}.${N}→${M} 有 hunk 对不上（跳过这些 hunk）"
-              grep -E 'FAILED|rejects to file' /tmp/a17incr.log | tail -10 | cut -c1-200
+              echo "::warning title=17 源码子级对齐::${MA}.${MI}.${N}→${M} 有 hunk 冲突，冲突文件回退到原版"
             fi
-            R=$(find . -name '*.rej' | wc -l | tr -d ' ')
-            [ "$R" -gt 0 ] && REJ_TOTAL=$R
+            for RJ in $(find . -name '*.rej' 2>/dev/null); do
+              SRC_F="${RJ#./}"; SRC_F="${SRC_F%.rej}"
+              echo "  ↩️ 回退冲突文件：$SRC_F"
+              git checkout -- "$SRC_F" 2>/dev/null || true
+              rm -f "$RJ"
+              SKIP_N=$(( ${SKIP_N:-0} + 1 ))
+            done
             N=$M
           done
           if [ "$(awk '/^SUBLEVEL =/{print $3; exit}' Makefile)" = "$TS" ]; then
             echo "✅ 源码 Makefile 子级已拼到 $TGT（kernel.org 稳定增量补丁）"
-            if [ "$REJ_TOTAL" -gt 0 ]; then
-              echo "ℹ️ 有 $REJ_TOTAL 个 hunk 因 Android/OnePlus 专属代码对不上被跳过（未改动那些文件，与未拼前相同）："
-              find . -name '*.rej' | head -30
-              echo "::warning title=17 源码子级对齐::拼到 $TGT 但有 $REJ_TOTAL 个 hunk 未应用（仅少数冲突文件保持旧代码）"
+            if [ "${SKIP_N:-0}" -gt 0 ]; then
+              echo "::warning title=17 源码子级对齐::拼到 $TGT，但有 $SKIP_N 个冲突文件整文件回退（保持原版代码，不参与本次对齐）"
             fi
-            find . -name '*.rej' -delete
           else
             echo "::warning title=17 源码子级对齐::补丁未把 Makefile 子级拼到 $TGT，回滚源码（继续按版本号对齐方式构建）"
             git checkout -- . 2>/dev/null || true
