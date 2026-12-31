@@ -37,7 +37,7 @@
 | `oneplus_ace_6t` | `6.12.69-android16-6-gb1d12d482d76-ab16966461-4k` | android16-6.12 | 40 MB | 17.0.0 |
 | `oneplus_ace6_ultra` | `6.12.69-android16-6-gb1d12d482d76-ab16966461-4k` | android16-6.12 | 19 MB | 16.0.0 |
 | `oneplus_pad_mt6983_b` | `6.1.172-android14-11-o-gf87ad508a2ff` | android14-6.1 | 16 MB | 14.0.0 |
-| `oneplus_pad2_b` | `6.1.118-android14-8-gb1422e39c313-abogki552867473-4k` | android14-6.1 | 16 MB | 15.0.0 |
+| `oneplus_pad2_b` | `6.1.141`（按骁龙源码，无 17 采样） | android14-6.1 | 16 MB | 15.0.0 |
 | `oneplus_pad2_mt6991_b` | `6.6.118-android15-8-gb1422e39c313-abogki552867473-4k` | android15-6.6 | 16 MB | 15.0.0 |
 | `oneplus_pad_2_pro_b` | `6.6.89-android15-8-g5a0ffb447c1d-ab13771415-4k` | android15-6.6 | 34 MB | 15.0.0 |
 | `oneplus_pad_3_b` | `6.6.118-android15-8-gc4127a25dcf3-ab15863337-4k` | android15-6.6 | 35 MB | 17.0.0 |

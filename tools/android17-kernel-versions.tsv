@@ -1,4 +1,5 @@
 # Android 17 原厂内核版本（来自 17 系统 boot.img 的 Linux version 串）
+# 注：oneplus_pad2_b（骁龙）无骁龙版 17 采样，按源码分支 6.1.141 填，full_release 留空走默认后缀。
 # dev	version	full_release
 oneplus_ace_v	5.10.236	5.10.236-android12-9-o-g72f67a3adb5a
 oneplus_ace_race_v	5.10.226	5.10.226-android12-9-o-g18972ebc96a3
@@ -17,7 +18,7 @@ oneplus_ace_3v_b	6.1.157	6.1.157-android14-11-o-gfa18a61ca1b1
 oneplus_ace3_pro_b	6.1.157	6.1.157-android14-11-o-gfa18a61ca1b1
 oneplus_ace5_b	6.1.157	6.1.157-android14-11-o-gdc612721d560
 oneplus_pad_pro_b	6.1.157	6.1.157-android14-11-o-g0b12acfd4d40
-oneplus_pad2_b	6.1.118	6.1.118-android14-8-gb1422e39c313-abogki552867473-4k
+oneplus_pad2_b	6.1.141	
 oneplus_ace5_pro_b	6.6.118	6.6.118-android15-8-g9bc34d5b0c79-abogki537459655-4k
 oneplus_13_b	6.6.118	6.6.118-android15-8-ge10635625ae9-abogki577807702-4k
 oneplus_13t_b	6.6.118	6.6.118-android15-8-ge10635625ae9-abogki577807702-4k
