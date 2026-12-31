@@ -3184,10 +3184,73 @@ jobs:
           [ -f "$F" ] || { echo "❌ 未找到 anykernel.sh，跳过改文案"; exit 0; }
           # 品牌名与提示语换成我们的（交互逻辑一行不动）
           sed -i 's#^kernel\.string=.*#kernel.string=OnePlus Kernel by HuiMiao#' "$F"
-          # 顶部横幅：把上游那句「开始安装Anykernel3...」扩成一张对齐的欢迎卡
-          sed -i 's#^ui_print "开始安装Anykernel3\.\.\."#ui_print ""\nui_print "         /\\\\"\nui_print "        /  \\\\"\nui_print "        /____\\\\"\nui_print "        \\\\  /"\nui_print "         \\\\/"\nui_print ""\nui_print "  ****************************************"\nui_print "  *                                      *"\nui_print "  *      OnePlus Kernel by HuiMiao       *"\nui_print "  *             一加定制内核             *"\nui_print "  *        制作人：HuiMiao / 灰渺        *"\nui_print "  *                                      *"\nui_print "  ****************************************"\nui_print ""#' "$F"
-          # 署名行：替换成居中信息
-          sed -i 's#^ui_print "Powered by GitHub@Numbersf.*#ui_print "  Powered by GitHub@xiaoxin-66"\nui_print "  QQ 频道：HX00000OvO"\nui_print "  TG 频道：@OnePlusXingQiu"#' "$F"
+          # ===== 顶部：HuiMiao 点阵（# 像素字）+ 信息横幅 =====
+          # 上游模板有中文版也有原版 osm0sis：不依赖某一行文案，统一插在 properties 块之后（第一句输出之前）。
+          REL=$(strings -a ./AnyKernel3/Image 2>/dev/null | grep -m1 -o 'Linux version [^ ]*' | awk '{print $3}' || true)
+          [ -n "${REL:-}" ] || REL="${CKERNEL_VERSION:-未知}"
+          DEV="${{ matrix.device }}"
+          : > /tmp/ak3_top.txt
+          cat >> /tmp/ak3_top.txt <<'EOF_HUI'
+          ui_print " "
+          # ---- HuiMiao 点阵（# 像素字，7 行；按屏幕宽度自动选 1~4 倍）----
+          _hui_w=""
+          for _hf in /sys/class/graphics/fb0/virtual_size /sys/class/graphics/fb0/max_virtual_size; do
+            [ -r "$_hf" ] || continue
+            _hv=$(cat "$_hf" 2>/dev/null)
+            case "$_hv" in *,*) _hui_w=${_hv%%,*}; break ;; esac
+          done
+          if [ -z "$_hui_w" ] && [ -r /sys/class/graphics/fb0/modes ]; then
+            _hv=$(head -n 1 /sys/class/graphics/fb0/modes 2>/dev/null)
+            _hui_w=$(printf '%s\n' "$_hv" | sed -n 's/.*:\([0-9][0-9]*\)x[0-9][0-9]*.*/\1/p')
+          fi
+          if [ -z "$_hui_w" ] && command -v wm >/dev/null 2>&1; then
+            _hui_w=$(wm size 2>/dev/null | sed -n 's/.*: \([0-9]*\)x.*/\1/p' | tail -n 1)
+          fi
+          [ -n "$_hui_w" ] || _hui_w="${tw_screen_width:-1080}"
+          case "$_hui_w" in ''|*[!0-9]*) _hui_w=1080 ;; esac
+          _hui_cols=$(( _hui_w / 16 ))
+          [ "$_hui_cols" -ge 40 ] || _hui_cols=40
+          _hui_scale=$(( _hui_cols / 40 ))
+          [ "$_hui_scale" -ge 1 ] || _hui_scale=1
+          [ "$_hui_scale" -le 4 ] || _hui_scale=4
+          _hui_mul=""
+          _hui_k=0
+          while [ "$_hui_k" -lt "$_hui_scale" ]; do _hui_mul="${_hui_mul}&"; _hui_k=$(( _hui_k + 1 )); done
+          _hui_row() { printf '%s\n' "$1" | sed "s/./${_hui_mul}/g"; }
+          _hui_line() {
+            _hui_s=$(_hui_row "$1")
+            _hui_k=0
+            while [ "$_hui_k" -lt "$_hui_scale" ]; do
+              ui_print "  $_hui_s"
+              sleep 0.05
+              _hui_k=$(( _hui_k + 1 ))
+            done
+          }
+          _hui_line '#   # #   #  #  #   #  #   ###   ###'
+          _hui_line '#   # #   #     ## ##     #   # #   #'
+          _hui_line '#   # #   #  #  # # #  #  #   # #   #'
+          _hui_line '##### #   #  #  # # #  #  ##### #   #'
+          _hui_line '#   # #   #  #  #   #  #  #   # #   #'
+          _hui_line '#   # #####  #  #   #  #  #   # #   #'
+          _hui_line '#   #        #  #   #  #   ###   ###'
+          ui_print " "
+          EOF_HUI
+          printf '%s\n' \
+            "ui_print \"  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\"" \
+            "ui_print \"      一加定制内核   ·   HuiMiao / 灰渺\"" \
+            "ui_print \"      机型   ${DEV}\"" \
+            "ui_print \"      版本   ${REL}\"" \
+            "ui_print \"      QQ 频道   HX00000OvO\"" \
+            "ui_print \"      TG 频道   @OnePlusXingQiu   (需 VPN)\"" \
+            "ui_print \"  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\"" >> /tmp/ak3_top.txt
+          if grep -q 'HuiMiao 点阵' "$F"; then
+            echo "HuiMiao 点阵横幅已存在，跳过插入"
+          else
+            awk '1; /end properties/ && !d { while ((getline l < "/tmp/ak3_top.txt") > 0) print l; d=1 }' "$F" > "$F.banner" && mv "$F.banner" "$F"
+            grep -q 'HuiMiao 点阵' "$F" || echo "::warning title=刷入横幅::没找到 properties 块结束标记，点阵横幅未插入"
+          fi
+          # 中文版模板自带的两句旧文案（开始安装 / Powered by）直接去掉，信息已在横幅里
+          sed -i '/^ui_print "开始安装Anykernel3/d; /^ui_print "Powered by GitHub@Numbersf/d' "$F"
           # 上游改文案时的兜底（作者名、鸣谢名一律替换）
           sed -i 's/Numbersf/HuiMiao/g; s/Aq1298/灰渺/g; s/咿云冷雨/灰渺/g' "$F"
           # 上游文件末尾可能没有换行，先补一个，避免 fi 和 ui_print 粘成一行
