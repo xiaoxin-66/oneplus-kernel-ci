@@ -75,7 +75,7 @@ body:
     attributes:
       label: "Pad 系（11 台）"
       options:
-        - label: "Pad 2（oneplus_pad2_b）· Android 17 · 6.6.118"
+        - label: "Pad 2（oneplus_pad2_b）· Android 17 · 6.1.118"
         - label: "Pad 2 · MT6991（oneplus_pad2_mt6991_b）· Android 17 · 6.6.118"
         - label: "Pad 2 Pro（oneplus_pad_2_pro_b）· Android 17 · 6.6.89"
         - label: "Pad 3（oneplus_pad_3_b）· Android 17 · 6.6.118"
