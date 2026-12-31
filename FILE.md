@@ -22,6 +22,7 @@ oneplus_ace3_pro_b
 oneplus_ace5_b
 oneplus_pad_pro_b
 oneplus_pad2_b
+oneplus_pad2_mt6991_b
 oneplus_ace5_pro_b
 oneplus_13_b
 oneplus_13t_b
@@ -60,7 +61,6 @@ oneplus_13r_b
 oneplus_nord_ce5_b
 oneplus_nord_5_b
 oneplus_13s_b
-oneplus_pad2_mt6991_b
 oneplus_nord_6
 oneplus_15r
 realme_neo_8
