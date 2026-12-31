@@ -21,6 +21,7 @@ oneplus_ace_3v_b
 oneplus_ace3_pro_b
 oneplus_ace5_b
 oneplus_pad_pro_b
+oneplus_pad2_b
 oneplus_pad2_mt6991_b
 oneplus_ace5_pro_b
 oneplus_13_b
@@ -42,7 +43,6 @@ oneplus_ace_race_v
 oneplus_ace_pro_v
 
 # Android16
-oneplus_pad2_b
 oneplus_nord_3_b
 oneplus_pad_lite_b
 oneplus_11r_b

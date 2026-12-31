@@ -62,7 +62,7 @@
 | `oneplus_ace3_pro_b` | sm8650 | 17 | 无专属补丁（scx 直通 / 风驰不支持） | 无 | ✅ 不引入该符号 |
 | `oneplus_ace5_b` | sm8650 | 17 | 无专属补丁（scx 直通 / 风驰不支持） | 无 | ✅ 不引入该符号 |
 | `oneplus_pad_pro_b` | sm8650 | 17 | 无专属补丁（scx 直通 / 风驰不支持） | 无 | ✅ 不引入该符号 |
-| `oneplus_pad2_b` | sm8650 | 16 | 无专属补丁（scx 直通 / 风驰不支持） | 无 | ✅ 不引入该符号 |
+| `oneplus_pad2_b` | sm8650 | 17 | 无专属补丁（scx 直通 / 风驰不支持） | 无 | ✅ 不引入该符号 |
 | `oneplus_nord_ce5_b` | mt6897 | 16 | 无专属补丁（scx 直通 / 风驰不支持） | 无 | ✅ 不引入该符号 |
 | `oneplus_nord_5_b` | sm8635 | 16 | 无专属补丁（scx 直通 / 风驰不支持） | 无 | ✅ 不引入该符号 |
 | `oneplus_ace5_pro_b` | sm8750 | 17 | 专属补丁 `fengchi_oneplus_ace5_pro_b.patch` | 无 | ✅ 无该符号 |

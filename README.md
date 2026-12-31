@@ -352,7 +352,7 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
 
 **2026-12-30 更新**：补入一加 Pad 3（`oneplus_pad_3_b`，6.6.118）与 Pad 4（`oneplus_pad_4`，6.12.69）的 C17 分区后，Android 17 机型由 33 增至 35 个；`tools/device-platforms.tsv`、`tools/android17-kernel-versions.tsv`、`tools/android17-config-delta.tsv`、17 系统 boot 模板、`stock-exports` 与 `FILE.md` 已同步。两机原厂 17 config 均为 `CONFIG_UDMABUF=y`，均无 `CONFIG_IPC_NS` / `CONFIG_POSIX_MQUEUE` 族开关。
 
-**2026-12-31 更新**：补入一加 Pad 2 天玑版（`oneplus_pad2_mt6991_b`，6.6.118-android15-8-gb1422e39c313-abogki552867473-4k）的 C17 分区，17 内核号表、配置增量（UDMABUF=y，无 IPC_NS/POSIX_MQUEUE）、17 boot 模板（vbmeta 1664B）、stock-exports（9,116 条）与 FILE.md 同步；同时把之前错挂到骁龙版 `oneplus_pad2_b` 名下的同一份数据改挂到天玑版，`oneplus_pad2_b`（sm8650，骁龙版）退回 Android 16，等它的 17 分区包（Android 17 机型数仍为 35）。
+**2026-12-31 更新**：补入一加 Pad 2 天玑版（`oneplus_pad2_mt6991_b`，6.6.118-android15-8-gb1422e39c313-abogki552867473-4k）的 C17 分区后，Android 17 机型由 35 增至 36 个；同步了 17 内核号表、配置增量（UDMABUF=y，无 IPC_NS/POSIX_MQUEUE）、17 boot 模板（vbmeta 1664B）、stock-exports（9,116 条）与 FILE.md。
 
 OnePlus 16 的 OnePlusOSS 清单目前还引用了尚未公开的 CLO 6.0 分支（`ks-kernel.lnx.6.0.r2-rel` 等），直接同步会在 `Initialize Repo and Sync` 失败。工作流会先探测清单里的 CLO 分支；不可用时保留 OnePlusOSS 主清单，从 AOSP kernel manifest（`common-android17-6.18-2026-06`）取出同名公共项目，生成 `.repo/local_manifests/oneplus_public.xml` 替换这些 CLO 项目，并在构建日志和摘要里标出「清单回退」（产物名带 `(AOSP-Fallback)`）。`external/qcom-dtc` 例外：它改用公开的 CLO `kernel.build.lnx.3.0.r2-rel` 分支（4.0 分支尚未公开），因为 AOSP dtc 缺少 `soc-repo/BUILD.dtc` 需要的 `version_non_gen.h` 和 `fdtoverlaymerge.c`。等 OnePlus 公开这些分支后会自动恢复使用 OnePlusOSS 清单。
 
