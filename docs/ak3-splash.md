@@ -2,7 +2,7 @@
 
 ## 机型对比
 
-`oneplus-kernel-ci` 当前支持 59 个机型；共有 **31 个机型文件（对应 32 个仓库机型选项）** 带专属开机画面：14 个来自 `oplus-realme-splash-kits` v1.0.0 套件，17 个用 OnePlus 原厂 splash 镜像改作（一加数字系列 / 一加 Ace 2–6 系列 / 一加平板系列 / Turbo 6 系列）。
+`oneplus-kernel-ci` 当前支持 59 个机型；共有 **32 个机型文件（对应 33 个仓库机型选项）** 带专属开机画面：14 个来自 `oplus-realme-splash-kits` v1.0.0 套件，18 个用 OnePlus 原厂 splash 镜像改作（一加数字系列 / 一加 Ace 2–6 系列 / 一加平板系列 / Turbo 6 系列）。
 
 > 2026-12-30：31 个素材整体提升清晰度——角色图改用用户提升画质后的 2× 超清图（1368×4096）再缩放（输出仍按各机型原分辨率），文字/图形改为 2× 超采样后 LANCZOS 缩小；文件名与分辨率不变，哈希已全部更新。
 
@@ -33,6 +33,7 @@
 | `oneplus_ace6_ultra` | OnePlus Ace 6 至尊版 | `oneplusace6ultra_huimiao.splash.img` | 1272×2772 | — |
 | `oneplus_pad_mt6983_b` | OnePlus Pad (MT6983) | `onepluspad_huimiao.splash.img` | 2800×2000 | — |
 | `oneplus_pad2_b` | OnePlus Pad 2 | `onepluspad2_huimiao.splash.img` | 3000×2120 | — |
+| `oneplus_pad2_mt6991_b` | OnePlus Pad 2（天玑版） | `onepluspad2_huimiao.splash.img` | 3000×2120 | — |
 | `oneplus_pad_2_pro_b` | OnePlus Pad 2 Pro | `onepluspad2pro_huimiao.splash.img` | 3392×2400 | 1080×288 |
 | `oneplus_pad_3_pro` | OnePlus Pad 3 Pro | `onepluspad3pro_huimiao.splash.img` | 3392×2400 | 1080×288 |
 | `oneplus_pad_3_b` | OnePlus Pad 3 | `onepluspad3_huimiao.splash.img` | 3392×2400 | 1080×288 |
@@ -43,7 +44,7 @@
 
 原套件中有、但仓库没有对应机型的 6 个（OPPO Find X7 Ultra / Find X8 Ultra、Realme GT7 Pro / GT8 Pro / GT8 / Neo8）未收录。
 
-其余 27 个仓库机型没有对应开机画面，AK3 包不会带 `splash.img`。
+其余 26 个仓库机型没有对应开机画面，AK3 包不会带 `splash.img`。
 
 ## 构建流程
 

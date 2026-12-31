@@ -31,6 +31,7 @@ ak3_splash_info() {
     oneplus_ace6_ultra) echo "oneplusace6ultra_huimiao.splash.img 0b43bc087126fe6e3133130da655f4cbc7460c7d49cc92512cbc589b3f3fab9f" ;;
     oneplus_pad_mt6983_b) echo "onepluspad_huimiao.splash.img 8ee5cbb977ba04de6fb0b18b11c752796d25f6183f077063be6ddd79bb0e99ce" ;;
     oneplus_pad2_b) echo "onepluspad2_huimiao.splash.img 6ee83d35dbc34cee24105a336fd505752132fd7707c2e2d7106243d403106a47" ;;
+    oneplus_pad2_mt6991_b) echo "onepluspad2_huimiao.splash.img 6ee83d35dbc34cee24105a336fd505752132fd7707c2e2d7106243d403106a47" ;;
     oneplus_pad_2_pro_b) echo "onepluspad2pro_huimiao.splash.img 8eb809ac09f60b5e1f4b9a5768ea2517d6d05a0043788887ee25ab5458a4c8cf" ;;
     oneplus_pad_3_pro) echo "onepluspad3pro_huimiao.splash.img 20c3d1453de642eab30c5733755256fbce91cb1055c23973f5d71246aadca571" ;;
     oneplus_pad_3_b) echo "onepluspad3_huimiao.splash.img 808001d9241ef5601e22849f35e92d873aabdc53fbfeb0575e01b49ebb3932ce" ;;
