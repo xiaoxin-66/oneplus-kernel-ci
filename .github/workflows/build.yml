@@ -1904,6 +1904,20 @@ jobs:
           echo "KSU_DIR=$KSU_DIR" >> "$GITHUB_ENV"
           cd "$KSU_DIR"
 
+          # BakaSU 的 kernel/Kbuild 强制检查「必须作为 git submodule」（$(KSU_SRC)/../.git）。
+          # Bazel / Kleaf 的沙箱里没有 .git，6.12 机型会直接报
+          # "You should use BakaSU as a git submodule instead of copying code directly"。
+          # 进沙箱前把这项检查改成静态值，并把 git rev-list 的提交数换成已算好的值。
+          if [ "$SU_MANAGER" = "BaKaSU" ] || [ "$SU_MANAGER" = "BakaSU" ]; then
+            KB="$KSU_DIR/kernel/Kbuild"
+            if [ -f "$KB" ] && grep -q '^LOCAL_GIT_EXISTS' "$KB"; then
+              KSU_LOCAL_VER=$(git -C "$KSU_DIR" rev-list --count HEAD 2>/dev/null || echo $(( ${KSUVER:-30700} - 30700 )))
+              sed -i 's|^LOCAL_GIT_EXISTS := .*|LOCAL_GIT_EXISTS := 1|' "$KB"
+              sed -i "s|^KSU_LOCAL_VERSION := .*|KSU_LOCAL_VERSION := $KSU_LOCAL_VER|" "$KB"
+              echo "BakaSU Kbuild: 已跳过 .git 检查（Bazel 沙箱无 .git），KSU_LOCAL_VERSION=$KSU_LOCAL_VER"
+            fi
+          fi
+
           # Android 17 / 6.12+ 的 GKI 开了 CONFIG_GENDWARFKSYMS：导出符号的 .o 必须带 DWARF，
           # 否则 gendwarfksyms 直接报 "dwarf_get_units failed: no debugging information?"。
           # SukiSU 的 cflags.mk 在非 DEBUG 构建里给 unity 的 core/init.o 加了 -g0（该 .o 里有
