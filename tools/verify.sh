@@ -1078,7 +1078,7 @@ if 'unzip -j -o "${ART}.zip" "*.apk" -d ./AnyKernel3/' not in st:
 if 'ls -lh ./AnyKernel3/*.apk' not in st:
     errs.append('没打印落盘结果')
 # 五个管理器都要能映射到仓库 + workflow + 产物名
-for k in ('git.nya.shirkneko.top:20003', 'LyraVoid/FinaSU', 'Baka-SU/BaKaSU', 'tiann/KernelSU', 'KernelSU-Next/KernelSU-Next'):
+for k in ('git.nya.shirkneko.top:20003', 'LyraVoid/FinaSU', 'Baka-SU/BakaSU', 'tiann/KernelSU', 'KernelSU-Next/KernelSU-Next'):
     if k not in st:
         errs.append(f'管理器映射缺 {k}')
 for wfname in ('build-manager.yml', 'build-manager-ci.yml'):

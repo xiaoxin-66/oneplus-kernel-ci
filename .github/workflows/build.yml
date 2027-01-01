@@ -1755,7 +1755,7 @@ jobs:
               REL_API="https://git.nya.shirkneko.top:20003/api/v1/repos/shirkneko/SukiSU/releases/latest"
               SDK_VER="3.0.1";;
             FinaSU)    SREPO="LyraVoid/FinaSU";    SDK_VER="2.1.1";;
-            BaKaSU)    SREPO="Baka-SU/BaKaSU";     SDK_VER="1.0.0";;
+            BaKaSU)    SREPO="Baka-SU/BakaSU";     SDK_VER="1.0.0";;
             KernelSU)  SREPO="tiann/KernelSU";     SDK_VER="1.0.0";;
             KernelSU-Next) SREPO="pershoot/KernelSU-Next"; SDK_VER="1.0.0";;
             *) echo "❌ 未知的 Root 管理器：$SU_MANAGER（只支持 SukiSU Nova / FinaSU / BaKaSU / KernelSU / KernelSU-Next）"; exit 20;;
@@ -3505,7 +3505,7 @@ jobs:
               exit 0
               ;;
             FinaSU)        REPO="LyraVoid/FinaSU";        WF="build-manager.yml";    ART="manager";;
-            BaKaSU)        REPO="Baka-SU/BaKaSU";         WF="build-manager.yml";    ART="Manager-release";;
+            BaKaSU)        REPO="Baka-SU/BakaSU";         WF="build-manager.yml";    ART="Manager-release";;
             KernelSU)      REPO="tiann/KernelSU";         WF="build-manager.yml";    ART="manager";;
             KernelSU-Next) REPO="KernelSU-Next/KernelSU-Next"; WF="build-manager-ci.yml"; ART="manager";;
             *)             echo "未知管理器，跳过 APK 下载"; exit 0;;

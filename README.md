@@ -268,7 +268,7 @@ ZRAM.zip               # ZRAM 模块源码包，流程会解压后编译
   # 仓库 / workflow 文件 / 产物名，按管理器一一对应（与上游分支原文相同）
   SukiSU Nova → shirkneko/SukiSU（Gitea 镜像：优先 manager-ci 预发布的 arm64-v8a APK，没有则 releases/latest 通用 APK）
   FinaSU      → LyraVoid/FinaSU        + build-manager.yml    + manager
-  BaKaSU      → Baka-SU/BaKaSU         + build-manager.yml    + Manager-release
+  BaKaSU      → Baka-SU/BakaSU         + build-manager.yml    + Manager-release
   KernelSU    → tiann/KernelSU         + build-manager.yml    + manager
   KernelSU-Next → KernelSU-Next/KernelSU-Next + build-manager-ci.yml + manager
 
@@ -380,7 +380,7 @@ OnePlus 16 的 OnePlusOSS 清单目前还引用了尚未公开的 CLO 6.0 分支
 |---|---|---|---|
 | `SukiSU Nova`（默认） | `shirkneko/SukiSU`（Gitea 镜像） | 跳过 setup.sh，兜底浅克隆 `builtin`（整仓 clone 在镜像上会断流） | `kernel/kbuild-config/version.mk` |
 | `FinaSU` | `LyraVoid/FinaSU` | `setup.sh <内置分支>` | 同 Nova |
-| `BaKaSU` | `Baka-SU/BaKaSU` | 内置分支是 `builtin-new` 时**不带参数**（取最新 tag），否则传分支 | 布局不同，找不到就保留上游原串并提示 |
+| `BaKaSU` | `Baka-SU/BakaSU` | 内置分支是 `builtin-new` 时**不带参数**（取最新 tag），否则传分支 | 布局不同，找不到就保留上游原串并提示 |
 | `KernelSU` | `tiann/KernelSU` | `setup.sh <内置分支>`（主分支 `main`） | 同 Nova |
 | `KernelSU-Next` | `KernelSU-Next/KernelSU-Next` | `setup.sh <内置分支>`（默认分支是 `dev`，`master` 也有） | 同 Nova |
 

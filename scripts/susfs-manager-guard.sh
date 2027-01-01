@@ -9,7 +9,7 @@ BRANCH="${2:?branch}"
 DEST="${3:?dest}"
 
 case "$REPO" in
-  Baka-SU/BaKaSU) NEED_SUBMODULE=1 ;;
+  Baka-SU/BakaSU) NEED_SUBMODULE=1 ;;
   *)              NEED_SUBMODULE=0 ;;
 esac
 
