@@ -6,6 +6,8 @@
 
 无需本地环境，在 GitHub 网页上选一个机型、点一次运行，就能拿到可直接刷入的 AnyKernel3 刷机包（带 SukiSU Nova / SUSFS 内核支持）。全部逻辑都在 Actions 里跑完，你只需要下载产物。
 
+资源站（满天星）：<https://xiaoxin-66.github.io/oneplus-hub/>
+
 ---
 
 ## 一、快速开始
