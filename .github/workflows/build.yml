@@ -1904,6 +1904,54 @@ jobs:
           echo "KSU_DIR=$KSU_DIR" >> "$GITHUB_ENV"
           cd "$KSU_DIR"
 
+          # FinaSU：v6.12 的 `make O=out`（VPATH）下 scripts/Makefile.build 会把 src 置为
+          # 已带 srctree 前缀的路径（如 ../drivers/kernelsu），kernel/Kbuild 再拼一次 srctree
+          # 会得到 ../../drivers/kernelsu，include compat/legacy.mk 找不到文件（MTK 6.12 make
+          # 路径，如 oneplus_ace6_ultra）。src 已带 srctree 前缀或为绝对路径时直接用 src，
+          # 否则才拼 srctree；6.6 等无 VPATH 的内核 src=drivers/kernelsu，仍照旧拼接。
+          if [ "$SU_MANAGER" = "FinaSU" ]; then
+            KB="$KSU_DIR/kernel/Kbuild"
+            if [ -f "$KB" ] && grep -q '^KSU_KERNEL_DIR := \$(srctree)/\$(src)$' "$KB"; then
+              python3 - "$KB" <<'PY'
+          import io
+          import sys
+
+          path = sys.argv[1]
+          with io.open(path, encoding='utf-8') as f:
+              text = f.read()
+          old = "\n".join([
+              "ifeq ($(filter /%,$(src)),)",
+              "KSU_KERNEL_DIR := $(srctree)/$(src)",
+              "else",
+              "KSU_KERNEL_DIR := $(src)",
+              "endif",
+          ]) + "\n"
+          new = "\n".join([
+              "ifeq ($(filter /%,$(src)),)",
+              "ifneq ($(filter $(srctree)/%,$(src)),)",
+              "KSU_KERNEL_DIR := $(src)",
+              "else",
+              "KSU_KERNEL_DIR := $(srctree)/$(src)",
+              "endif",
+              "else",
+              "KSU_KERNEL_DIR := $(src)",
+              "endif",
+          ]) + "\n"
+          if old not in text:
+              sys.exit("FinaSU Kbuild: KSU_KERNEL_DIR 片段不匹配，拒绝修改")
+          text = text.replace(old, new, 1)
+          with io.open(path, 'w', encoding='utf-8', newline='') as f:
+              f.write(text)
+          print("FinaSU Kbuild: 已修复 VPATH 下 KSU_KERNEL_DIR 重复拼接 srctree")
+          PY
+              grep -qF 'ifneq ($(filter $(srctree)/%,$(src)),)' "$KB" \
+                || { echo "❌ FinaSU Kbuild 路径修复未生效"; exit 23; }
+              echo "✅ FinaSU Kbuild 已适配 v6.12 VPATH（KSU_KERNEL_DIR 不再重复拼 srctree）"
+            else
+              echo "::warning title=FinaSU Kbuild::未找到待修复的 KSU_KERNEL_DIR 片段（上游可能已修），跳过"
+            fi
+          fi
+
           # BakaSU 的 kernel/Kbuild 强制检查「必须作为 git submodule」（$(KSU_SRC)/../.git）。
           # Bazel / Kleaf 的沙箱里没有 .git，6.12 机型会直接报
           # "You should use BakaSU as a git submodule instead of copying code directly"。
